@@ -62,7 +62,9 @@ object Wallpapers {
             BitmapFactory.decodeFile(customFile.path, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?.let { return it }
         }
-        return render(presets[index % presets.size], index)
+        // Drawn once, then kept as a .jpg (gfx/WallpaperCache.kt).
+        val slot = index % presets.size
+        return WallpaperCache.get(context, "preset", "$slot", keep = presets.size) { render(presets[slot], index) }
     }
 
     private fun render(p: Preset, seed: Int, w: Int = 1280, h: Int = 720): Bitmap {

@@ -91,7 +91,7 @@ private class RainSim {
     // ---- Falling streaks (three depths: far = small and faint, near = long and bright) ----
 
     private fun fillStreaks(u: Float) {
-        val n = ((w * h) / (u * u) / (960f * 540f) * 150f).toInt().coerceIn(60, 240)
+        val n = ((w * h) / (u * u) / (960f * 540f) * 80f).toInt().coerceIn(40, 110)
         while (streaks.size < n) streaks.add(Streak().also { spawn(it, u, true) })
         while (streaks.size > n) streaks.removeAt(streaks.size - 1)
     }
@@ -140,7 +140,7 @@ private class RainSim {
     }
 
     private fun splash(x: Float, y: Float, u: Float, power: Float) {
-        if (sparks.size > 220) return
+        if (sparks.size > 90) return
         repeat(2 + Random.nextInt(3)) {
             val sp = Spark()
             sp.x = x
@@ -189,7 +189,7 @@ private class RainSim {
             }
         }
         // Too many drops: the oldest one starts to run.
-        if (beads.size >= 160) {
+        if (beads.size >= 70) {
             beads.firstOrNull { !it.sliding }?.let {
                 it.sliding = true
                 it.trailFrom = it.v
@@ -247,7 +247,7 @@ private class RainSim {
     }
 
     private fun drip(x: Float, y: Float, r: Float) {
-        if (sparks.size > 220) return
+        if (sparks.size > 90) return
         val sp = Spark()
         sp.x = x
         sp.y = y
@@ -280,13 +280,8 @@ private class RainSim {
     fun draw(scope: DrawScope, u: Float) {
         with(scope) {
             for (s in streaks) {
-                val tx = s.x - LEAN * s.len
-                val ty = s.y - s.len
-                val mx = (s.x + tx) / 2f
-                val my = (s.y + ty) / 2f
-                // The tail is fainter than the head, so the streak looks soft.
-                drawLine(Color.White.copy(alpha = s.alpha * 0.35f), Offset(tx, ty), Offset(mx, my), s.width, StrokeCap.Round)
-                drawLine(Color.White.copy(alpha = s.alpha), Offset(mx, my), Offset(s.x, s.y), s.width, StrokeCap.Round)
+                // One line per streak (it used to be two): half the draw calls for the same look.
+                drawLine(Color.White.copy(alpha = s.alpha * 0.8f), Offset(s.x - LEAN * s.len, s.y - s.len), Offset(s.x, s.y), s.width, StrokeCap.Round)
             }
             for (sp in sparks) {
                 drawCircle(Color.White.copy(alpha = 0.75f * sp.life / sp.maxLife), sp.r, Offset(sp.x, sp.y))
@@ -308,7 +303,6 @@ private class RainSim {
                 drawCircle(Color.White.copy(alpha = 0.30f), b.r, c, style = Stroke(width = max(1f, u * 0.35f)))
                 // Light bends through the drop: a bright dot at the top left, a faint glint at the bottom.
                 drawCircle(Color.White.copy(alpha = 0.85f), b.r * 0.28f, Offset(cx - b.r * 0.3f, cy - b.r * 0.35f))
-                drawCircle(Color.White.copy(alpha = 0.35f), b.r * 0.2f, Offset(cx + b.r * 0.25f, cy + b.r * 0.4f))
             }
         }
     }
@@ -333,7 +327,14 @@ fun RainGlass(modifier: Modifier = Modifier, surfaces: (Density) -> List<RainSur
         var last = 0L
         while (true) {
             withFrameNanos { now: Long ->
-                if (last != 0L && canvasSize.width > 0) {
+                // Thin rain looks the same at 30 fps, so the simulation and the redraw run every other
+                // frame: the GPU and the CPU do half the work.
+                if (last == 0L) {
+                    last = now
+                    return@withFrameNanos
+                }
+                if (now - last < 30_000_000L) return@withFrameNanos
+                if (canvasSize.width > 0) {
                     sim.step(
                         (now - last) / 1_000_000_000f,
                         canvasSize.width.toFloat(), canvasSize.height.toFloat(), density.density,

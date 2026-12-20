@@ -43,7 +43,27 @@ class HomeAccessibilityService : AccessibilityService() {
         "com.apple.android.music"
     )
 
-    private val ignoredPackages = setOf("com.android.systemui", "android")
+    // System windows (warnings, dialogs, panels). They are never "the app in front".
+    private val ignoredPackages = setOf(
+        "com.android.systemui", "android", "com.google.android.gms", "com.google.android.tvrecommendations",
+        "com.google.android.katniss", "com.google.android.packageinstaller", "com.android.packageinstaller",
+        "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+    )
+
+    // A window of the stock launcher with one of these words in its class name is a popup, a side panel
+    // or a dialog (notifications, "No internet connection", "Storage space running out", the input
+    // picker...), not the Home screen.
+    private val popupWords = listOf(
+        "dialog", "popup", "panel", "notification", "toast", "alert", "overlay", "sidepanel", "banner",
+        "snackbar", "menu", "search", "voice", "assist", "input", "settings", "network", "storage", "wifi",
+    )
+
+    // How long after a system window (warning, dialog...) we ignore stock launcher windows.
+    private val SYSTEM_QUIET_MS = 4_000L
+    private var lastSystemWindow = 0L
+
+    // The real Home activities of the TV (stock launchers), found once from the system.
+    private var homeClasses: Set<String>? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastLaunch = 0L
@@ -86,13 +106,43 @@ class HomeAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         Log.d("GlassHome", "window: $pkg (foreground=$foregroundPkg)")
 
+        if (pkg in ignoredPackages) {
+            // A warning or dialog from the system (no internet, storage space running out...). When it closes,
+            // the stock launcher can send a window event too: that must not throw the open app back to Home.
+            lastSystemWindow = SystemClock.elapsedRealtime()
+            return
+        }
+
         if (pkg in stockLaunchers) {
             // Ignore launcher refreshes (e.g. after joining Wi-Fi) while in Settings
             if (foregroundPkg in settingsPackages) return
+            if (!isRealHome(pkg, event.className?.toString())) return
+            // Right after a system warning the launcher only repaints itself: stay in the app.
+            if (SystemClock.elapsedRealtime() - lastSystemWindow < SYSTEM_QUIET_MS && foregroundPkg.isNotEmpty() && foregroundPkg != packageName) return
             launchGlass(screensaver = false)
             return
         }
         if (pkg !in ignoredPackages) foregroundPkg = pkg
+    }
+
+    /** True only for the Home screen itself, not for a popup or panel that the stock launcher shows. */
+    private fun isRealHome(pkg: String, cls: String?): Boolean {
+        if (cls.isNullOrEmpty()) return false
+        val lower = cls.lowercase()
+        if (popupWords.any { it in lower }) return false
+        val known = homeClasses ?: findHomeClasses().also { homeClasses = it }
+        // A Home activity the system lists, or any other screen (class name ends in "Activity").
+        return cls in known || lower.endsWith("activity")
+    }
+
+    private fun findHomeClasses(): Set<String> = try {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        packageManager.queryIntentActivities(home, 0)
+            .filter { it.activityInfo.packageName != packageName }
+            .map { it.activityInfo.name }
+            .toSet()
+    } catch (e: Exception) {
+        emptySet()
     }
 
     private fun checkIdle() {

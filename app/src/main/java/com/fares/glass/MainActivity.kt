@@ -40,7 +40,9 @@ import com.fares.glass.gfx.CustomIcons
 import com.fares.glass.gfx.DeskPictures
 import com.fares.glass.gfx.DeskSettings
 import com.fares.glass.gfx.DeskWallpaper
+import com.fares.glass.gfx.McWallpaper
 import com.fares.glass.gfx.SkyWallpaper
+import com.fares.glass.gfx.WallpaperCache
 import com.fares.glass.gfx.Wallpapers
 import com.fares.glass.sys.BluetoothController
 import com.fares.glass.sys.SettingsShortcuts
@@ -267,7 +269,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadWallpaper() {
-        skyWallpaper.value = isAutoSelected() && !DeskSettings.on
+        // The Auto wallpaper is now a Minecraft valley (no TV screen), so the lyrics-on-the-TV layout is never used.
+        skyWallpaper.value = false
         if (isAutoSelected()) {
             applySky(force = true)
             return
@@ -316,7 +319,15 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             val (sharp, frosted) = withContext(Dispatchers.Default) {
-                val src = if (desk) DeskWallpaper.render(phase, rain, DeskPictures.load(this@MainActivity)) else SkyWallpaper.render(phase, rain)
+                val src = if (desk) {
+                    // Drawn once, then kept as a .jpg. The key changes when a desk picture changes.
+                    val perm = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                    WallpaperCache.get(this@MainActivity, "desk", "${phase}_${rain}_${perm}_${DeskPictures.signature()}") {
+                        DeskWallpaper.render(phase, rain, DeskPictures.load(this@MainActivity))
+                    }
+                } else {
+                    McWallpaper.load(this@MainActivity, phase, rain)
+                }
                 src to Blur.frosted(src, 480, 10f, 1.45f, 1.0f)
             }
             if (!isAutoSelected()) return@launch // the user switched wallpaper meanwhile
