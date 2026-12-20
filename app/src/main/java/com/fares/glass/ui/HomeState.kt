@@ -84,6 +84,9 @@ class HomeState {
     /** OK held on a tile: it presses in before the app opens. */
     var pressed by mutableStateOf(false)
 
+    /** Set by HomeScreen: sends a Back key (the phone's Back gesture goes through here). */
+    var sendBack: (() -> Unit)? = null
+
     // Long press on OK (not Compose state, so it triggers no redraw).
     var centerDownAt = -1L
     var longFired = false

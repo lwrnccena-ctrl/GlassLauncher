@@ -1,5 +1,7 @@
 package com.fares.glass.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -123,7 +125,11 @@ private fun GlassButton(item: ControlItem, focused: Boolean, modifier: Modifier)
 }
 
 @Composable
-fun ContextMenu(backdrop: Backdrop, title: String, items: List<ControlItem>, focus: Int, modifier: Modifier) {
+fun ContextMenu(
+    backdrop: Backdrop, title: String, items: List<ControlItem>, focus: Int, modifier: Modifier,
+    /** Touch: a row was tapped. */
+    onPick: ((Int) -> Unit)? = null,
+) {
     Glass(backdrop, modifier.width(260.dp), RoundedCornerShape(28.dp)) {
         Column(Modifier.padding(12.dp)) {
             BasicText(
@@ -132,7 +138,12 @@ fun ContextMenu(backdrop: Backdrop, title: String, items: List<ControlItem>, foc
                 overflow = TextOverflow.Ellipsis,
             )
             items.forEachIndexed { i, item ->
-                GlassButton(item, i == focus, Modifier.fillMaxWidth())
+                GlassButton(
+                    item, i == focus,
+                    Modifier.fillMaxWidth().pointerInput(i, onPick != null) {
+                        if (onPick != null) detectTapGestures { onPick(i) }
+                    },
+                )
                 if (i < items.lastIndex) Spacer(Modifier.height(6.dp))
             }
         }

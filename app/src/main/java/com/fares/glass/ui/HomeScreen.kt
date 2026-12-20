@@ -5,6 +5,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import android.view.KeyEvent as AndroidKey
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -998,6 +1004,147 @@ fun HomeScreen(
         return true
     }
 
+    // ---------------- Touch (phones) ----------------
+    // A finger does what the remote does: see ui/TouchNav.kt. Keys are sent through the real view so that
+    // every page and panel (Control Center, recents, widgets, pickers) reacts exactly as to the remote.
+    val view = LocalView.current
+
+    fun sendKey(code: Int) {
+        val t = SystemClock.uptimeMillis()
+        view.dispatchKeyEvent(AndroidKey(t, t, AndroidKey.ACTION_DOWN, code, 0))
+        view.dispatchKeyEvent(AndroidKey(t, t + 30, AndroidKey.ACTION_UP, code, 0))
+    }
+
+    /** True while something sits over the home screen and the remote drives it (not the app tiles). */
+    fun overlayOpen(): Boolean =
+        pinMode != null || ImagePicker.visible || VideoPicker.visible || Recents.open || editingName ||
+            locOpen || inputOpen || (forecastOpen && forecastDays.isNotEmpty()) || widgetsOpen
+
+    fun launchAt(i: Int) {
+        val entry = apps.getOrNull(i) ?: return
+        val r = with(density) {
+            val x = tileX(i).roundToPx()
+            val y = tileY(i).dp.roundToPx()
+            Rect(x, y, x + Metrics.TileW.roundToPx(), y + Metrics.TileH.roundToPx())
+        }
+        launchApp(entry, r)
+    }
+
+    /** Tap on an app tile: it opens (in the move mode the tile you tap swaps places with the moving one). */
+    fun touchTile(i: Int) {
+        activity++
+        when (state.mode) {
+            Mode.Menu -> state.mode = Mode.Browse
+            Mode.Jiggle -> if (i == state.focus) select() else {
+                repo.move(state.focus, i)
+                state.focus = i
+            }
+            else -> {
+                mediaFocus = -1
+                nameFocus = false
+                weatherFocus = false
+                state.mode = Mode.Browse
+                state.focus = i
+                launchAt(i)
+            }
+        }
+    }
+
+    /** Long press on an app tile: the same menu as holding OK. */
+    fun touchTileHold(i: Int) {
+        activity++
+        if (state.mode == Mode.Browse || state.mode == Mode.Top) {
+            if (apps.getOrNull(i) == null) return
+            mediaFocus = -1
+            nameFocus = false
+            weatherFocus = false
+            state.focus = i
+            state.menuIndex = 0
+            state.mode = Mode.Menu
+        }
+    }
+
+    /** Tap on one of the round buttons at the top (0 Wi-Fi, 1 Bluetooth, 2 TV input, 3 Settings). */
+    fun touchTopButton(index: Int) {
+        activity++
+        if (state.mode == Mode.Control || overlayOpen()) return
+        mediaFocus = -1
+        nameFocus = false
+        weatherFocus = false
+        state.topIndex = index
+        state.mode = Mode.Top
+        select()
+    }
+
+    /** Tap on the weather pill. */
+    fun touchWeather() {
+        activity++
+        if (state.mode == Mode.Control || overlayOpen()) return
+        mediaFocus = -1
+        nameFocus = false
+        state.mode = Mode.Top
+        weatherFocus = true
+        select()
+    }
+
+    /** Tap on a row of the long-press menu. */
+    fun touchMenuRow(i: Int) {
+        activity++
+        if (state.mode != Mode.Menu) return
+        state.menuIndex = i.coerceIn(0, menu.lastIndex)
+        select()
+    }
+
+    /** A swipe: dx / dy are the arrow key to press (-1 Left / Up, +1 Right / Down). */
+    fun touchStep(dx: Int, dy: Int) {
+        activity++
+        // Swiping down while on the dock (or the top row of icons) pulls the Control Center down.
+        if (dy < 0 && !overlayOpen() && state.mode == Mode.Browse && row == 0 && mediaFocus < 0) {
+            yellowKey()
+            return
+        }
+        sendKey(
+            when {
+                dx < 0 -> AndroidKey.KEYCODE_DPAD_LEFT
+                dx > 0 -> AndroidKey.KEYCODE_DPAD_RIGHT
+                dy < 0 -> AndroidKey.KEYCODE_DPAD_UP
+                else -> AndroidKey.KEYCODE_DPAD_DOWN
+            },
+        )
+    }
+
+    /** A tap on empty space (no tile or button took it). */
+    fun touchEmptyTap(at: Offset) {
+        activity++
+        when {
+            overlayOpen() -> sendKey(AndroidKey.KEYCODE_DPAD_CENTER)
+            state.mode == Mode.Control -> {
+                // Tap on the dimmed part outside the panel closes it, a tap on the panel is OK on the selection.
+                val panelW = if (cc.page == CcPage.Personalization) PersonalWidth else PanelWidth
+                val left = screenWpx - with(density) { (PanelEnd + panelW).toPx() }
+                if (at.x < left) state.mode = Mode.Browse else sendKey(AndroidKey.KEYCODE_DPAD_CENTER)
+            }
+            state.mode == Mode.Menu -> state.mode = Mode.Browse
+            state.mode == Mode.Jiggle -> select()
+            state.mode == Mode.Top -> sendKey(AndroidKey.KEYCODE_BACK)
+            else -> Unit
+        }
+    }
+
+    // Always the newest versions of the functions above (the gesture code lives longer than one composition).
+    val tileTap by rememberUpdatedState<(Int) -> Unit>({ i -> touchTile(i) })
+    val tileHold by rememberUpdatedState<(Int) -> Unit>({ i -> touchTileHold(i) })
+    val topTap by rememberUpdatedState<(Int) -> Unit>({ i -> touchTopButton(i) })
+    val weatherTap by rememberUpdatedState<() -> Unit>({ touchWeather() })
+    val menuTap by rememberUpdatedState<(Int) -> Unit>({ i -> touchMenuRow(i) })
+    val swipe by rememberUpdatedState<(Int, Int) -> Unit>({ dx, dy -> touchStep(dx, dy) })
+    val emptyTap by rememberUpdatedState<(Offset) -> Unit>({ p -> touchEmptyTap(p) })
+    // The system Back gesture / button of a phone (MainActivity sends it here).
+    DisposableEffect(state) {
+        state.sendBack = { sendKey(AndroidKey.KEYCODE_BACK) }
+        onDispose { state.sendBack = null }
+    }
+
     // Control Center > Dock & icons > App lock: removing the PIN and every lock needs the PIN first.
     LaunchedEffect(DockSettings.resetLocksRequested) {
         if (DockSettings.resetLocksRequested) {
@@ -1017,6 +1164,12 @@ fun HomeScreen(
                 screenWpx = it.width
                 screenHeightDp = with(density) { it.height.toDp().value }
             }
+            .touchDpad(
+                stepXPx = with(density) { 64.dp.toPx() },
+                stepYPx = with(density) { 56.dp.toPx() },
+                onStep = { dx, dy -> swipe(dx, dy) },
+                onTap = { p -> emptyTap(p) },
+            )
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent(::onKey),
@@ -1195,7 +1348,8 @@ fun HomeScreen(
                             backdrop, weather, weatherFocus,
                             Modifier
                                 .graphicsLayer { alpha = if (islandAnim.value > 0.001f) 0f else 1f }
-                                .onGloballyPositioned { if (!islandShown) weatherBounds = it.boundsInRoot() },
+                                .onGloballyPositioned { if (!islandShown) weatherBounds = it.boundsInRoot() }
+                                .pointerInput(Unit) { detectTapGestures { weatherTap() } },
                             visible = state.mode != Mode.Control,
                         )
                         Spacer(Modifier.width(12.dp))
@@ -1207,6 +1361,7 @@ fun HomeScreen(
                         visible = state.mode != Mode.Control,
                         // Simple mode: just the icons, no glass circles behind them.
                         plain = DepthSettings.on,
+                        onTap = { i -> topTap(i) },
                     )
                 }
                 // Now playing: visible while a music app is running (playing or paused).
@@ -1241,6 +1396,7 @@ fun HomeScreen(
             }
 
             // Grid: only rows near the selection are composed.
+            val tilesTouchable = !ccOpen && !overlayOpen() && !ccShown
             val visibleRows = (row - 2)..(row + 3)
             apps.forEachIndexed { i, entry ->
                 if (i / Metrics.COLS in visibleRows) key(entry.pkg) {
@@ -1270,6 +1426,10 @@ fun HomeScreen(
                                 // Rows scrolling off the top fade out, as on tvOS.
                                 val y = baseY - scroll.value
                                 alpha = ((y + 60f) / 100f).coerceIn(0f, 1f) * (if (i >= Metrics.COLS) lowerRows else 1f)
+                            }
+                            // Touch: tap opens the app, long press opens the menu. Off while a panel is open over the tiles.
+                            .pointerInput(i, entry.pkg, tilesTouchable) {
+                                if (tilesTouchable) detectTapGestures(onTap = { tileTap(i) }, onLongPress = { tileHold(i) })
                             },
                     )
                 }
@@ -1342,7 +1502,7 @@ fun HomeScreen(
                     ),
                     exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f),
                 ) {
-                    ContextMenu(backdrop, focused.label, menu, state.menuIndex, Modifier)
+                    ContextMenu(backdrop, focused.label, menu, state.menuIndex, Modifier, onPick = { i -> menuTap(i) })
                 }
             }
         }

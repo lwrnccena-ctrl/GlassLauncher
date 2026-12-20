@@ -1,5 +1,13 @@
 package com.fares.glass
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.role.RoleManager
@@ -135,7 +143,17 @@ class MainActivity : ComponentActivity() {
             onClose = { home.mode = Mode.Browse },
         )
         // A home screen never closes on Back.
-        onBackPressedDispatcher.addCallback(this) {}
+        // On a phone the Back gesture / button arrives here: it is handled like the Back key of the remote.
+        onBackPressedDispatcher.addCallback(this) {
+            if (!backGuard) {
+                backGuard = true
+                try {
+                    home.sendBack?.invoke()
+                } finally {
+                    backGuard = false
+                }
+            }
+        }
         registerReceiver(packages, IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -160,35 +178,47 @@ class MainActivity : ComponentActivity() {
         needsName.value = !firstRun.getBoolean("named", false)
 
         setContent {
-            // The layout is designed for a 960 dp wide screen (a 1080p Fire TV). TVs report all kinds of
+            // The layout is designed for a 960 x 540 dp screen (a 1080p Fire TV). TVs report all kinds of
             // densities, so scale it to fill the screen whatever the resolution and dpi.
-            val width = resources.displayMetrics.widthPixels
+            // A phone is usually wider (or taller) than 16:9: the 960 x 540 screen is then fitted inside it and
+            // the rest shows the blurred wallpaper, so nothing is cut off.
             val font = LocalDensity.current.fontScale
-            CompositionLocalProvider(LocalDensity provides Density(width / 960f, font)) {
-                Box(Modifier.fillMaxSize()) {
-                    HomeScreen(
-                        repo, home, backdrop, wallpaper.value, wallpaperName.value, cc,
-                        onLaunch = ::launch, onCommand = ::run,
-                        raining = raining.value,
-                        weather = weatherState.value,
-                        tvWallpaper = skyWallpaper.value,
-                        onSetLocation = ::setManualLocation,
-                    )
-                    if (needsName.value) {
-                        FirstRunName(
-                            onSave = { n ->
-                                repo.setName(n)
-                                firstRun.edit().putBoolean("named", true).apply()
-                            },
-                            onFinished = {
-                                needsName.value = false
-                                // Only a brand-new install gets here: offer to make Glass the default home app.
-                                lifecycleScope.launch {
-                                    delay(600)
-                                    askDefaultHome()
-                                }
-                            },
-                        )
+            BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+                val scale = minOf(constraints.maxWidth / 960f, constraints.maxHeight / 540f)
+                val fitted = constraints.maxWidth / 960f > scale * 1.01f || constraints.maxHeight / 540f > scale * 1.01f
+                if (fitted) {
+                    backdrop.frosted?.let {
+                        Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.6f)
+                    }
+                }
+                CompositionLocalProvider(LocalDensity provides Density(scale, font)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.requiredSize(960.dp, 540.dp)) {
+                            HomeScreen(
+                                repo, home, backdrop, wallpaper.value, wallpaperName.value, cc,
+                                onLaunch = ::launch, onCommand = ::run,
+                                raining = raining.value,
+                                weather = weatherState.value,
+                                tvWallpaper = skyWallpaper.value,
+                                onSetLocation = ::setManualLocation,
+                            )
+                            if (needsName.value) {
+                                FirstRunName(
+                                    onSave = { n ->
+                                        repo.setName(n)
+                                        firstRun.edit().putBoolean("named", true).apply()
+                                    },
+                                    onFinished = {
+                                        needsName.value = false
+                                        // Only a brand-new install gets here: offer to make Glass the default home app.
+                                        lifecycleScope.launch {
+                                            delay(600)
+                                            askDefaultHome()
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -218,6 +248,9 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    // Stops a Back key that nobody handled from coming back here through the system and looping.
+    private var backGuard = false
 
     override fun onResume() {
         super.onResume()
