@@ -416,6 +416,7 @@ class ControlCenter(
         // Reads the saved verse / music / lyrics switches.
         Features.load(context)
         DockSettings.load(context)
+        ClockSettings.load(context)
         // Is the 3D gamer room the wallpaper?
         RoomSettings.load(context)
         // Is the video the wallpaper?
@@ -771,7 +772,7 @@ class ControlCenter(
     private fun paneCount(): Int = when (personalCat) {
         0 -> wallpaperNames.size
         1 -> 1 + packKeys.size
-        2 -> ClockStyle.COUNT
+        2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 5
         5 -> 13
         6 -> 3
@@ -803,6 +804,7 @@ class ControlCenter(
             }
             return
         }
+        if (personalCat == 2) { moveClockPane(dx, dy); return }
         val n = paneCount()
         val cols = paneCols()
         val col = paneIndex % cols
@@ -814,12 +816,33 @@ class ControlCenter(
         }
     }
 
+    /** Clock page: the style tiles (2 columns), then the settings rows (Right or OK changes the value). */
+    private fun moveClockPane(dx: Int, dy: Int) {
+        val styles = ClockStyle.COUNT
+        if (paneIndex < styles) {
+            val col = paneIndex % 2
+            when {
+                dx < 0 -> if (col == 0) personalZone = 0 else paneIndex -= 1
+                dx > 0 -> if (col == 0 && paneIndex + 1 < styles) paneIndex += 1
+                dy > 0 -> paneIndex = if (paneIndex + 2 < styles) paneIndex + 2 else styles
+                dy < 0 -> if (paneIndex - 2 >= 0) paneIndex -= 2
+            }
+        } else {
+            when {
+                dx < 0 -> personalZone = 0
+                dx > 0 -> ClockSettings.cycle(paneIndex - styles)
+                dy > 0 -> if (paneIndex + 1 < styles + ClockSettings.ROWS) paneIndex += 1
+                dy < 0 -> paneIndex = if (paneIndex - 1 >= styles) paneIndex - 1 else styles - 1
+            }
+        }
+    }
+
     private fun selectPersonal() {
         if (personalZone == 0) { enterPane(); return }
         when (personalCat) {
             0 -> setWallpaper(paneIndex)
             1 -> applyIconPack(if (paneIndex == 0) null else packKeys.getOrNull(paneIndex - 1))
-            2 -> repo.changeClockStyle(paneIndex)
+            2 -> if (paneIndex < ClockStyle.COUNT) repo.changeClockStyle(paneIndex) else ClockSettings.cycle(paneIndex - ClockStyle.COUNT)
             3 -> when (paneIndex) {
                 0 -> Features.toggleVerse()
                 1 -> Features.toggleMusic()
@@ -1229,7 +1252,7 @@ class ControlCenter(
         WidgetItem(Icons.Rounded.AccessTime, "Clock", Features.clock),
     )
 
-    private fun clockName(style: Int): String = str(
+    private fun baseClockName(style: Int): String = str(
         when (style) {
             ClockStyle.STACKED -> R.string.clock_stacked
             ClockStyle.ANALOG -> R.string.clock_analog
@@ -1238,6 +1261,17 @@ class ControlCenter(
             else -> R.string.clock_classic
         },
     )
+
+    private fun clockName(style: Int): String = when (style) {
+        ClockStyle.DIGITAL -> "Digital"
+        ClockStyle.WORDS -> "Words"
+        ClockStyle.RINGS -> "Rings"
+        ClockStyle.NUMERALS -> "Numerals"
+        ClockStyle.CALENDAR -> "Calendar"
+        ClockStyle.NEON -> "Neon"
+        ClockStyle.ELEGANT -> "Elegant"
+        else -> baseClockName(style)
+    }
 
     // ---- Detail pages (Wi-Fi, Bluetooth, ADB) ----
 
@@ -1901,7 +1935,7 @@ class ControlCenter(
     @Composable
     private fun WallpaperPreview(i: Int, autoIdx: Int, deskIdx: Int, roomIdx: Int, videoIdx: Int, modifier: Modifier) {
         when {
-            i == videoIdx -> Canvas(modifier) {
+            i == videoIdx -> StaticCanvas(modifier) {
                 // Tiny city at sunset with a red tower in the middle.
                 drawRect(Brush.verticalGradient(listOf(Color(0xFF1F3B5C), Color(0xFFF2A65A))))
                 drawRect(Color(0xFF16202E), Offset(0f, size.height * 0.78f), Size(size.width, size.height * 0.22f))
@@ -1913,7 +1947,7 @@ class ControlCenter(
                 }
                 drawPath(tower, Color(0xFFE8613C))
             }
-            i == roomIdx -> Canvas(modifier) {
+            i == roomIdx -> StaticCanvas(modifier) {
                 // Tiny gamer room: window on the left, glowing monitor in the middle, PC tower on the right.
                 drawRect(Color(0xFF1B1F3A))
                 drawRect(Color(0xFF2A1F1D), Offset(0f, size.height * 0.72f), Size(size.width, size.height * 0.28f))
@@ -1928,11 +1962,11 @@ class ControlCenter(
                 drawRect(Color(0xFF0B0C12), Offset(size.width * 0.84f, size.height * 0.38f), Size(size.width * 0.10f, size.height * 0.36f))
                 drawRect(Color(0xFF39E0FF), Offset(size.width * 0.86f, size.height * 0.46f), Size(size.width * 0.06f, size.height * 0.04f))
             }
-            i == autoIdx -> Canvas(modifier) {
+            i == autoIdx -> StaticCanvas(modifier) {
                 drawRect(Brush.verticalGradient(listOf(Color(0xFFEFB56F), Color(0xFFA9BED4), Color(0xFF86C0EA))))
                 drawCircle(Color(0xFFFFF1A8), size.height * 0.17f, Offset(size.width * 0.72f, size.height * 0.3f))
             }
-            i == deskIdx -> Canvas(modifier) {
+            i == deskIdx -> StaticCanvas(modifier) {
                 // Tiny desk room: window with the sky on the left, three glowing monitors on a white desk.
                 drawRect(Color(0xFF232842))
                 drawRect(Color(0xFFCFCAC2), Offset(0f, size.height * 0.76f), Size(size.width, size.height * 0.24f))
@@ -1958,7 +1992,7 @@ class ControlCenter(
                 )
                 drawRect(Color(0xFFF1F0EC), Offset(size.width * 0.34f, size.height * 0.62f), Size(size.width * 0.60f, size.height * 0.07f))
             }
-            i >= 4 -> Canvas(modifier) {
+            i >= 4 -> StaticCanvas(modifier) {
                 drawRect(Color(0xFF7FB2E0))
                 val peak = Path().apply {
                     moveTo(size.width * 0.5f, size.height * 0.08f)
@@ -2009,8 +2043,31 @@ class ControlCenter(
 
     @Composable
     private fun ClockPane() {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (r in 0 until 3) {
+        val clear = LocalClear.current
+        val density = LocalDensity.current
+        val scrollState = rememberScrollState()
+        val styleRows = (ClockStyle.COUNT + 1) / 2
+        // Keep the selected item in view: preview (108dp) + style rows (108dp each) + settings rows (54dp each).
+        LaunchedEffect(paneIndex, personalZone) {
+            if (personalZone == 1) {
+                val y = if (paneIndex < ClockStyle.COUNT) 108 + (paneIndex / 2) * 108
+                else 108 + styleRows * 108 + (paneIndex - ClockStyle.COUNT) * 54
+                scrollState.animateScrollTo(with(density) { (y - 108).coerceAtLeast(0).dp.roundToPx() })
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Live preview with the style and settings in use.
+            Box(
+                Modifier.fillMaxWidth().height(100.dp)
+                    .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val now = rememberNow()
+                val (time, date) = rememberClock(now)
+                FitBox(Modifier, maxHeight = 84.dp) { Column { ClockBody(repo.clockStyle, now, time, date) } }
+            }
+            for (r in 0 until styleRows) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (c in 0 until 2) {
                         val i = r * 2 + c
@@ -2022,6 +2079,14 @@ class ControlCenter(
                     }
                 }
             }
+            ClockSettings.rows().forEachIndexed { i, r ->
+                SettingRow(r.first, r.second, personalZone == 1 && paneIndex == ClockStyle.COUNT + i)
+            }
+            BasicText(
+                "OK or Right changes a setting. Big clocks shrink to fit next to the TV.",
+                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
+            )
         }
     }
 
@@ -2349,7 +2414,7 @@ class ControlCenter(
 
     @Composable
     private fun SignalBars(level: Int, color: Color) {
-        Canvas(Modifier.size(18.dp, 14.dp)) {
+        StaticCanvas(Modifier.size(18.dp, 14.dp), key = level to color) {
             val w = size.width / 4.6f
             for (b in 0 until 4) {
                 val h = size.height * (b + 1) / 4f

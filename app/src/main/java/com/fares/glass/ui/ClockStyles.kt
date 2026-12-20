@@ -1,12 +1,16 @@
 package com.fares.glass.ui
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,149 +22,465 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** The clock styles the user can pick in Control Center > Clock. The number is what gets saved. */
+/** The clock styles the user can pick in Control Center > Personalization > Clock. The number is what gets saved. */
 object ClockStyle {
     const val CLASSIC = 0
     const val STACKED = 1
     const val ANALOG = 2
     const val PILL = 3
     const val FLIP = 4
-    const val COUNT = 5
+    const val DIGITAL = 5
+    const val WORDS = 6
+    const val RINGS = 7
+    const val NUMERALS = 8
+    const val CALENDAR = 9
+    const val NEON = 10
+    const val ELEGANT = 11
+    const val COUNT = 12
 }
 
 private val W = Color.White
 private val Lilac = Color(0xFFD9C8FF)
 private val shade = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 3f), 18f)
+private val AuroraBrush = Brush.linearGradient(listOf(Color(0xFF9CD0FF), Color(0xFFD9C8FF), Color(0xFFFFB5D8)))
 
-/** Everything under the greeting (time + date) for the chosen style. Called from HomeHeader. */
+/** The look chosen in the clock settings, plus the size factor. Everything in a style is multiplied by [s]. */
+private class Th(
+    val ink: Color,
+    val accent: Color,
+    val brush: Brush?,
+    val family: FontFamily,
+    val weight: FontWeight,
+    val s: Float,
+    val showDate: Boolean,
+    val h24: Boolean,
+) {
+    fun sp(v: Float) = (v * s).sp
+    fun dp(v: Float) = (v * s).dp
+
+    /** Text in the chosen font, weight and color (the Aurora color is a gradient on the main color). */
+    fun style(
+        size: Float,
+        color: Color = ink,
+        w: FontWeight = weight,
+        shadowOn: Boolean = true,
+        fam: FontFamily = family,
+    ): TextStyle {
+        var st = TextStyle(color = color, fontSize = sp(size), fontWeight = w, fontFamily = fam)
+        if (shadowOn) st = st.copy(shadow = shade)
+        if (brush != null && color == ink) st = st.copy(brush = brush)
+        return st
+    }
+
+    fun dateStyle(size: Float = 18f) = style(size, ink.copy(alpha = 0.9f), FontWeight.Medium)
+}
+
 @Composable
-internal fun ClockBody(style: Int, now: Long, time: String, date: String) {
-    when (style) {
-        ClockStyle.STACKED -> StackedClock(time, date)
-        ClockStyle.ANALOG -> AnalogClock(now, time, date)
-        ClockStyle.PILL -> PillClock(time, date)
-        ClockStyle.FLIP -> FlipClock(time, date)
+private fun rememberTh(scale: Float): Th {
+    val aurora = ClockSettings.isAurora
+    return Th(
+        ink = ClockSettings.ink(),
+        accent = ClockSettings.accent(),
+        brush = if (aurora) AuroraBrush else null,
+        family = when (ClockSettings.font) {
+            1 -> FontFamily.Serif
+            2 -> FontFamily.Monospace
+            else -> Typo.family
+        },
+        weight = when (ClockSettings.weight) {
+            0 -> FontWeight.Normal
+            1 -> FontWeight.Medium
+            else -> FontWeight.Bold
+        },
+        s = scale,
+        showDate = ClockSettings.showDate,
+        h24 = ClockSettings.use24(LocalContext.current),
+    )
+}
+
+/**
+ * Everything under the greeting (time + date) for the chosen style, in the colors, font and size chosen in the
+ * clock settings. Called from HomeHeader (and from the big clock of Simple mode, which passes its own scale).
+ */
+@Composable
+internal fun ClockBody(style: Int, now: Long, time: String, date: String, scale: Float = ClockSettings.scale) {
+    val th = rememberTh(scale)
+    // The words are English: in another language the classic clock is shown instead.
+    val st = if (style == ClockStyle.WORDS && Locale.getDefault().language != "en") ClockStyle.CLASSIC else style
+    when (st) {
+        ClockStyle.STACKED -> StackedClock(th, time, date)
+        ClockStyle.ANALOG -> AnalogClock(th, now, time, date, numerals = false)
+        ClockStyle.NUMERALS -> AnalogClock(th, now, time, date, numerals = true)
+        ClockStyle.PILL -> PillClock(th, time, date)
+        ClockStyle.FLIP -> FlipClock(th, time, date)
+        ClockStyle.DIGITAL -> DigitalClock(th, now, time, date)
+        ClockStyle.WORDS -> WordsClock(th, now, date)
+        ClockStyle.RINGS -> RingsClock(th, now, time, date)
+        ClockStyle.CALENDAR -> CalendarClock(th, now, time)
+        ClockStyle.NEON -> NeonClock(th, time, date)
+        ClockStyle.ELEGANT -> ElegantClock(th, time, date)
         else -> {
-            BasicText(time, style = txt(W, 64.sp, FontWeight.Bold).copy(shadow = shade, letterSpacing = (-1).sp))
-            BasicText(date, style = txt(W.copy(alpha = 0.9f), 18.sp, FontWeight.Medium).copy(shadow = shade))
+            BasicText(time, style = th.style(64f).copy(letterSpacing = (-1).sp))
+            if (th.showDate) BasicText(date, style = th.dateStyle())
         }
     }
 }
 
+/**
+ * Shrinks its content (never enlarges it) so it fits in [maxWidth] x [maxHeight] (and in the space it is given).
+ * A big clock never runs into the TV of the living-room wallpaper or the dock.
+ */
 @Composable
-private fun StackedClock(time: String, date: String) {
-    val hh = time.substringBefore(':')
-    val mm = time.substringAfter(':', "")
-    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun FitBox(
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = Dp.Unspecified,
+    maxHeight: Dp = Dp.Unspecified,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val placeable = measurables.firstOrNull()?.measure(Constraints())
+        if (placeable == null || placeable.width == 0 || placeable.height == 0) {
+            layout(0, 0) {}
+        } else {
+            var limitW = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE
+            var limitH = if (constraints.hasBoundedHeight) constraints.maxHeight.toFloat() else Float.MAX_VALUE
+            if (maxWidth != Dp.Unspecified) limitW = minOf(limitW, maxWidth.toPx())
+            if (maxHeight != Dp.Unspecified) limitH = minOf(limitH, maxHeight.toPx())
+            val k = minOf(1f, limitW / placeable.width, limitH / placeable.height).coerceAtLeast(0.05f)
+            layout((placeable.width * k).roundToInt(), (placeable.height * k).roundToInt()) {
+                placeable.placeWithLayer(0, 0) {
+                    scaleX = k
+                    scaleY = k
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
+            }
+        }
+    }
+}
+
+// ---- Styles ----
+
+@Composable
+private fun StackedClock(th: Th, time: String, date: String) {
+    val parts = time.split(':')
+    val hh = parts[0]
+    val mm = parts.getOrElse(1) { "" }
+    val ss = parts.getOrNull(2)
+    Row(Modifier.padding(top = th.dp(4f)), verticalAlignment = Alignment.CenterVertically) {
         Column {
-            BasicText(hh, style = txt(W, 46.sp, FontWeight.Bold).copy(shadow = shade, lineHeight = 46.sp))
-            BasicText(mm, style = txt(Lilac, 46.sp, FontWeight.Bold).copy(shadow = shade, lineHeight = 46.sp))
+            BasicText(hh, style = th.style(46f).copy(lineHeight = th.sp(46f)))
+            BasicText(mm, style = th.style(46f, th.accent).copy(lineHeight = th.sp(46f)))
+            if (ss != null) BasicText(ss, style = th.style(20f, th.accent.copy(alpha = 0.8f), FontWeight.Medium))
         }
-        Spacer(Modifier.width(16.dp))
-        Box(Modifier.width(2.dp).height(72.dp).background(W.copy(alpha = 0.4f)))
-        Spacer(Modifier.width(16.dp))
-        BasicText(date, style = txt(W.copy(alpha = 0.9f), 18.sp, FontWeight.Medium).copy(shadow = shade))
+        if (th.showDate) {
+            Spacer(Modifier.width(th.dp(16f)))
+            Box(Modifier.width(2.dp).height(th.dp(72f)).background(th.ink.copy(alpha = 0.4f)))
+            Spacer(Modifier.width(th.dp(16f)))
+            BasicText(date, style = th.dateStyle())
+        }
     }
 }
 
 @Composable
-private fun AnalogClock(now: Long, time: String, date: String) {
+private fun AnalogClock(th: Th, now: Long, time: String, date: String, numerals: Boolean) {
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     val hours = cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f
     val minutes = cal.get(Calendar.MINUTE) + cal.get(Calendar.SECOND) / 60f
-    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        AnalogFace(hours, minutes, Modifier.size(88.dp))
-        Spacer(Modifier.width(16.dp))
+    val secs = if (ClockSettings.seconds) cal.get(Calendar.SECOND).toFloat() else null
+    Row(Modifier.padding(top = th.dp(6f)), verticalAlignment = Alignment.CenterVertically) {
+        AnalogFace(hours, minutes, Modifier.size(th.dp(if (numerals) 100f else 88f)), th.ink, th.accent, secs, numerals)
+        Spacer(Modifier.width(th.dp(16f)))
         Column {
-            BasicText(time, style = txt(W, 30.sp, FontWeight.Bold).copy(shadow = shade))
-            BasicText(date, style = txt(W.copy(alpha = 0.9f), 18.sp, FontWeight.Medium).copy(shadow = shade))
+            BasicText(time, style = th.style(30f))
+            if (th.showDate) BasicText(date, style = th.dateStyle())
         }
     }
 }
 
-/** Round dial. [hours] is 0..12 (with the fraction), [minutes] is 0..60 (with the fraction). */
+/**
+ * Round dial. [hours] is 0..12 (with the fraction), [minutes] is 0..60 (with the fraction), [seconds] 0..60 or null (no
+ * second hand). The dial (circle, ticks, numerals) never changes, so it is painted once into a bitmap; only the hands
+ * are drawn live.
+ */
 @Composable
-internal fun AnalogFace(hours: Float, minutes: Float, modifier: Modifier, color: Color = W) {
-    Canvas(modifier) {
-        val c = center
-        val r = size.minDimension / 2f
-        drawCircle(color.copy(alpha = 0.14f), r)
-        drawCircle(color.copy(alpha = 0.55f), r - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-        for (i in 0 until 12) {
-            val a = Math.toRadians(i * 30.0 - 90.0)
-            val outer = r * 0.86f
-            val inner = outer - if (i % 3 == 0) r * 0.14f else r * 0.07f
-            drawLine(
-                color.copy(alpha = 0.8f),
-                Offset(c.x + inner * cos(a).toFloat(), c.y + inner * sin(a).toFloat()),
-                Offset(c.x + outer * cos(a).toFloat(), c.y + outer * sin(a).toFloat()),
-                1.5.dp.toPx(), StrokeCap.Round,
-            )
+internal fun AnalogFace(
+    hours: Float,
+    minutes: Float,
+    modifier: Modifier,
+    color: Color = W,
+    accent: Color = Lilac,
+    seconds: Float? = null,
+    numerals: Boolean = false,
+) {
+    Box(modifier) {
+        StaticCanvas(Modifier.fillMaxSize(), key = Triple(color, accent, numerals)) { drawDial(color, numerals) }
+        Canvas(Modifier.fillMaxSize()) {
+            val c = center
+            val r = size.minDimension / 2f
+            fun hand(deg: Float, len: Float, width: Float, col: Color) {
+                val a = Math.toRadians(deg - 90.0)
+                drawLine(col, c, Offset(c.x + len * cos(a).toFloat(), c.y + len * sin(a).toFloat()), width, StrokeCap.Round)
+            }
+            hand(hours * 30f, r * 0.5f, 3.5.dp.toPx(), color)
+            hand(minutes * 6f, r * 0.75f, 2.5.dp.toPx(), accent)
+            if (seconds != null) hand(seconds * 6f, r * 0.82f, 1.2.dp.toPx(), Color(0xFFFF7A59))
+            drawCircle(color, 3.dp.toPx())
         }
-        fun hand(deg: Float, len: Float, width: Float, col: Color) {
-            val a = Math.toRadians(deg - 90.0)
-            drawLine(col, c, Offset(c.x + len * cos(a).toFloat(), c.y + len * sin(a).toFloat()), width, StrokeCap.Round)
+    }
+}
+
+private fun DrawScope.drawDial(color: Color, numerals: Boolean) {
+    val c = center
+    val r = size.minDimension / 2f
+    drawCircle(color.copy(alpha = 0.14f), r)
+    drawCircle(color.copy(alpha = 0.55f), r - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+    for (i in 0 until 12) {
+        val a = Math.toRadians(i * 30.0 - 90.0)
+        val outer = r * (if (numerals) 0.95f else 0.86f)
+        val inner = outer - if (numerals) r * 0.05f else if (i % 3 == 0) r * 0.14f else r * 0.07f
+        drawLine(
+            color.copy(alpha = 0.8f),
+            Offset(c.x + inner * cos(a).toFloat(), c.y + inner * sin(a).toFloat()),
+            Offset(c.x + outer * cos(a).toFloat(), c.y + outer * sin(a).toFloat()),
+            1.5.dp.toPx(), StrokeCap.Round,
+        )
+    }
+    if (numerals) {
+        val paint = Paint().apply {
+            isAntiAlias = true
+            this.color = color.toArgb()
+            textAlign = Paint.Align.CENTER
+            textSize = r * 0.27f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        hand(hours * 30f, r * 0.5f, 3.5.dp.toPx(), color)
-        hand(minutes * 6f, r * 0.75f, 2.5.dp.toPx(), Lilac)
-        drawCircle(color, 3.dp.toPx())
+        val fm = paint.fontMetrics
+        for (n in 1..12) {
+            val a = Math.toRadians(n * 30.0 - 90.0)
+            val rr = r * 0.74f
+            val x = c.x + rr * cos(a).toFloat()
+            val y = c.y + rr * sin(a).toFloat() - (fm.ascent + fm.descent) / 2f
+            drawContext.canvas.nativeCanvas.drawText(n.toString(), x, y, paint)
+        }
     }
 }
 
 @Composable
-private fun PillClock(time: String, date: String) {
+private fun PillClock(th: Th, time: String, date: String) {
     Row(
         Modifier
-            .padding(top = 8.dp)
-            .background(W.copy(alpha = 0.16f), RoundedCornerShape(50))
-            .padding(horizontal = 22.dp, vertical = 8.dp),
+            .padding(top = th.dp(8f))
+            .background(th.ink.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .padding(horizontal = th.dp(22f), vertical = th.dp(8f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(time, style = txt(W, 34.sp, FontWeight.Bold).copy(shadow = shade))
-        Spacer(Modifier.width(14.dp))
-        Box(Modifier.width(1.dp).height(26.dp).background(W.copy(alpha = 0.45f)))
-        Spacer(Modifier.width(14.dp))
-        BasicText(date, style = txt(W.copy(alpha = 0.92f), 17.sp, FontWeight.Medium).copy(shadow = shade))
+        BasicText(time, style = th.style(34f))
+        if (th.showDate) {
+            Spacer(Modifier.width(th.dp(14f)))
+            Box(Modifier.width(1.dp).height(th.dp(26f)).background(th.ink.copy(alpha = 0.45f)))
+            Spacer(Modifier.width(th.dp(14f)))
+            BasicText(date, style = th.style(17f, th.ink.copy(alpha = 0.92f), FontWeight.Medium))
+        }
     }
 }
 
 @Composable
-private fun FlipClock(time: String, date: String) {
+private fun FlipClock(th: Th, time: String, date: String) {
     Row(
-        Modifier.padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Modifier.padding(top = th.dp(4f)),
+        horizontalArrangement = Arrangement.spacedBy(th.dp(5f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         time.forEach { ch ->
             if (ch == ':') {
-                BasicText(":", style = txt(W, 40.sp, FontWeight.Bold).copy(shadow = shade))
+                BasicText(":", style = th.style(40f))
             } else {
                 BasicText(
                     ch.toString(),
                     Modifier
-                        .background(W.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                        .background(th.ink.copy(alpha = 0.16f), RoundedCornerShape(th.dp(10f)))
                         .drawBehind {
                             // The thin "flip" line across the middle of the tile.
                             drawLine(Color.Black.copy(alpha = 0.3f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.dp.toPx())
                         }
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    style = txt(W, 40.sp, FontWeight.Bold),
+                        .padding(horizontal = th.dp(10f), vertical = th.dp(2f)),
+                    style = th.style(40f, shadowOn = false),
                 )
             }
         }
     }
-    BasicText(date, Modifier.padding(top = 4.dp), style = txt(W.copy(alpha = 0.9f), 17.sp, FontWeight.Medium).copy(shadow = shade))
+    if (th.showDate) BasicText(date, Modifier.padding(top = th.dp(4f)), style = th.dateStyle(17f))
+}
+
+/** Dark LCD plate with a blinking colon, AM/PM and the date in capitals. */
+@Composable
+private fun DigitalClock(th: Th, now: Long, time: String, date: String) {
+    val parts = time.split(':')
+    val colon = if ((now / 1000L) % 2L == 0L) th.ink else th.ink.copy(alpha = 0.25f)
+    val ampm = amPmOf(now)
+    val shape = RoundedCornerShape(th.dp(16f))
+    val mono = FontFamily.Monospace
+    Column {
+        Row(
+            Modifier
+                .padding(top = th.dp(6f))
+                .background(Color.Black.copy(alpha = 0.38f), shape)
+                .border(1.dp, th.accent.copy(alpha = 0.55f), shape)
+                .padding(horizontal = th.dp(20f), vertical = th.dp(8f)),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            BasicText(parts[0], style = th.style(48f, shadowOn = false, fam = mono))
+            BasicText(":", style = th.style(48f, colon, shadowOn = false, fam = mono))
+            BasicText(parts.getOrElse(1) { "" }, style = th.style(48f, shadowOn = false, fam = mono))
+            parts.getOrNull(2)?.let {
+                BasicText(":$it", Modifier.padding(start = th.dp(4f), bottom = th.dp(4f)), style = th.style(22f, th.accent, shadowOn = false, fam = mono))
+            }
+            if (!th.h24) {
+                BasicText(ampm, Modifier.padding(start = th.dp(8f), bottom = th.dp(6f)), style = th.style(16f, th.accent, FontWeight.Medium, false, mono))
+            }
+        }
+        if (th.showDate) {
+            BasicText(
+                date.uppercase(Locale.getDefault()), Modifier.padding(top = th.dp(6f)),
+                style = th.style(13f, th.ink.copy(alpha = 0.85f), FontWeight.Medium, true, mono).copy(letterSpacing = 2.sp),
+            )
+        }
+    }
+}
+
+private fun amPmOf(now: Long): String =
+    if (Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
+
+private val Ones = arrayOf(
+    "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
+    "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
+)
+private val Tens = arrayOf("", "", "Twenty", "Thirty", "Forty", "Fifty")
+
+private fun numberWord(n: Int): String =
+    if (n < 20) Ones[n] else Tens[n / 10] + (if (n % 10 == 0) "" else "-" + Ones[n % 10].lowercase())
+
+/** "Eleven / Fifty-three": the time in words (English). */
+@Composable
+private fun WordsClock(th: Th, now: Long, date: String) {
+    val cal = Calendar.getInstance().apply { timeInMillis = now }
+    val h = cal.get(Calendar.HOUR).let { if (it == 0) 12 else it }
+    val m = cal.get(Calendar.MINUTE)
+    val minutes = when {
+        m == 0 -> "O'clock"
+        m < 10 -> "Oh " + numberWord(m).lowercase()
+        else -> numberWord(m)
+    }
+    Column(Modifier.padding(top = th.dp(4f))) {
+        BasicText(numberWord(h), style = th.style(40f).copy(lineHeight = th.sp(42f)))
+        BasicText(minutes, style = th.style(40f, th.accent).copy(lineHeight = th.sp(42f)))
+        if (th.showDate) BasicText(date, Modifier.padding(top = th.dp(6f)), style = th.dateStyle(17f))
+    }
+}
+
+/** Two activity-style rings (minutes outside, hours inside) next to the time. */
+@Composable
+private fun RingsClock(th: Th, now: Long, time: String, date: String) {
+    val cal = Calendar.getInstance().apply { timeInMillis = now }
+    val hours = cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f
+    val minutes = cal.get(Calendar.MINUTE) + cal.get(Calendar.SECOND) / 60f
+    Row(Modifier.padding(top = th.dp(6f)), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(th.dp(92f))) {
+            val sw = size.minDimension * 0.085f
+            fun ring(inset: Float, progress: Float, col: Color) {
+                val d = size.minDimension - inset * 2f - sw
+                val tl = Offset(inset + sw / 2f, inset + sw / 2f)
+                drawArc(col.copy(alpha = 0.18f), 0f, 360f, false, tl, Size(d, d), style = Stroke(sw))
+                drawArc(col, -90f, 360f * progress.coerceIn(0f, 1f), false, tl, Size(d, d), style = Stroke(sw, cap = StrokeCap.Round))
+            }
+            ring(0f, minutes / 60f, th.accent)
+            ring(sw * 1.5f, hours / 12f, th.ink)
+        }
+        Spacer(Modifier.width(th.dp(16f)))
+        Column {
+            BasicText(time, style = th.style(34f))
+            if (th.showDate) BasicText(date, style = th.dateStyle())
+        }
+    }
+}
+
+/** A calendar page (month and day number) next to the weekday and the time. */
+@Composable
+private fun CalendarClock(th: Th, now: Long, time: String) {
+    val locale = Locale.getDefault()
+    val day = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_MONTH)
+    val month = SimpleDateFormat("MMM", locale).format(Date(now)).uppercase(locale)
+    val weekday = SimpleDateFormat("EEEE", locale).format(Date(now)).replaceFirstChar { it.titlecase(locale) }
+    Row(Modifier.padding(top = th.dp(6f)), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier
+                .background(th.ink.copy(alpha = 0.16f), RoundedCornerShape(th.dp(18f)))
+                .padding(horizontal = th.dp(18f), vertical = th.dp(8f)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicText(month, style = th.style(13f, th.accent, FontWeight.Bold, false).copy(letterSpacing = 2.sp))
+            BasicText("$day", style = th.style(44f).copy(lineHeight = th.sp(46f)))
+        }
+        Spacer(Modifier.width(th.dp(16f)))
+        Column {
+            BasicText(weekday, style = th.style(22f, th.ink, FontWeight.SemiBold))
+            BasicText(time, style = th.style(34f))
+        }
+    }
+}
+
+/** Monospace digits with a glow in the second color. */
+@Composable
+private fun NeonClock(th: Th, time: String, date: String) {
+    val glow = Shadow(th.accent.copy(alpha = 0.95f), Offset.Zero, 36f * th.s)
+    val mono = FontFamily.Monospace
+    BasicText(time, style = th.style(60f, shadowOn = false, fam = mono).copy(shadow = glow))
+    if (th.showDate) {
+        BasicText(
+            date.uppercase(Locale.getDefault()),
+            style = th.style(15f, th.accent, FontWeight.Medium, false, mono).copy(shadow = glow, letterSpacing = 3.sp),
+        )
+    }
+}
+
+/** Light serif digits, a thin line and the date in spaced capitals. */
+@Composable
+private fun ElegantClock(th: Th, time: String, date: String) {
+    BasicText(time, style = th.style(58f, w = FontWeight.Normal, fam = FontFamily.Serif).copy(letterSpacing = (-0.5).sp))
+    if (th.showDate) {
+        Box(Modifier.padding(vertical = th.dp(6f)).width(th.dp(56f)).height(1.dp).background(th.accent))
+        BasicText(
+            date.uppercase(Locale.getDefault()),
+            style = th.style(14f, th.ink.copy(alpha = 0.9f), FontWeight.Medium, true, FontFamily.SansSerif).copy(letterSpacing = 4.sp),
+        )
+    }
 }
 
 /** Small static preview (always 12:51) for the tiles of the Clock page in Control Center. */
@@ -172,6 +492,7 @@ internal fun ClockMini(style: Int, color: Color) {
             BasicText("51", style = txt(color.copy(alpha = 0.65f), 20.sp, FontWeight.Bold).copy(lineHeight = 20.sp))
         }
         ClockStyle.ANALOG -> AnalogFace(0.85f, 51f, Modifier.size(46.dp), color)
+        ClockStyle.NUMERALS -> AnalogFace(0.85f, 51f, Modifier.size(48.dp), color, numerals = true)
         ClockStyle.PILL -> BasicText(
             "12:51",
             Modifier.background(color.copy(alpha = 0.18f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -187,6 +508,41 @@ internal fun ClockMini(style: Int, color: Color) {
                 )
             }
         }
+        ClockStyle.DIGITAL -> BasicText(
+            "12:51",
+            Modifier.background(color.copy(alpha = 0.18f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+            style = txt(color, 16.sp, FontWeight.Bold).copy(fontFamily = FontFamily.Monospace),
+        )
+        ClockStyle.WORDS -> Column {
+            BasicText("Twelve", style = txt(color, 14.sp, FontWeight.Bold).copy(lineHeight = 15.sp))
+            BasicText("Fifty-one", style = txt(color.copy(alpha = 0.65f), 14.sp, FontWeight.Bold).copy(lineHeight = 15.sp))
+        }
+        ClockStyle.RINGS -> StaticCanvas(Modifier.size(44.dp), key = color) {
+            val sw = size.minDimension * 0.11f
+            fun ring(inset: Float, progress: Float, alpha: Float) {
+                val d = size.minDimension - inset * 2f - sw
+                val tl = Offset(inset + sw / 2f, inset + sw / 2f)
+                drawArc(color.copy(alpha = 0.2f), 0f, 360f, false, tl, Size(d, d), style = Stroke(sw))
+                drawArc(color.copy(alpha = alpha), -90f, 360f * progress, false, tl, Size(d, d), style = Stroke(sw, cap = StrokeCap.Round))
+            }
+            ring(0f, 0.85f, 0.65f)
+            ring(sw * 1.5f, 0.07f, 1f)
+        }
+        ClockStyle.CALENDAR -> Column(
+            Modifier.background(color.copy(alpha = 0.18f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicText("DEC", style = txt(color.copy(alpha = 0.7f), 8.sp, FontWeight.Bold))
+            BasicText("20", style = txt(color, 18.sp, FontWeight.Bold).copy(lineHeight = 19.sp))
+        }
+        ClockStyle.NEON -> BasicText(
+            "12:51",
+            style = txt(color, 20.sp, FontWeight.Bold).copy(
+                fontFamily = FontFamily.Monospace,
+                shadow = Shadow(color.copy(alpha = 0.9f), Offset.Zero, 14f),
+            ),
+        )
+        ClockStyle.ELEGANT -> BasicText("12:51", style = txt(color, 24.sp, FontWeight.Normal).copy(fontFamily = FontFamily.Serif))
         else -> BasicText("12:51", style = txt(color, 26.sp, FontWeight.Bold))
     }
 }

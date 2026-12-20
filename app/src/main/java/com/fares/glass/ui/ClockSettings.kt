@@ -1,0 +1,124 @@
+package com.fares.glass.ui
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+
+/**
+ * How the home-screen clock looks (Control Center > Personalization > Clock): size, color, font, weight,
+ * date, seconds and 12/24 hour. The STYLE itself (classic, analog, flip...) is saved by AppRepository.
+ * Everything here is saved, so it stays as you set it after a restart.
+ */
+object ClockSettings {
+    /** Number of rows under the style tiles (see [cycle] and [rows]). */
+    const val ROWS = 8
+
+    /** Clock size: 0 small, 1 medium, 2 large, 3 extra large. */
+    var size by mutableIntStateOf(1)
+        private set
+
+    /** Index in the color list below. */
+    var color by mutableIntStateOf(0)
+        private set
+
+    /** 0 = the Glass font (Inter), 1 = serif, 2 = monospace. */
+    var font by mutableIntStateOf(0)
+        private set
+
+    /** 0 regular, 1 medium, 2 bold. */
+    var weight by mutableIntStateOf(2)
+        private set
+
+    var showDate by mutableStateOf(true)
+        private set
+
+    var seconds by mutableStateOf(false)
+        private set
+
+    /** 0 = follow the TV's setting, 1 = 12-hour, 2 = 24-hour. */
+    var hours by mutableIntStateOf(0)
+        private set
+
+    private var prefs: SharedPreferences? = null
+
+    fun load(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences("glass_clock", Context.MODE_PRIVATE)
+        prefs = p
+        size = p.getInt("size", 1).coerceIn(0, 3)
+        color = p.getInt("color", 0).coerceIn(0, ColorNames.lastIndex)
+        font = p.getInt("font", 0).coerceIn(0, 2)
+        weight = p.getInt("weight", 2).coerceIn(0, 2)
+        showDate = p.getBoolean("showDate", true)
+        seconds = p.getBoolean("seconds", false)
+        hours = p.getInt("hours", 0).coerceIn(0, 2)
+    }
+
+    private fun save() {
+        prefs?.edit()
+            ?.putInt("size", size)?.putInt("color", color)?.putInt("font", font)?.putInt("weight", weight)
+            ?.putBoolean("showDate", showDate)?.putBoolean("seconds", seconds)?.putInt("hours", hours)
+            ?.apply()
+    }
+
+    /** How much bigger or smaller than normal the clock is drawn. */
+    val scale: Float get() = when (size) { 0 -> 0.8f; 2 -> 1.3f; 3 -> 1.6f; else -> 1f }
+
+    fun use24(context: Context): Boolean = when (hours) {
+        1 -> false
+        2 -> true
+        else -> android.text.format.DateFormat.is24HourFormat(context)
+    }
+
+    // ---- Colors: the main color of the digits, and a second color for the minutes, hands, rings, glow ----
+
+    val ColorNames = listOf("White", "Sky", "Mint", "Peach", "Rose", "Gold", "Aurora")
+
+    private val Inks = listOf(
+        Color.White, Color(0xFFBFE3FF), Color(0xFFCFF7E4), Color(0xFFFFDCC8), Color(0xFFFFD0E4), Color(0xFFFFF0B8), Color(0xFFE9DEFF),
+    )
+    private val Accents = listOf(
+        Color(0xFFD9C8FF), Color(0xFF6CB8FF), Color(0xFF5FE0A8), Color(0xFFFF9A6B), Color(0xFFFF6FAE), Color(0xFFFFC93D), Color(0xFFB59CFF),
+    )
+
+    fun ink(i: Int = color): Color = Inks[i.coerceIn(0, Inks.lastIndex)]
+    fun accent(i: Int = color): Color = Accents[i.coerceIn(0, Accents.lastIndex)]
+
+    /** The last color is a gradient (Aurora) instead of one flat color. */
+    val isAurora: Boolean get() = color == ColorNames.lastIndex
+
+    // ---- The settings rows ----
+
+    /** OK on row [index] of the settings under the style tiles. */
+    fun cycle(index: Int) {
+        when (index) {
+            0 -> size = (size + 1) % 4
+            1 -> color = (color + 1) % ColorNames.size
+            2 -> font = (font + 1) % 3
+            3 -> weight = (weight + 1) % 3
+            4 -> showDate = !showDate
+            5 -> seconds = !seconds
+            6 -> hours = (hours + 1) % 3
+            else -> {
+                size = 1; color = 0; font = 0; weight = 2; showDate = true; seconds = false; hours = 0
+            }
+        }
+        save()
+    }
+
+    /** Title and value of every row, in the order of [cycle]. */
+    fun rows(): List<Pair<String, String>> = listOf(
+        "Size" to listOf("Small", "Medium", "Large", "Extra large")[size],
+        "Color" to ColorNames[color],
+        "Font" to listOf("Glass", "Serif", "Mono")[font],
+        "Weight" to listOf("Regular", "Medium", "Bold")[weight],
+        "Date" to if (showDate) "On" else "Off",
+        "Seconds" to if (seconds) "On" else "Off",
+        "Time format" to listOf("System", "12-hour", "24-hour")[hours],
+        "Reset clock" to "OK",
+    )
+}

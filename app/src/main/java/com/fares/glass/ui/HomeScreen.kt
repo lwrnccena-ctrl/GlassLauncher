@@ -379,7 +379,9 @@ fun HomeScreen(
     val row = state.row
     val scrollTarget = if (row == 0) 0f else (topRowY + Metrics.Pitch * row - Metrics.GridRowY).value
     val scroll = animateFloatAsState(scrollTarget, spring(dampingRatio = 1f, stiffness = 210f), label = "scroll")
-    val inGrid = row > 0 || state.mode == Mode.Control
+    // Long press on an app (the Move / Hide / App info menu) blurs the background like the grid and the Control Center do.
+    // The lyrics on the TV follow the same value, so they blur with it.
+    val inGrid = row > 0 || state.mode == Mode.Control || state.mode == Mode.Menu
     // The background blurs quickly while the Control Center opens, so the panel grows over an already soft wallpaper.
     val blurMs = when {
         state.mode == Mode.Control -> 320
@@ -388,7 +390,8 @@ fun HomeScreen(
     }
     val blur by animateFloatAsState(if (inGrid) 1f else 0f, tween(blurMs), label = "blur")
     // The lyrics are only shown on the first row (like the greeting and the clock).
-    val lyricsAlpha by animateFloatAsState(if (row == 0) 1f else 0f, tween(300), label = "lyricsAlpha")
+    // They are hidden on the widgets page too (and then not composed at all, so nothing runs behind it).
+    val lyricsAlpha by animateFloatAsState(if (row == 0 && !widgetsOpen) 1f else 0f, tween(250), label = "lyricsAlpha")
     // The big clock of the depth wallpaper is only shown on the first row too.
     val depthClockAlpha by animateFloatAsState(if (row == 0) 1f else 0f, tween(300), label = "depthClock")
     // The rows under the dock stay hidden until you move down (matters when the dock is raised).
@@ -1311,7 +1314,11 @@ fun HomeScreen(
                             // The greeting is outlined while it is selected (Up from the top buttons).
                             // The clock under it follows the style chosen in Control Center > Clock.
                             Box(Modifier.focusOutline(nameFocus)) {
-                                HomeHeader(repo.userName, Modifier, repo.clockStyle, Features.clock)
+                                HomeHeader(
+                                    repo.userName, Modifier, repo.clockStyle, Features.clock,
+                                    maxWidth = if (tvWallpaper) maxOf(160.dp, tvLeft - Metrics.Margin - 14.dp) else 560.dp,
+                                    maxHeight = 190.dp,
+                                )
                             }
                         }
                         if (Features.verse) {
@@ -1521,19 +1528,24 @@ fun HomeScreen(
             )
         }
 
+        // Lyrics of the song that is playing, on the TV screen of the sky wallpaper. They are drawn outside
+        // the blurred scene (the scene is one recorded layer, which can hide them) and blur themselves.
+        // They sit UNDER the widgets page, slide out to the right with the home screen and fade away, so
+        // they never show on the widgets page.
+        if (lyricsAlpha > 0f && tvWallpaper && Features.lyrics) {
+            TvLyrics(
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = lyricsAlpha
+                    translationX = widgetsAnim.value * size.width
+                },
+                blurAmount = maxOf(blur, recentsMix),
+            )
+        }
+
         // The widgets page: it slides in from the left edge, blurred while it moves (the blur and the slide
         // are inside WidgetsPage and read the same progress as the scene above).
         if (widgetsShown) {
             WidgetsPage(backdrop, weather, { widgetsAnim.value })
-        }
-
-        // Lyrics of the song that is playing, on the TV screen of the sky wallpaper. They are drawn outside
-        // the blurred scene (the scene is one recorded layer, which can hide them) and blur themselves.
-        if (lyricsAlpha > 0f && tvWallpaper && Features.lyrics) {
-            TvLyrics(
-                Modifier.fillMaxSize().graphicsLayer { alpha = lyricsAlpha },
-                blurAmount = maxOf(blur, recentsMix),
-            )
         }
 
         // The now playing card flies to the left of the Control Center and turns into the square tile

@@ -967,7 +967,7 @@ private fun DrawScope.iosIcon(scene: WxScene, night: Boolean) {
 
 @Composable
 private fun WxIcon(scene: WxScene, night: Boolean, modifier: Modifier) {
-    Canvas(modifier) { iosIcon(scene, night) }
+    StaticCanvas(modifier, key = scene to night) { iosIcon(scene, night) }
 }
 
 private fun sceneName(scene: WxScene, night: Boolean): String = when (scene) {
@@ -1046,27 +1046,14 @@ private fun WeatherCard(backdrop: Backdrop, weather: Weather?, focused: Boolean,
                         }
                         weather != null -> {
                             // The temperature could not be read from Weather: use the same weather text as the home screen.
-                            Spacer(Modifier.height(18.dp))
-                            Box(Modifier.graphicsLayer { scaleX = 1.7f; scaleY = 1.7f; transformOrigin = TransformOrigin(0f, 0.5f) }) {
-                                WeatherPill(backdrop, weather, false, Modifier, visible = true, plain = true)
-                            }
+                            // (no weather icon: the home screen already shows it)
+                            val words = weatherDescribe(weather.code, !night).second
+                            BasicText("${weather.tempC}\u00B0", style = txt(Color.White, 58.sp, FontWeight.Light))
+                            if (words.isNotEmpty()) BasicText(words, style = txt(Color.White, 16.sp, FontWeight.Medium))
                         }
                         else -> BasicText("Weather isn't available yet", style = txt(Color.White.copy(alpha = 0.7f), 14.sp, FontWeight.Medium))
                     }
                 }
-                WxIcon(
-                    scene, night,
-                    Modifier
-                        .size(84.dp)
-                        .graphicsLayer {
-                            // The icon pops in a moment after its card.
-                            val l = WidgetsEnter.local(enter(), 0f, 500f, 250f)
-                            val sc = WidgetsEnter.back(l)
-                            scaleX = sc
-                            scaleY = sc
-                            alpha = l
-                        },
-                )
             }
             Spacer(Modifier.weight(1f))
             if (days.isNotEmpty()) {
@@ -1254,7 +1241,7 @@ private fun sunTimes(w: Weather?): Pair<Long, Long> =
 /** The small "sunset" glyph (half a sun on the horizon) in the card's title. */
 @Composable
 private fun SunGlyph(modifier: Modifier) {
-    Canvas(modifier) {
+    StaticCanvas(modifier) {
         val w = size.width
         val h = size.height
         val orange = Color(0xFFFF9F0A)
@@ -1459,7 +1446,7 @@ private fun loadScreenTime(context: Context): WidgetScreenTime {
 /** The small Screen Time glyph (a white hourglass on indigo) in the card's title. */
 @Composable
 private fun HourglassGlyph(modifier: Modifier) {
-    Canvas(modifier) {
+    StaticCanvas(modifier) {
         val w = size.width
         val h = size.height
         drawRoundRect(Color(0xFF5E5CE6), cornerRadius = CornerRadius(w * 0.28f))
@@ -1870,7 +1857,7 @@ fun VinylCard(track: VinylTrack?, buttonFocus: Int, modifier: Modifier = Modifie
                     .graphicsLayer { rotationZ = angle.floatValue },
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(Modifier.fillMaxSize()) { drawRecord() }
+                StaticCanvas(Modifier.fillMaxSize()) { drawRecord() }
                 Box(
                     Modifier
                         .fillMaxSize(0.44f)
@@ -2033,7 +2020,7 @@ private fun VinylPlayerView(track: VinylTrack?, buttonFocus: Int, modifier: Modi
                     .graphicsLayer { rotationZ = angle.floatValue },
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(Modifier.fillMaxSize()) { drawRecord() }
+                StaticCanvas(Modifier.fillMaxSize()) { drawRecord() }
                 Box(
                     Modifier
                         .fillMaxSize(0.44f)

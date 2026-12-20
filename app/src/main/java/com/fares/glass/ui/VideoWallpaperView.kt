@@ -3,12 +3,17 @@ package com.fares.glass.ui
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Handler
+import android.os.Build
 import android.os.Looper
+import android.os.PowerManager
 import android.util.AttributeSet
 import android.util.Log
 import android.view.TextureView
@@ -52,6 +57,10 @@ class VideoWallpaperView @JvmOverloads constructor(
     private var smooth = false
     private var failed = false
 
+    /** How many times in a row the player was brought back after an error (it resets once the video plays again). */
+    private var retries = 0
+    private var receiverOn = false
+
     /** Smooth loop: which of the two players is the one on screen. */
     private var active = 0
     private var fading = false
@@ -61,6 +70,10 @@ class VideoWallpaperView @JvmOverloads constructor(
     private var zoom = true
 
     private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) retries = 0
+        }
+
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             videoW = videoSize.width
             videoH = videoSize.height
@@ -71,6 +84,16 @@ class VideoWallpaperView @JvmOverloads constructor(
         override fun onPlayerError(error: PlaybackException) {
             Log.e("VideoWallpaper", "Playback failed", error)
             if (failed) return
+            // The TV went to sleep (or the system took the video decoder back): this is not a broken video.
+            // Bring the player back instead of giving up, so the video is playing again when the TV wakes up.
+            val decoder = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+            if ((decoder || !shouldPlay()) && retries < MAX_RETRIES) {
+                retries++
+                handler.removeCallbacks(recover)
+                handler.postDelayed(recover, 600L * retries)
+                return
+            }
             failed = true
             when {
                 smooth -> {
@@ -94,6 +117,40 @@ class VideoWallpaperView @JvmOverloads constructor(
         override fun run() {
             checkFade()
             handler.postDelayed(this, 100)
+        }
+    }
+
+    /** Brings back a player that stopped with an error (decoder taken away while the TV slept). */
+    private val recover = Runnable {
+        for (p in players) {
+            p ?: continue
+            p.seekTo(0)
+            p.prepare()
+        }
+        ensurePlaying()
+    }
+
+    /**
+     * Every couple of seconds: if the home screen is on screen and the TV is awake but the video is not playing,
+     * start it again; if the TV went to sleep and the video still runs, pause it. This covers the cases where
+     * Android does not tell the view that the TV slept or woke up.
+     */
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (players[0] != null) {
+                if (shouldPlay()) ensurePlaying() else if (players[active]?.isPlaying == true) pauseAll()
+            }
+            handler.postDelayed(this, 2000)
+        }
+    }
+
+    /** The TV broadcasts these when it goes to sleep / wakes up. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> pauseAll()
+                else -> handler.postDelayed({ resume() }, 300) // screen on / user present
+            }
         }
     }
 
@@ -146,6 +203,8 @@ class VideoWallpaperView @JvmOverloads constructor(
             }
         }
         if (smooth) views[1].alpha = 0f
+        handler.removeCallbacks(watchdog)
+        handler.postDelayed(watchdog, 2000)
     }
 
     /** Smooth loop: starts the other player and fades it in over the one that is about to end. */
@@ -191,17 +250,39 @@ class VideoWallpaperView @JvmOverloads constructor(
         }
     }
 
+    /** The home screen is showing and the TV is awake. */
+    private fun shouldPlay(): Boolean {
+        if (windowVisibility != View.VISIBLE) return false
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm?.isInteractive != false
+    }
+
+    /** Makes the visible player play, also when it was stopped by an error or had reached its end while the TV slept. */
+    private fun ensurePlaying() {
+        val p = players[active] ?: return
+        if (!shouldPlay()) return
+        when (p.playbackState) {
+            Player.STATE_IDLE -> p.prepare()
+            Player.STATE_ENDED -> p.seekTo(0)
+            else -> Unit
+        }
+        if (!p.isPlaying) p.play()
+    }
+
     private fun resume() {
         if (players[0] == null) return
-        players[active]?.play()
+        ensurePlaying()
         if (smooth) {
             handler.removeCallbacks(tick)
             handler.post(tick)
         }
+        handler.removeCallbacks(watchdog)
+        handler.postDelayed(watchdog, 2000)
     }
 
     private fun pauseAll() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(recover)
         // A fade in progress is finished at once (the new player takes over), then everything pauses.
         fadeAnim?.cancel()
         fadeAnim = null
@@ -212,6 +293,8 @@ class VideoWallpaperView @JvmOverloads constructor(
 
     fun release() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(watchdog)
+        handler.removeCallbacks(recover)
         fading = false // so cancelling the animation does not start a swap
         fadeAnim?.cancel()
         fadeAnim = null
@@ -247,7 +330,33 @@ class VideoWallpaperView @JvmOverloads constructor(
         if (visibility == View.VISIBLE) resume() else pauseAll()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!receiverOn) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                else context.registerReceiver(screenReceiver, filter)
+                receiverOn = true
+            }
+        }
+        resume()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) resume()
+    }
+
     override fun onDetachedFromWindow() {
+        if (receiverOn) {
+            runCatching { context.unregisterReceiver(screenReceiver) }
+            receiverOn = false
+        }
         release()
         super.onDetachedFromWindow()
     }
@@ -255,5 +364,8 @@ class VideoWallpaperView @JvmOverloads constructor(
     private companion object {
         /** How long the end of the video dissolves into its start (smooth loop). */
         const val FADE_MS = 1500L
+
+        /** How often a video that stopped with an error is brought back before the app gives up on it. */
+        const val MAX_RETRIES = 5
     }
 }

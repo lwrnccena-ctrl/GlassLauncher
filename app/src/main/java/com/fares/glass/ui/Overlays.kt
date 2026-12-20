@@ -176,14 +176,16 @@ fun rememberNow(): Long {
 
 private val headerShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(0f, 3f), 18f)
 
-/** Time and date in the device's language and 12/24-hour setting, recomputed every minute. */
+/** Time and date in the device's language, with the 12/24-hour and seconds choices of the clock settings. */
 @Composable
 fun rememberClock(now: Long): Pair<String, String> {
     val context = LocalContext.current
     val locale = Locale.getDefault()
-    return remember(now / 60000, locale) {
-        val h24 = android.text.format.DateFormat.is24HourFormat(context)
-        val time = SimpleDateFormat(if (h24) "HH:mm" else "h:mm", locale).format(Date(now))
+    val secs = ClockSettings.seconds
+    val mode = ClockSettings.hours
+    return remember(if (secs) now / 1000 else now / 60000, locale, secs, mode) {
+        val h24 = ClockSettings.use24(context)
+        val time = SimpleDateFormat((if (h24) "HH:mm" else "h:mm") + (if (secs) ":ss" else ""), locale).format(Date(now))
         val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd")
         time to SimpleDateFormat(pattern, locale).format(Date(now)).replaceFirstChar { it.titlecase(locale) }
     }
@@ -196,7 +198,15 @@ fun rememberClock(now: Long): Pair<String, String> {
  * the greeting always stays.
  */
 @Composable
-fun HomeHeader(name: String, modifier: Modifier, style: Int = ClockStyle.CLASSIC, showClock: Boolean = true) {
+fun HomeHeader(
+    name: String,
+    modifier: Modifier,
+    style: Int = ClockStyle.CLASSIC,
+    showClock: Boolean = true,
+    /** The clock shrinks (never grows) to fit in this space, so a big clock does not run into the TV or the dock. */
+    maxWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
+    maxHeight: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
+) {
     val now = rememberNow()
     val hour = remember(now / 60000) { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val plain = when (hour) {
@@ -209,7 +219,7 @@ fun HomeHeader(name: String, modifier: Modifier, style: Int = ClockStyle.CLASSIC
     val (time, date) = rememberClock(now)
     Column(modifier) {
         BasicText(greeting, style = txt(white, 17.sp, FontWeight.SemiBold).copy(shadow = headerShadow))
-        if (showClock) ClockBody(style, now, time, date)
+        if (showClock) FitBox(Modifier, maxWidth, maxHeight) { Column { ClockBody(style, now, time, date) } }
     }
 }
 
