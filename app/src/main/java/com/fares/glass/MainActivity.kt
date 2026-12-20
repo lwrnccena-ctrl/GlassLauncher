@@ -48,6 +48,7 @@ import com.fares.glass.gfx.CustomIcons
 import com.fares.glass.gfx.DeskPictures
 import com.fares.glass.gfx.DeskSettings
 import com.fares.glass.gfx.DeskWallpaper
+import com.fares.glass.gfx.McSettings
 import com.fares.glass.gfx.McWallpaper
 import com.fares.glass.gfx.SkyWallpaper
 import com.fares.glass.gfx.WallpaperCache
@@ -302,8 +303,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadWallpaper() {
-        // The Auto wallpaper is now a Minecraft valley (no TV screen), so the lyrics-on-the-TV layout is never used.
-        skyWallpaper.value = false
+        // The living room (with the TV that shows the lyrics) is the Auto wallpaper; the desk and the valley have no TV.
+        skyWallpaper.value = isAutoSelected() && !DeskSettings.on && !McSettings.valley
         if (isAutoSelected()) {
             applySky(force = true)
             return
@@ -336,6 +337,7 @@ class MainActivity : ComponentActivity() {
         )
         val rain = w?.isRaining == true
         val desk = DeskSettings.on
+        val valley = McSettings.valley && !desk
         // The desk pictures (Glass/desk) can only be read with storage access: ask once.
         if (desk && !askedStorage &&
             checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
@@ -343,9 +345,13 @@ class MainActivity : ComponentActivity() {
             askedStorage = true
             permissions.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
         }
-        wallpaperName.value = if (desk) "Desk (time & weather)" else "Auto (sky & weather)"
+        wallpaperName.value = when {
+            desk -> "Desk (time & weather)"
+            valley -> "Minecraft valley (time & weather)"
+            else -> "Auto (sky & weather)"
+        }
 
-        val key = "$phase-$rain-$desk-${if (desk) DeskPictures.signature() else 0L}"
+        val key = "$phase-$rain-$desk-$valley-${if (desk) DeskPictures.signature() else 0L}"
         if (!force && key == skyKey) return
         skyKey = key
         raining.value = rain
@@ -358,8 +364,11 @@ class MainActivity : ComponentActivity() {
                     WallpaperCache.get(this@MainActivity, "desk", "${phase}_${rain}_${perm}_${DeskPictures.signature()}") {
                         DeskWallpaper.render(phase, rain, DeskPictures.load(this@MainActivity))
                     }
+                } else if (valley) {
+                    McWallpaper.loadValley(this@MainActivity, phase, rain)
                 } else {
-                    McWallpaper.load(this@MainActivity, phase, rain)
+                    // Auto: the living room, now built from Minecraft blocks with a realism shader.
+                    McWallpaper.loadRoom(this@MainActivity, phase, rain)
                 }
                 src to Blur.frosted(src, 480, 10f, 1.45f, 1.0f)
             }

@@ -598,7 +598,8 @@ private fun ExpandedOverlay(
             translationY = mix(r.top, 0f, p)
             alpha = (p * 2.5f).coerceIn(0f, 1f)
             clip = true
-            shape = RoundedCornerShape(((1f - p) * 28f).dp)
+            // The spring overshoots past 1: a negative corner radius would crash ("Corner size in Px can't be negative").
+            shape = RoundedCornerShape(((1f - p).coerceIn(0f, 1f) * 28f).dp)
         },
     ) {
         backdrop.frosted?.let {

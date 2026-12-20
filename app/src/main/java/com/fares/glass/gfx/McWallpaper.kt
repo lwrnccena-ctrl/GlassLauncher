@@ -5,23 +5,30 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 
 /**
- * The "Auto" wallpaper: a Minecraft-style valley with a realism shader (soft sun shadows, ambient
- * occlusion, reflective water, haze, sun rays, bloom). Eight pictures are included in assets/mc,
- * one for each time of day (sunrise, day, sunset, night), dry and rainy. They were drawn once by a
- * ray tracer, so the TV only has to decode a .jpg: nothing is drawn while the launcher runs.
+ * Minecraft-style wallpapers with a realism shader (soft sun shadows, ambient occlusion, bloom, light shafts,
+ * reflective water, haze). They were drawn once by a ray tracer and are bundled as .jpg files, one for each
+ * time of day (sunrise, day, sunset, night), dry and rainy, so the TV only decodes a picture: nothing is drawn
+ * while the launcher runs. The rain streaks and drops on the glass are drawn live on top (ui/RainGlass.kt).
  *
- * The rain streaks and the drops on the glass are drawn live on top (ui/RainGlass.kt).
+ *  - [loadRoom]: the "Auto" wallpaper, the living room with the TV and the window, built from blocks.
+ *    The TV is at the same place as in SkyWallpaper (see ui/TvLyrics.kt: TvScreen), so the lyrics still fit it.
+ *  - [loadValley]: the "Minecraft valley" wallpaper: a lake, a cabin and mountains.
  */
 object McWallpaper {
 
-    fun load(context: Context, phase: SkyWallpaper.Phase, rain: Boolean): Bitmap {
-        val name = "mc/" + phase.name.lowercase() + (if (rain) "_rain" else "") + ".jpg"
-        try {
+    fun loadRoom(context: Context, phase: SkyWallpaper.Phase, rain: Boolean): Bitmap =
+        decode(context, "mcroom", phase, rain) ?: SkyWallpaper.render(phase, rain)
+
+    fun loadValley(context: Context, phase: SkyWallpaper.Phase, rain: Boolean): Bitmap =
+        decode(context, "mc", phase, rain) ?: SkyWallpaper.render(phase, rain)
+
+    private fun decode(context: Context, dir: String, phase: SkyWallpaper.Phase, rain: Boolean): Bitmap? {
+        val name = "$dir/" + phase.name.lowercase() + (if (rain) "_rain" else "") + ".jpg"
+        return try {
             val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-            context.assets.open(name).use { BitmapFactory.decodeStream(it, null, opts) }?.let { return it }
+            context.assets.open(name).use { BitmapFactory.decodeStream(it, null, opts) }
         } catch (e: Exception) {
-            // fall through to the old living room
+            null
         }
-        return SkyWallpaper.render(phase, rain)
     }
 }
