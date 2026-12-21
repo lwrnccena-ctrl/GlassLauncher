@@ -169,7 +169,7 @@ fun DepthClock(
                 } else {
                     ScaleUp(1.5f) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            ClockBody(style, now, time, date, scale = 1f)
+                            ClockBody(style, now, time, date, scale = 1f, align = Alignment.CenterHorizontally)
                         }
                     }
                 }

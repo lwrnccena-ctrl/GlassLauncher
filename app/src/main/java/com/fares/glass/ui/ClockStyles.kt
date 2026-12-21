@@ -23,7 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
@@ -70,6 +75,8 @@ object ClockStyle {
 private val W = Color.White
 private val Lilac = Color(0xFFD9C8FF)
 private val shade = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 3f), 18f)
+private val LightGlassBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.97f), Color.White.copy(alpha = 0.55f)))
+private val FrostShadow = Shadow(Color.White.copy(alpha = 0.6f), Offset.Zero, 30f)
 private val AuroraBrush = Brush.linearGradient(listOf(Color(0xFF9CD0FF), Color(0xFFD9C8FF), Color(0xFFFFB5D8)))
 
 /** The look chosen in the clock settings, plus the size factor. Everything in a style is multiplied by [s]. */
@@ -82,7 +89,11 @@ private class Th(
     val s: Float,
     val showDate: Boolean,
     val h24: Boolean,
+    val material: Int = 0,
 ) {
+    /** The main color with its alpha lowered by [a] (so it also works for frosted, see-through digits). */
+    fun dim(a: Float) = ink.copy(alpha = ink.alpha * a)
+
     fun sp(v: Float) = (v * s).sp
     fun dp(v: Float) = (v * s).dp
 
@@ -95,21 +106,27 @@ private class Th(
         fam: FontFamily = family,
     ): TextStyle {
         var st = TextStyle(color = color, fontSize = sp(size), fontWeight = w, fontFamily = fam)
-        if (shadowOn) st = st.copy(shadow = shade)
+        if (shadowOn) st = st.copy(shadow = if (material == 2) FrostShadow else shade)
         if (brush != null && color == ink) st = st.copy(brush = brush)
         return st
     }
 
-    fun dateStyle(size: Float = 18f) = style(size, ink.copy(alpha = 0.9f), FontWeight.Medium)
+    fun dateStyle(size: Float = 18f) = style(size, dim(0.9f), FontWeight.Medium)
 }
 
 @Composable
 private fun rememberTh(scale: Float): Th {
-    val aurora = ClockSettings.isAurora
+    val material = ClockSettings.material
     return Th(
-        ink = ClockSettings.ink(),
+        // Frosted glass: see-through milky digits with a soft white glow.
+        ink = if (material == 2) Color.White.copy(alpha = 0.5f) else ClockSettings.ink(),
         accent = ClockSettings.accent(),
-        brush = if (aurora) AuroraBrush else null,
+        brush = when {
+            ClockSettings.isAurora -> AuroraBrush
+            material == 1 -> LightGlassBrush
+            else -> null
+        },
+        material = material,
         family = when (ClockSettings.font) {
             1 -> FontFamily.Serif
             2 -> FontFamily.Monospace
@@ -131,10 +148,19 @@ private fun rememberTh(scale: Float): Th {
  * clock settings. Called from HomeHeader (and from the big clock of Simple mode, which passes its own scale).
  */
 @Composable
-internal fun ClockBody(style: Int, now: Long, time: String, date: String, scale: Float = ClockSettings.scale) {
+internal fun ClockBody(
+    style: Int,
+    now: Long,
+    time: String,
+    date: String,
+    scale: Float = ClockSettings.scale,
+    align: Alignment.Horizontal = Alignment.Start,
+) {
     val th = rememberTh(scale)
     // The words are English: in another language the classic clock is shown instead.
     val st = if (style == ClockStyle.WORDS && Locale.getDefault().language != "en") ClockStyle.CLASSIC else style
+    // "Blend": the digits are drawn with the Overlay blend mode, so they mix with the wallpaper behind them.
+    Column(if (th.material == 3) Modifier.blendOverlay() else Modifier, horizontalAlignment = align) {
     when (st) {
         ClockStyle.STACKED -> StackedClock(th, time, date)
         ClockStyle.ANALOG -> AnalogClock(th, now, time, date, numerals = false)
@@ -151,6 +177,17 @@ internal fun ClockBody(style: Int, now: Long, time: String, date: String, scale:
             BasicText(time, style = th.style(64f).copy(letterSpacing = (-1).sp))
             if (th.showDate) BasicText(date, style = th.dateStyle())
         }
+    }
+    }
+}
+
+/** Draws the content into its own layer and mixes that layer into what is behind it with the Overlay blend mode. */
+private fun Modifier.blendOverlay(): Modifier = drawWithContent {
+    drawIntoCanvas { canvas ->
+        val paint = Paint().apply { blendMode = BlendMode.Overlay }
+        canvas.saveLayer(Rect(-40f, -40f, size.width + 40f, size.height + 40f), paint)
+        drawContent()
+        canvas.restore()
     }
 }
 
@@ -306,7 +343,7 @@ private fun PillClock(th: Th, time: String, date: String) {
             Spacer(Modifier.width(th.dp(14f)))
             Box(Modifier.width(1.dp).height(th.dp(26f)).background(th.ink.copy(alpha = 0.45f)))
             Spacer(Modifier.width(th.dp(14f)))
-            BasicText(date, style = th.style(17f, th.ink.copy(alpha = 0.92f), FontWeight.Medium))
+            BasicText(date, style = th.style(17f, th.dim(0.92f), FontWeight.Medium))
         }
     }
 }
@@ -369,7 +406,7 @@ private fun DigitalClock(th: Th, now: Long, time: String, date: String) {
         if (th.showDate) {
             BasicText(
                 date.uppercase(Locale.getDefault()), Modifier.padding(top = th.dp(6f)),
-                style = th.style(13f, th.ink.copy(alpha = 0.85f), FontWeight.Medium, true, mono).copy(letterSpacing = 2.sp),
+                style = th.style(13f, th.dim(0.85f), FontWeight.Medium, true, mono).copy(letterSpacing = 2.sp),
             )
         }
     }
@@ -478,7 +515,7 @@ private fun ElegantClock(th: Th, time: String, date: String) {
         Box(Modifier.padding(vertical = th.dp(6f)).width(th.dp(56f)).height(1.dp).background(th.accent))
         BasicText(
             date.uppercase(Locale.getDefault()),
-            style = th.style(14f, th.ink.copy(alpha = 0.9f), FontWeight.Medium, true, FontFamily.SansSerif).copy(letterSpacing = 4.sp),
+            style = th.style(14f, th.dim(0.9f), FontWeight.Medium, true, FontFamily.SansSerif).copy(letterSpacing = 4.sp),
         )
     }
 }

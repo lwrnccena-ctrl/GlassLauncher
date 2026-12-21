@@ -417,6 +417,7 @@ class ControlCenter(
         Features.load(context)
         DockSettings.load(context)
         ClockSettings.load(context)
+        LayoutSettings.load(context)
         // Is the 3D gamer room the wallpaper?
         RoomSettings.load(context)
         // Is the video the wallpaper?
@@ -776,6 +777,7 @@ class ControlCenter(
         3 -> 5
         5 -> 13
         6 -> 3
+        7 -> LayoutSettings.COUNT + 1
         else -> 1
     }
 
@@ -798,7 +800,7 @@ class ControlCenter(
     private fun movePersonal(dx: Int, dy: Int) {
         if (personalZone == 0) {
             when {
-                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 6)
+                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 7)
                 dx > 0 -> enterPane()
                 dx < 0 -> page = CcPage.GlassSettings
             }
@@ -855,6 +857,10 @@ class ControlCenter(
                 0 -> toggleSimpleMode()
                 1 -> openPicker(ImagePicker.Kind.Background)
                 else -> openPicker(ImagePicker.Kind.Cutout)
+            }
+            7 -> {
+                if (paneIndex < LayoutSettings.COUNT) LayoutSettings.begin(paneIndex) else LayoutSettings.reset()
+                close() // the home screen is shown so the part can be moved there
             }
             else -> { sys.cycleAnimations(); tick++ }
         }
@@ -1813,6 +1819,7 @@ class ControlCenter(
             Triple(str(R.string.cc_animations), animStatus(), Orange),
             Triple("Dock & icons", DockSettings.summary(), Purple),
             Triple("Simple mode", if (DepthSettings.on) "On" else "Off", WifiBlue),
+            Triple("Layout", LayoutSettings.summary(), Green),
         )
         Column(Modifier.fillMaxSize()) {
             BasicText("Personalization", style = txt(White, 26.sp, FontWeight.Bold).shade(clear))
@@ -1822,7 +1829,7 @@ class ControlCenter(
             )
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     cats.forEachIndexed { i, c ->
                         CategoryRow(c.third, c.first, c.second, personalZone == 0 && personalCat == i, personalCat == i)
                     }
@@ -1835,6 +1842,7 @@ class ControlCenter(
                         3 -> WidgetsPane()
                         5 -> DockPane()
                         6 -> SimpleModePane()
+                        7 -> LayoutPane()
                         else -> AnimationsPane()
                     }
                 }
@@ -1851,7 +1859,7 @@ class ControlCenter(
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(46.dp)
                 .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
                 .background(lerp(restFill(clear, if (active) 0.20f else 0.08f), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape)
@@ -1864,6 +1872,27 @@ class ControlCenter(
                 BasicText(title, style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(status, style = txt(fg.copy(alpha = 0.6f), 11.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+
+    /** Layout page: pick a part of the home screen to move, or put everything back. */
+    @Composable
+    private fun LayoutPane() {
+        val clear = LocalClear.current
+        Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (i in 0 until LayoutSettings.COUNT) {
+                SettingRow(
+                    "Move " + LayoutSettings.Names[i].lowercase(),
+                    if (LayoutSettings.isMoved(i)) "Moved" else "Default",
+                    personalZone == 1 && paneIndex == i,
+                )
+            }
+            SettingRow("Reset layout", "OK", personalZone == 1 && paneIndex == LayoutSettings.COUNT)
+            BasicText(
+                "OK closes this panel. Then use the arrow keys (or drag with a finger) and press OK to save.",
+                Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
+            )
         }
     }
 

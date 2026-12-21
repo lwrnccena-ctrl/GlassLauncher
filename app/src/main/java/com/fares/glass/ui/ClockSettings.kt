@@ -76,20 +76,25 @@ object ClockSettings {
 
     // ---- Colors: the main color of the digits, and a second color for the minutes, hands, rings, glow ----
 
-    val ColorNames = listOf("White", "Sky", "Mint", "Peach", "Rose", "Gold", "Aurora")
+    val ColorNames = listOf("White", "Sky", "Mint", "Peach", "Rose", "Gold", "Aurora", "Light glass", "Frosted glass", "Blend")
 
     private val Inks = listOf(
         Color.White, Color(0xFFBFE3FF), Color(0xFFCFF7E4), Color(0xFFFFDCC8), Color(0xFFFFD0E4), Color(0xFFFFF0B8), Color(0xFFE9DEFF),
+        Color.White, Color.White, Color.White,
     )
     private val Accents = listOf(
         Color(0xFFD9C8FF), Color(0xFF6CB8FF), Color(0xFF5FE0A8), Color(0xFFFF9A6B), Color(0xFFFF6FAE), Color(0xFFFFC93D), Color(0xFFB59CFF),
+        Color(0xFFD9C8FF), Color(0xFFFFFFFF), Color(0xFFD9C8FF),
     )
 
     fun ink(i: Int = color): Color = Inks[i.coerceIn(0, Inks.lastIndex)]
     fun accent(i: Int = color): Color = Accents[i.coerceIn(0, Accents.lastIndex)]
 
     /** The last color is a gradient (Aurora) instead of one flat color. */
-    val isAurora: Boolean get() = color == ColorNames.lastIndex
+    val isAurora: Boolean get() = color == 6
+
+    /** 0 = a normal color, 1 = light glass, 2 = frosted glass, 3 = blend (the digits mix with the wallpaper behind them). */
+    val material: Int get() = when (color) { 7 -> 1; 8 -> 2; 9 -> 3; else -> 0 }
 
     // ---- The settings rows ----
 

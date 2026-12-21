@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -340,7 +341,7 @@ fun HomeScreen(
     // the widgets page opens, blurred once with Glass's own Blur, and faded in on top.
     val sceneLayer = rememberGraphicsLayer()
     var frozen by remember { mutableStateOf<ImageBitmap?>(null) }
-    val blurWanted = Recents.open || state.mode == Mode.Control || widgetsOpen
+    val blurWanted = Recents.open || state.mode == Mode.Control || widgetsOpen || state.mode == Mode.Menu
     val frozenAlpha by animateFloatAsState(
         if (blurWanted && frozen != null) 1f else 0f, tween(300), label = "frozen",
     )
@@ -362,6 +363,8 @@ fun HomeScreen(
         }
     }
     val recentsMix by animateFloatAsState(if (Recents.open) 1f else 0f, tween(350), label = "recentsMix")
+    // Long-press menu: everything is blurred except the selected app and the menu (they are drawn after the scene).
+    val menuMix by animateFloatAsState(if (state.mode == Mode.Menu) 1f else 0f, tween(260), label = "menuMix")
 
     // The dock sits low enough that the second row of apps stays below the bottom edge of the screen.
     var screenHeightDp by remember { mutableFloatStateOf(540f) }
@@ -902,6 +905,19 @@ fun HomeScreen(
             }
             return false
         }
+        if (LayoutSettings.editing >= 0) {
+            val down = e.action == AndroidKey.ACTION_DOWN
+            val step = if (e.repeatCount > 3) 16f else 8f
+            when (e.keyCode) {
+                AndroidKey.KEYCODE_DPAD_LEFT -> if (down) LayoutSettings.move(-step, 0f)
+                AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) LayoutSettings.move(step, 0f)
+                AndroidKey.KEYCODE_DPAD_UP -> if (down) LayoutSettings.move(0f, -step)
+                AndroidKey.KEYCODE_DPAD_DOWN -> if (down) LayoutSettings.move(0f, step)
+                AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
+                AndroidKey.KEYCODE_BUTTON_A, AndroidKey.KEYCODE_BACK -> if (down && e.repeatCount == 0) LayoutSettings.finish()
+            }
+            return true
+        }
         if (locOpen) return locationKey(e)
         if (inputOpen) return inputKey(e)
         if (forecastOpen && forecastDays.isNotEmpty()) return forecastKey(e)
@@ -1209,6 +1225,7 @@ fun HomeScreen(
                         // in the middle of the slide and gone when the slide is finished.
                         val mix = maxOf(
                             recentsMix,
+                            menuMix,
                             (ccAnim.value * 1.6f).coerceAtMost(1f),
                             WidgetsMotion.blurMix(widgetsAnim.value),
                         )
@@ -1313,7 +1330,7 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // The greeting is outlined while it is selected (Up from the top buttons).
                             // The clock under it follows the style chosen in Control Center > Clock.
-                            Box(Modifier.focusOutline(nameFocus)) {
+                            Box(Modifier.layoutSlot(0).focusOutline(nameFocus)) {
                                 HomeHeader(
                                     repo.userName, Modifier, repo.clockStyle, Features.clock,
                                     maxWidth = if (tvWallpaper) maxOf(160.dp, tvLeft - Metrics.Margin - 14.dp) else 560.dp,
@@ -1323,14 +1340,14 @@ fun HomeScreen(
                         }
                         if (Features.verse) {
                             VerseText(
-                                backdrop, Modifier.padding(top = 8.dp),
+                                backdrop, Modifier.padding(top = 8.dp).layoutSlot(2),
                                 maxWidth = if (tvWallpaper) maxOf(160.dp, tvLeft - Metrics.Margin - 14.dp) else 420.dp,
                             )
                         }
                         if (tvWallpaper && Features.music) {
                             // The card stays in the layout while the Control Center is open (just invisible),
                             // because the flying copy of it takes over from here and lands back here.
-                            FitScale(Modifier.weight(1f).padding(top = 10.dp)) {
+                            FitScale(Modifier.weight(1f).padding(top = 10.dp).layoutSlot(3)) {
                                 NowPlayingCard(
                                     backdrop, mediaFocus,
                                     Modifier
@@ -1344,7 +1361,7 @@ fun HomeScreen(
                 // The icon bar always stays composed, so its icons can shrink away when the Control Center
                 // opens and grow back when it closes.
                 Row(
-                    Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Metrics.Margin).graphicsLayer { alpha = headerAlpha },
+                    Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Metrics.Margin).layoutSlot(1).graphicsLayer { alpha = headerAlpha },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (weather != null && weatherOn) {
@@ -1379,6 +1396,7 @@ fun HomeScreen(
                         Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 84.dp, end = Metrics.Margin)
+                            .layoutSlot(3)
                             .graphicsLayer { alpha = headerAlpha * (if (mediaShown) 0f else 1f) }
                             .onGloballyPositioned { if (!mediaShown) cardBounds = it.boundsInRoot() },
                     )
@@ -1494,24 +1512,6 @@ fun HomeScreen(
                 HintPill(backdrop, stringResource(R.string.hint_move, focused?.label.orEmpty()), Modifier)
             }
 
-            if (focused != null) {
-                val tx = tileX(state.focus).value
-                val ty = tileY(state.focus)
-                val menuHeight = 46f + 50f * menu.size
-                val above = ty - menuHeight - 14f > 16f
-                val mx = (tx + Metrics.TileW.value / 2 - MenuWidth.value / 2)
-                    .coerceIn(Metrics.Margin.value, 960f - Metrics.Margin.value - MenuWidth.value)
-                val my = if (above) ty - menuHeight - 14f else ty + Metrics.TileH.value + 40f
-                AnimatedVisibility(
-                    state.mode == Mode.Menu, Modifier.offset(mx.dp, my.dp),
-                    enter = fadeIn(tween(180)) + scaleIn(
-                        spring(dampingRatio = 0.75f, stiffness = 600f), 0.9f, TransformOrigin(0.5f, if (above) 1f else 0f),
-                    ),
-                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f),
-                ) {
-                    ContextMenu(backdrop, focused.label, menu, state.menuIndex, Modifier, onPick = { i -> menuTap(i) })
-                }
-            }
         }
         // ---- End of the scene. ----
 
@@ -1525,6 +1525,59 @@ fun HomeScreen(
                     translationX = widgetsAnim.value * size.width
                 },
                 contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low,
+            )
+        }
+
+        // The selected app stays sharp: a second copy of its tile is drawn above the blurred scene, with the menu.
+        if (focused != null && menuMix > 0.01f) {
+            AppTile(
+                entry = focused,
+                visual = repo.visuals[focused.pkg],
+                focused = true,
+                pressed = false,
+                jiggling = false,
+                showLabel = when (DockSettings.label) { 0 -> false; 1 -> state.focus >= Metrics.COLS; else -> true },
+                labelAlways = DockSettings.label == 2,
+                locked = DockSettings.isLocked(focused.pkg),
+                nudge = state.nudge,
+                modifier = Modifier
+                    .offset(tileX(state.focus), tileY(state.focus).dp)
+                    .graphicsLayer { alpha = menuMix },
+            )
+        }
+        if (focused != null) {
+            val tx = tileX(state.focus).value
+            val ty = tileY(state.focus)
+            val menuHeight = 46f + 50f * menu.size
+            val above = ty - menuHeight - 14f > 16f
+            val mx = (tx + Metrics.TileW.value / 2 - MenuWidth.value / 2)
+                .coerceIn(Metrics.Margin.value, 960f - Metrics.Margin.value - MenuWidth.value)
+            val my = if (above) ty - menuHeight - 14f else ty + Metrics.TileH.value + 40f
+            AnimatedVisibility(
+                state.mode == Mode.Menu, Modifier.offset(mx.dp, my.dp),
+                enter = fadeIn(tween(180)) + scaleIn(
+                    spring(dampingRatio = 0.75f, stiffness = 600f), 0.9f, TransformOrigin(0.5f, if (above) 1f else 0f),
+                ),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f),
+            ) {
+                ContextMenu(backdrop, focused.label, menu, state.menuIndex, Modifier, onPick = { i -> menuTap(i) })
+            }
+        }
+
+        // Moving a part of the home screen (Control Center > Personalization > Layout): arrow keys or a finger.
+        if (LayoutSettings.editing >= 0) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectDragGestures { change, drag ->
+                        change.consume()
+                        LayoutSettings.move(drag.x / density.density, drag.y / density.density)
+                    }
+                },
+            )
+            HintPill(
+                backdrop,
+                "Move the " + LayoutSettings.Names[LayoutSettings.editing].lowercase() + ": arrows or drag \u00B7 OK to save",
+                Modifier.align(Alignment.TopCenter).padding(top = 32.dp).pointerInput(Unit) { detectTapGestures { LayoutSettings.finish() } },
             )
         }
 
