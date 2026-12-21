@@ -1332,6 +1332,9 @@ fun HomeScreen(
                         Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
                     }
                 }
+                if (wallpaper != null && wallpaper === com.fares.glass.gfx.McSettings.shown) {
+                    LakeShimmer(wallpaper, com.fares.glass.gfx.McSettings.raining, Modifier.fillMaxSize())
+                }
                 backdrop.frosted?.let {
                     Image(
                         it, null, Modifier.fillMaxSize().graphicsLayer { alpha = blur },

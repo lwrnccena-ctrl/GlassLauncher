@@ -13,6 +13,11 @@ object McSettings {
     var valley by mutableStateOf(false)
         private set
 
+    /** The Ambient Minecraft picture now on screen, so the lake is only animated on that one. */
+    var shown by mutableStateOf<Any?>(null)
+
+    var raining by mutableStateOf(false)
+
     private fun prefs(context: Context) = context.getSharedPreferences("glass_wallpaper", Context.MODE_PRIVATE)
 
     fun load(context: Context) {
