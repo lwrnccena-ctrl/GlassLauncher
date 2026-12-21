@@ -27,7 +27,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Paint as ComposePaint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -184,7 +184,7 @@ internal fun ClockBody(
 /** Draws the content into its own layer and mixes that layer into what is behind it with the Overlay blend mode. */
 private fun Modifier.blendOverlay(): Modifier = drawWithContent {
     drawIntoCanvas { canvas ->
-        val paint = Paint().apply { blendMode = BlendMode.Overlay }
+        val paint = ComposePaint().apply { blendMode = BlendMode.Overlay }
         canvas.saveLayer(Rect(-40f, -40f, size.width + 40f, size.height + 40f), paint)
         drawContent()
         canvas.restore()
