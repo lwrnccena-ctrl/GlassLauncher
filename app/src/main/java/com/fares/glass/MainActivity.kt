@@ -319,8 +319,6 @@ class MainActivity : ComponentActivity() {
                 src to Blur.frosted(src, 480, 10f, 1.45f, 1.0f)
             }
             wallpaper.value = sharp.asImageBitmap()
-            McSettings.shown = if (valley) wallpaper.value else null
-            McSettings.raining = rain
             backdrop.frosted = frosted.asImageBitmap()
             wallpaperName.value = Wallpapers.name(this@MainActivity, index)
         }
@@ -376,6 +374,8 @@ class MainActivity : ComponentActivity() {
             }
             if (!isAutoSelected()) return@launch // the user switched wallpaper meanwhile
             wallpaper.value = sharp.asImageBitmap()
+            McSettings.shown = if (valley) wallpaper.value else null
+            McSettings.raining = rain
             backdrop.frosted = frosted.asImageBitmap()
         }
     }
