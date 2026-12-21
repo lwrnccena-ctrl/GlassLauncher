@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
  */
 object ClockSettings {
     /** Number of rows under the style tiles (see [cycle] and [rows]). */
-    const val ROWS = 8
+    const val ROWS = 9
 
     /** Clock size: 0 small, 1 medium, 2 large, 3 extra large. */
     var size by mutableIntStateOf(1)
@@ -43,6 +43,10 @@ object ClockSettings {
     var hours by mutableIntStateOf(0)
         private set
 
+    /** What the clock block does when the app drawer opens: 0 = sinks under the apps and rises again, 1 = only fades. */
+    var drawerAnim by mutableIntStateOf(0)
+        private set
+
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -56,12 +60,13 @@ object ClockSettings {
         showDate = p.getBoolean("showDate", true)
         seconds = p.getBoolean("seconds", false)
         hours = p.getInt("hours", 0).coerceIn(0, 2)
+        drawerAnim = p.getInt("drawerAnim", 0).coerceIn(0, 1)
     }
 
     private fun save() {
         prefs?.edit()
             ?.putInt("size", size)?.putInt("color", color)?.putInt("font", font)?.putInt("weight", weight)
-            ?.putBoolean("showDate", showDate)?.putBoolean("seconds", seconds)?.putInt("hours", hours)
+            ?.putBoolean("showDate", showDate)?.putBoolean("seconds", seconds)?.putInt("hours", hours)?.putInt("drawerAnim", drawerAnim)
             ?.apply()
     }
 
@@ -108,8 +113,9 @@ object ClockSettings {
             4 -> showDate = !showDate
             5 -> seconds = !seconds
             6 -> hours = (hours + 1) % 3
+            7 -> drawerAnim = (drawerAnim + 1) % 2
             else -> {
-                size = 1; color = 0; font = 0; weight = 2; showDate = true; seconds = false; hours = 0
+                size = 1; color = 0; font = 0; weight = 2; showDate = true; seconds = false; hours = 0; drawerAnim = 0
             }
         }
         save()
@@ -124,6 +130,7 @@ object ClockSettings {
         "Date" to if (showDate) "On" else "Off",
         "Seconds" to if (seconds) "On" else "Off",
         "Time format" to listOf("System", "12-hour", "24-hour")[hours],
+        "Drawer animation" to listOf("Slide under", "Fade only")[drawerAnim],
         "Reset clock" to "OK",
     )
 }

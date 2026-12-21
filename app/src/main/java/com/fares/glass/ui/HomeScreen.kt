@@ -382,6 +382,11 @@ fun HomeScreen(
     val row = state.row
     val scrollTarget = if (row == 0) 0f else (topRowY + Metrics.Pitch * row - Metrics.GridRowY).value
     val scroll = animateFloatAsState(scrollTarget, spring(dampingRatio = 1f, stiffness = 210f), label = "scroll")
+    // 0 = home screen, 1 = the app drawer (grid) has scrolled up one row. The clock block and the top bar follow the
+    // grid's own spring with it, so they sink under the apps (and rise again) instead of fading on their own timer.
+    val gridRange = (topRowY + Metrics.Pitch - Metrics.GridRowY).value.coerceAtLeast(1f)
+    val drawerP: () -> Float = { (scroll.value / gridRange).coerceIn(0f, 1f) }
+    val slideOn = ClockSettings.drawerAnim == 0
     // Long press on an app (the Move / Hide / App info menu) blurs the background like the grid and the Control Center do.
     // The lyrics on the TV follow the same value, so they blur with it.
     val inGrid = row > 0 || state.mode == Mode.Control || state.mode == Mode.Menu
@@ -1311,8 +1316,15 @@ fun HomeScreen(
 
             // Glass dock under the first row; it fades out when you move into the grid.
             val dockAlpha by animateFloatAsState(if (row == 0) 1f else 0f, tween(300), label = "dock")
-            val headerAlpha by animateFloatAsState(if (row == 0) 1f else 0f, tween(300), label = "header")
-            if (headerAlpha > 0f) {
+            // The header stays composed while the grid scrolls over it, and is dropped once the scroll has settled.
+            var headerComposed by remember { mutableStateOf(true) }
+            LaunchedEffect(row == 0) {
+                if (row == 0) headerComposed = true else {
+                    delay(1000)
+                    headerComposed = false
+                }
+            }
+            if (headerComposed) {
                 // On the sky wallpaper the left column must stay left of the TV and above the dock.
                 val tvLeft = (TvScreen.LEFT * 960f).dp
                 val columnHeight = maxOf(0.dp, topRowY - DockTop - HeaderTop - 10.dp)
@@ -1325,7 +1337,18 @@ fun HomeScreen(
                         Modifier
                             .padding(start = Metrics.Margin, top = HeaderTop)
                             .then(if (tvWallpaper) Modifier.height(columnHeight) else Modifier)
-                            .graphicsLayer { alpha = headerAlpha },
+                            .graphicsLayer {
+                                val p = drawerP()
+                                alpha = 1f - (p / 0.8f).coerceAtMost(1f)
+                                if (slideOn) {
+                                    // Down, under the first row of apps, and a little smaller.
+                                    translationY = p * maxOf(120.dp, topRowY - HeaderTop - 30.dp).toPx()
+                                    val k = 1f - 0.08f * p
+                                    scaleX = k
+                                    scaleY = k
+                                    transformOrigin = TransformOrigin(0f, 1f)
+                                }
+                            },
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // The greeting is outlined while it is selected (Up from the top buttons).
@@ -1361,7 +1384,11 @@ fun HomeScreen(
                 // The icon bar always stays composed, so its icons can shrink away when the Control Center
                 // opens and grow back when it closes.
                 Row(
-                    Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Metrics.Margin).layoutSlot(1).graphicsLayer { alpha = headerAlpha },
+                    Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Metrics.Margin).layoutSlot(1).graphicsLayer {
+                        val p = drawerP()
+                        alpha = 1f - (p / 0.8f).coerceAtMost(1f)
+                        if (slideOn) translationY = -p * 60.dp.toPx()
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (weather != null && weatherOn) {
@@ -1397,7 +1424,11 @@ fun HomeScreen(
                             .align(Alignment.TopEnd)
                             .padding(top = 84.dp, end = Metrics.Margin)
                             .layoutSlot(3)
-                            .graphicsLayer { alpha = headerAlpha * (if (mediaShown) 0f else 1f) }
+                            .graphicsLayer {
+                                val p = drawerP()
+                                alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (mediaShown) 0f else 1f)
+                                if (slideOn) translationY = -p * 60.dp.toPx()
+                            }
                             .onGloballyPositioned { if (!mediaShown) cardBounds = it.boundsInRoot() },
                     )
                 }
