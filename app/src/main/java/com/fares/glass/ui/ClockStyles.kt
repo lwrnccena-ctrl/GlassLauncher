@@ -75,7 +75,7 @@ object ClockStyle {
 private val W = Color.White
 private val Lilac = Color(0xFFD9C8FF)
 private val shade = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 3f), 18f)
-private val LightGlassBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.97f), Color.White.copy(alpha = 0.55f)))
+private val LightGlassBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.97f), Color.White.copy(alpha = 0.72f)))
 private val FrostShadow = Shadow(Color.White.copy(alpha = 0.6f), Offset.Zero, 30f)
 private val AuroraBrush = Brush.linearGradient(listOf(Color(0xFF9CD0FF), Color(0xFFD9C8FF), Color(0xFFFFB5D8)))
 

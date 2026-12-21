@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -1375,6 +1376,9 @@ fun HomeScreen(
                             .padding(start = Metrics.Margin, top = HeaderTop)
                             .then(if (tvWallpaper) Modifier.height(columnHeight) else Modifier)
                             .graphicsLayer {
+                                // Alpha on each drawn part, not on an offscreen copy the size of the box: that copy cut off
+                                // everything that sticks out of the box (the end of the clock text, a selected app's label).
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
                                 val p = drawerP()
                                 alpha = 1f - (p / 0.8f).coerceAtMost(1f)
                                 if (slideOn) {
@@ -1421,6 +1425,7 @@ fun HomeScreen(
                 // opens and grow back when it closes.
                 Row(
                     Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Metrics.Margin).layoutSlot(1).graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                         val p = drawerP()
                         alpha = 1f - (p / 0.8f).coerceAtMost(1f)
                         if (slideOn) translationY = -p * 60.dp.toPx()
@@ -1463,6 +1468,7 @@ fun HomeScreen(
                             .layoutSlot(3)
                             .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
                             .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
                                 val p = drawerP()
                                 alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (mediaShown) 0f else 1f)
                                 if (slideOn) translationY = -p * 60.dp.toPx()
@@ -1519,6 +1525,7 @@ fun HomeScreen(
                                 )
                             }
                             .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
                                 // Rows scrolling off the top fade out, as on tvOS.
                                 val y = baseY - scroll.value
                                 alpha = ((y + 60f) / 100f).coerceIn(0f, 1f) * (if (i >= Metrics.COLS) lowerRows else 1f)
