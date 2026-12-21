@@ -755,10 +755,10 @@ class ControlCenter(
         packs = CustomIcons.listPacks(context)
         packKeys = packs.keys.toList()
         val count = Wallpapers.count(context)
-        // The normal wallpapers, then "Auto" (living room), "Desk", the 3D gamer room, the video and the Minecraft valley.
+        // The normal wallpapers, then "Auto" (living room), "Desk", the 3D gamer room, the video and the Ambient Minecraft.
         wallpaperNames = List(count + 5) { i ->
             when (i) {
-                count + 4 -> "Minecraft valley (time & weather)"
+                count + 4 -> "Ambient Minecraft"
                 count -> "Auto (sky & weather)"
                 count + 1 -> "Desk (time & weather)"
                 count + 2 -> "Gamer room"
@@ -953,7 +953,7 @@ class ControlCenter(
         }
         VideoSettings.set(context, false)
         RoomSettings.set(context, false)
-        // "Desk" and "Minecraft valley" are the Auto wallpaper drawn as the desk room / the valley instead of the living room.
+        // "Desk" and "Ambient Minecraft" are the Auto wallpaper drawn as the desk room / the valley instead of the living room.
         val desk = i == n
         val valley = i == n + 3
         val target = if (desk || valley) n - 1 else i

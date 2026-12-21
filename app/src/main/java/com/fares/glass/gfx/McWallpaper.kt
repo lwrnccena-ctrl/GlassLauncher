@@ -12,7 +12,7 @@ import android.graphics.BitmapFactory
  *
  *  - [loadRoom]: the "Auto" wallpaper, the living room with the TV and the window, built from blocks.
  *    The TV is at the same place as in SkyWallpaper (see ui/TvLyrics.kt: TvScreen), so the lyrics still fit it.
- *  - [loadValley]: the "Minecraft valley" wallpaper: a lake, a cabin and mountains.
+ *  - [loadValley]: the "Ambient Minecraft" wallpaper: a lake, a cabin and mountains.
  */
 object McWallpaper {
 

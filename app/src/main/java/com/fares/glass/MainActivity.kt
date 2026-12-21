@@ -347,7 +347,7 @@ class MainActivity : ComponentActivity() {
         }
         wallpaperName.value = when {
             desk -> "Desk (time & weather)"
-            valley -> "Minecraft valley (time & weather)"
+            valley -> "Ambient Minecraft"
             else -> "Auto (sky & weather)"
         }
 

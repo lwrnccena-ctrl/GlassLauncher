@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Remembers whether the "Auto" slot shows the Minecraft valley (true) instead of the living room with the TV.
+ * Remembers whether the "Auto" slot shows the Ambient Minecraft (true) instead of the living room with the TV.
  * Like the Desk wallpaper it follows the time of day and the rain. See DeskSettings for the same idea.
  */
 object McSettings {
