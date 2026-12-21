@@ -10,6 +10,7 @@ import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -127,7 +128,10 @@ object NowPlaying {
     }
 }
 
-/** Gives Glass the list of active media sessions. It never reads any notification. */
+/**
+ * Gives Glass the list of active media sessions, and the notifications of other apps for the TV of the living-room
+ * wallpaper (see [Notices]; ongoing and silent ones are skipped). Nothing is stored or sent anywhere.
+ */
 class MediaListener : NotificationListenerService() {
 
     private var manager: MediaSessionManager? = null
@@ -154,6 +158,14 @@ class MediaListener : NotificationListenerService() {
         } catch (e: Exception) {
             Log.w("Glass", "Media sessions unavailable", e)
         }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn != null) runCatching { Notices.fromSystem(this, sbn) }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.key?.let { Notices.remove(it) }
     }
 
     override fun onListenerDisconnected() {

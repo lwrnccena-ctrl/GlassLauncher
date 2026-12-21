@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
@@ -418,6 +419,7 @@ class ControlCenter(
         DockSettings.load(context)
         ClockSettings.load(context)
         LayoutSettings.load(context)
+        RainSettings.load(context)
         // Is the 3D gamer room the wallpaper?
         RoomSettings.load(context)
         // Is the video the wallpaper?
@@ -774,10 +776,11 @@ class ControlCenter(
         0 -> wallpaperNames.size
         1 -> 1 + packKeys.size
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
-        3 -> 5
+        3 -> 6
         5 -> 13
         6 -> 3
         7 -> LayoutSettings.COUNT + 1 + 3
+        4 -> 2
         else -> 1
     }
 
@@ -851,6 +854,7 @@ class ControlCenter(
                 2 -> Features.toggleLyrics()
                 3 -> if (DepthSettings.on) toast("Simple mode shows the weather under the clock") else Features.toggleWeather()
                 4 -> Features.toggleClock()
+                5 -> Features.toggleTvNotices()
             }
             5 -> DockSettings.cycle(paneIndex)
             6 -> when (paneIndex) {
@@ -866,7 +870,7 @@ class ControlCenter(
                 paneIndex == LayoutSettings.COUNT -> LayoutSettings.reset()
                 else -> LayoutSettings.toggleIcon(paneIndex - LayoutSettings.COUNT - 1)
             }
-            else -> { sys.cycleAnimations(); tick++ }
+            else -> if (paneIndex == 1) RainSettings.cycle() else { sys.cycleAnimations(); tick++ }
         }
     }
 
@@ -1260,6 +1264,7 @@ class ControlCenter(
         // In Simple mode the weather is drawn under the big clock, so this switch is locked off.
         WidgetItem(Icons.Rounded.WbSunny, "Weather", Features.weather && !DepthSettings.on, if (DepthSettings.on) "Under the clock" else null),
         WidgetItem(Icons.Rounded.AccessTime, "Clock", Features.clock),
+        WidgetItem(Icons.Rounded.Notifications, "TV alerts", Features.tvNotices),
     )
 
     private fun baseClockName(style: Int): String = str(
@@ -2315,11 +2320,13 @@ class ControlCenter(
         Column {
             ModuleTile(
                 Tile(Icons.Rounded.Animation, str(R.string.cc_animations), animStatus(), sys.animationScale() < 1f, Orange),
-                personalZone == 1, Modifier.fillMaxWidth(),
+                personalZone == 1 && paneIndex == 0, Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
+            SettingRow("Rain overlay", RainSettings.label(), personalZone == 1 && paneIndex == 1)
+            Spacer(Modifier.height(8.dp))
             BasicText(
-                "Press OK to change the animation speed.",
+                "OK changes the animation speed, or the rain on the glass (Off, Light, Medium, Full).",
                 Modifier.padding(horizontal = 6.dp),
                 style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
             )

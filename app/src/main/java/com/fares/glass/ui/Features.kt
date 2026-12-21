@@ -16,6 +16,9 @@ object Features {
         private set
     var weather by mutableStateOf(true)
         private set
+    /** Notifications and the update message on the TV of the living-room wallpaper (when no lyrics are shown). */
+    var tvNotices by mutableStateOf(true)
+        private set
     /** The time and date under the greeting (the greeting itself always stays). */
     var clock by mutableStateOf(true)
         private set
@@ -32,6 +35,7 @@ object Features {
         lyrics = p.getBoolean("lyrics", true)
         weather = p.getBoolean("weather", true)
         clock = p.getBoolean("clock", true)
+        tvNotices = p.getBoolean("tvNotices", true)
     }
 
     fun toggleVerse() {
@@ -52,6 +56,11 @@ object Features {
     fun toggleWeather() {
         weather = !weather
         prefs?.edit()?.putBoolean("weather", weather)?.apply()
+    }
+
+    fun toggleTvNotices() {
+        tvNotices = !tvNotices
+        prefs?.edit()?.putBoolean("tvNotices", tvNotices)?.apply()
     }
 
     fun toggleClock() {

@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.fares.glass.sys.Notices
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -77,6 +78,8 @@ object UpdateChecker {
                 activity.runOnUiThread {
                     if (activity.isFinishing) return@runOnUiThread
                     if (apkUrl != null && isNewer(latest, current)) {
+                        // Also a message on the TV of the living-room wallpaper (when no lyrics are on it).
+                        Notices.postUpdate(activity, latest, notes.firstOrNull())
                         showDialog(activity, current, Release(latest, apkUrl, apkSize, notes))
                     } else if (showNoUpdate) {
                         toast(activity, "Glass is up to date ($current)")

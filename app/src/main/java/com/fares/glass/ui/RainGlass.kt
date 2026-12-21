@@ -68,6 +68,9 @@ private class Spark {
 }
 
 private class RainSim {
+    /** 0..1 from the Rain overlay setting: fewer streaks and drops, and fainter, when it is low. */
+    var strength = 1f
+
     private val streaks = ArrayList<Streak>()
     private val beads = ArrayList<Bead>()
     private val sparks = ArrayList<Spark>()
@@ -91,7 +94,7 @@ private class RainSim {
     // ---- Falling streaks (three depths: far = small and faint, near = long and bright) ----
 
     private fun fillStreaks(u: Float) {
-        val n = ((w * h) / (u * u) / (960f * 540f) * 80f).toInt().coerceIn(40, 110)
+        val n = (((w * h) / (u * u) / (960f * 540f) * 80f).toInt().coerceIn(40, 110) * strength).toInt().coerceAtLeast(8)
         while (streaks.size < n) streaks.add(Streak().also { spawn(it, u, true) })
         while (streaks.size > n) streaks.removeAt(streaks.size - 1)
     }
@@ -128,7 +131,7 @@ private class RainSim {
             if (hit != null) {
                 val r = hit.rect
                 splash(s.x, r.top, u, s.alpha)
-                if (Random.nextFloat() < 0.55f) {
+                if (Random.nextFloat() < 0.55f * strength) {
                     val m = hit.corner * 0.5f
                     val x = (s.x - r.left).coerceIn(m, (r.width - m).coerceAtLeast(m))
                     addBead(hit, x, (1f + Random.nextFloat() * 5f) * u, (0.9f + Random.nextFloat() * 0.7f) * u, u)
@@ -161,7 +164,7 @@ private class RainSim {
         for (sf in surfaces) {
             val r = sf.rect
             val areaDp = r.width * r.height / (u * u)
-            val n = areaDp / 100_000f * 3f * dt   // about 3 new drops per second on a 100,000 dp² surface
+            val n = areaDp / 100_000f * 3f * dt * strength   // about 3 new drops per second on a 100,000 dp² surface
             val count = n.toInt() + if (Random.nextFloat() < n - n.toInt()) 1 else 0
             repeat(count) {
                 val m = sf.corner * 0.5f
@@ -281,7 +284,7 @@ private class RainSim {
         with(scope) {
             for (s in streaks) {
                 // One line per streak (it used to be two): half the draw calls for the same look.
-                drawLine(Color.White.copy(alpha = s.alpha * 0.8f), Offset(s.x - LEAN * s.len, s.y - s.len), Offset(s.x, s.y), s.width, StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = s.alpha * 0.8f * (0.45f + 0.55f * strength)), Offset(s.x - LEAN * s.len, s.y - s.len), Offset(s.x, s.y), s.width, StrokeCap.Round)
             }
             for (sp in sparks) {
                 drawCircle(Color.White.copy(alpha = 0.75f * sp.life / sp.maxLife), sp.r, Offset(sp.x, sp.y))
@@ -319,6 +322,7 @@ private class RainSim {
 fun RainGlass(modifier: Modifier = Modifier, surfaces: (Density) -> List<RainSurface>) {
     val density = LocalDensity.current
     val sim = remember { RainSim() }
+    sim.strength = RainSettings.strength
     val surfacesNow by rememberUpdatedState(surfaces)
     var tick by remember { mutableLongStateOf(0L) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }

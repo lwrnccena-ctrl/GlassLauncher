@@ -1540,7 +1540,7 @@ fun HomeScreen(
 
             // Sky and desk wallpapers: rain on glass. Streaks hit the top of the dock (or of the app tiles once you
             // scroll into the grid), splash, and leave drops that sit, merge, run down and drip off.
-            if (raining && !RoomSettings.on && !videoOn) {
+            if (raining && !RoomSettings.on && !videoOn && RainSettings.level > 0) {
                 RainGlass(Modifier.fillMaxSize()) { d ->
                     with(d) {
                         val out = ArrayList<RainSurface>()
@@ -1675,6 +1675,16 @@ fun HomeScreen(
         // they never show on the widgets page.
         if (lyricsAlpha > 0f && tvWallpaper && Features.lyrics) {
             TvLyrics(
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = lyricsAlpha
+                    translationX = widgetsAnim.value * size.width
+                },
+                blurAmount = maxOf(blur, recentsMix),
+            )
+        }
+        // No lyrics on the TV: it shows the notifications and the update message instead (inside the TV screen only).
+        if (lyricsAlpha > 0f && tvWallpaper && Features.tvNotices) {
+            TvNotices(
                 Modifier.fillMaxSize().graphicsLayer {
                     alpha = lyricsAlpha
                     translationX = widgetsAnim.value * size.width

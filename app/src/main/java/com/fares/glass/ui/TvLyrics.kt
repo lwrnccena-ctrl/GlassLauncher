@@ -136,6 +136,11 @@ fun TvLyrics(modifier: Modifier = Modifier, blurAmount: Float = 0f) {
         }
     }
 
+    // While lyrics are on the TV the notifications wait (see TvNotices).
+    val showing = NowPlaying.active && lines.isNotEmpty()
+    LaunchedEffect(showing) { com.fares.glass.sys.Notices.lyricsShowing = showing }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.fares.glass.sys.Notices.lyricsShowing = false } }
+
     if (!NowPlaying.active || lines.isEmpty()) return
 
     val position = NowPlaying.position(now) + 250 // show a line a little early
