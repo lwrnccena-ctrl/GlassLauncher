@@ -1327,13 +1327,14 @@ fun HomeScreen(
                     GamerRoomBackground(it, roomFx, Modifier.fillMaxSize().graphicsLayer { alpha = blur })
                 }
             } else {
-                Crossfade(wallpaper, animationSpec = tween(700), label = "wallpaper") { img ->
-                    if (img != null) {
-                        Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
-                    }
-                }
                 if (wallpaper != null && wallpaper === com.fares.glass.gfx.McSettings.shown) {
-                    LakeShimmer(wallpaper, com.fares.glass.gfx.McSettings.raining, Modifier.fillMaxSize())
+                    SceneWipe(wallpaper, com.fares.glass.gfx.McSettings.raining, Modifier.fillMaxSize())
+                } else {
+                    Crossfade(wallpaper, animationSpec = tween(700), label = "wallpaper") { img ->
+                        if (img != null) {
+                            Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+                        }
+                    }
                 }
                 backdrop.frosted?.let {
                     Image(
