@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -645,7 +647,7 @@ fun HomeScreen(
                 // The weather is selected: Down goes back to the top buttons, Left to the greeting.
                 weatherFocus -> when {
                     dy > 0 -> weatherFocus = false
-                    dx > 0 -> { weatherFocus = false; state.topIndex = 0 }
+                    dx > 0 -> { weatherFocus = false; state.topIndex = LayoutSettings.firstIcon() }
                     dx < 0 -> { weatherFocus = false; nameFocus = true }
                 }
                 // The greeting is selected: Down goes back to the top buttons, Right to the weather.
@@ -658,8 +660,8 @@ fun HomeScreen(
                 // Down from the top buttons: the now playing card if it is showing, otherwise the apps.
                 dy > 0 -> if (cardShown) mediaFocus = 1 else state.mode = Mode.Browse
                 // Left from the Wi-Fi button: the weather pill.
-                dx < 0 && state.topIndex == 0 && weather != null && weatherOn -> weatherFocus = true
-                dx != 0 -> state.topIndex = (state.topIndex + dx).coerceIn(0, topCount - 1)
+                dx < 0 && state.topIndex == LayoutSettings.firstIcon() && weather != null && weatherOn -> weatherFocus = true
+                dx != 0 -> state.topIndex = LayoutSettings.nextIcon(state.topIndex, dx)
             }
             Mode.Jiggle -> HomeState.target(state.focus, dx, dy, apps.size)?.let {
                 repo.move(state.focus, it)
@@ -716,10 +718,43 @@ fun HomeScreen(
         }
     }
 
+    /** Edit the layout right here on the home screen (long press on a part, like on a phone). */
+    fun enterLayoutEdit(i: Int) {
+        if (row != 0 || state.mode == Mode.Control || state.mode == Mode.Menu || state.mode == Mode.Jiggle) return
+        if (pinMode != null || ImagePicker.visible || VideoPicker.visible || Recents.open || editingName || locOpen || inputOpen || widgetsOpen) return
+        if (forecastOpen && forecastDays.isNotEmpty()) return
+        nameFocus = false
+        weatherFocus = false
+        mediaFocus = -1
+        state.mode = Mode.Browse
+        LayoutSettings.begin(i)
+    }
+
+    /** Removes a top button (it comes back in Control Center > Personalization > Layout). The Settings button stays. */
+    fun hideTopIcon(i: Int) {
+        if (i == 3) {
+            enterLayoutEdit(1)
+            return
+        }
+        LayoutSettings.setIconHidden(i, true)
+        state.topIndex = LayoutSettings.nextIcon(i, 1)
+        android.widget.Toast.makeText(
+            context,
+            LayoutSettings.IconNames[i] + " removed. Bring it back in Control Center > Personalization > Layout.",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
+
     fun longPress() {
         if (state.mode == Mode.Browse && focused != null) {
             state.menuIndex = 0
             state.mode = Mode.Menu
+        } else if (state.mode == Mode.Top) {
+            when {
+                nameFocus -> enterLayoutEdit(0) // hold OK on the greeting / clock: move it
+                weatherFocus -> enterLayoutEdit(1) // on the weather: move the top bar
+                else -> hideTopIcon(state.topIndex) // on a top button: remove it (Settings: move the top bar)
+            }
         }
     }
 
@@ -918,8 +953,10 @@ fun HomeScreen(
                 AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) LayoutSettings.move(step, 0f)
                 AndroidKey.KEYCODE_DPAD_UP -> if (down) LayoutSettings.move(0f, -step)
                 AndroidKey.KEYCODE_DPAD_DOWN -> if (down) LayoutSettings.move(0f, step)
+                // OK: the next part. Back (or Menu): done, the positions are saved.
                 AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
-                AndroidKey.KEYCODE_BUTTON_A, AndroidKey.KEYCODE_BACK -> if (down && e.repeatCount == 0) LayoutSettings.finish()
+                AndroidKey.KEYCODE_BUTTON_A -> if (down && e.repeatCount == 0) LayoutSettings.selectNext()
+                AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_MENU -> if (down && e.repeatCount == 0) LayoutSettings.finish()
             }
             return true
         }
@@ -1341,19 +1378,18 @@ fun HomeScreen(
                                 val p = drawerP()
                                 alpha = 1f - (p / 0.8f).coerceAtMost(1f)
                                 if (slideOn) {
-                                    // Down, under the first row of apps, and a little smaller.
-                                    translationY = p * maxOf(120.dp, topRowY - HeaderTop - 30.dp).toPx()
-                                    val k = 1f - 0.08f * p
+                                    // Stays where it is: it just sinks back, smaller, as the apps stack over it.
+                                    val k = 1f - 0.14f * p
                                     scaleX = k
                                     scaleY = k
-                                    transformOrigin = TransformOrigin(0f, 1f)
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
                                 }
                             },
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // The greeting is outlined while it is selected (Up from the top buttons).
                             // The clock under it follows the style chosen in Control Center > Clock.
-                            Box(Modifier.layoutSlot(0).focusOutline(nameFocus)) {
+                            Box(Modifier.layoutSlot(0).focusOutline(nameFocus).pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(0) }) }) {
                                 HomeHeader(
                                     repo.userName, Modifier, repo.clockStyle, Features.clock,
                                     maxWidth = if (tvWallpaper) maxOf(160.dp, tvLeft - Metrics.Margin - 14.dp) else 560.dp,
@@ -1363,14 +1399,14 @@ fun HomeScreen(
                         }
                         if (Features.verse) {
                             VerseText(
-                                backdrop, Modifier.padding(top = 8.dp).layoutSlot(2),
+                                backdrop, Modifier.padding(top = 8.dp).layoutSlot(2).pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(2) }) },
                                 maxWidth = if (tvWallpaper) maxOf(160.dp, tvLeft - Metrics.Margin - 14.dp) else 420.dp,
                             )
                         }
                         if (tvWallpaper && Features.music) {
                             // The card stays in the layout while the Control Center is open (just invisible),
                             // because the flying copy of it takes over from here and lands back here.
-                            FitScale(Modifier.weight(1f).padding(top = 10.dp).layoutSlot(3)) {
+                            FitScale(Modifier.weight(1f).padding(top = 10.dp).layoutSlot(3).pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }) {
                                 NowPlayingCard(
                                     backdrop, mediaFocus,
                                     Modifier
@@ -1400,7 +1436,7 @@ fun HomeScreen(
                             Modifier
                                 .graphicsLayer { alpha = if (islandAnim.value > 0.001f) 0f else 1f }
                                 .onGloballyPositioned { if (!islandShown) weatherBounds = it.boundsInRoot() }
-                                .pointerInput(Unit) { detectTapGestures { weatherTap() } },
+                                .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(1) }, onTap = { weatherTap() }) },
                             visible = state.mode != Mode.Control,
                         )
                         Spacer(Modifier.width(12.dp))
@@ -1413,6 +1449,7 @@ fun HomeScreen(
                         // Simple mode: just the icons, no glass circles behind them.
                         plain = DepthSettings.on,
                         onTap = { i -> topTap(i) },
+                        onLongPress = { i -> hideTopIcon(i) },
                     )
                 }
                 // Now playing: visible while a music app is running (playing or paused).
@@ -1424,6 +1461,7 @@ fun HomeScreen(
                             .align(Alignment.TopEnd)
                             .padding(top = 84.dp, end = Metrics.Margin)
                             .layoutSlot(3)
+                            .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
                             .graphicsLayer {
                                 val p = drawerP()
                                 alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (mediaShown) 0f else 1f)
@@ -1471,6 +1509,8 @@ fun HomeScreen(
                         locked = DockSettings.isLocked(entry.pkg),
                         nudge = state.nudge,
                         modifier = Modifier
+                            // The selected app (it is scaled up, with its label) is drawn above the apps next to it.
+                            .zIndex(if (i == state.focus) 1f else 0f)
                             .offset {
                                 IntOffset(
                                     x.dp.roundToPx(),
@@ -1595,19 +1635,29 @@ fun HomeScreen(
             }
         }
 
-        // Moving a part of the home screen (Control Center > Personalization > Layout): arrow keys or a finger.
+        // Moving the parts of the home screen: arrow keys / OK, or a finger (touch a part and drag it).
         if (LayoutSettings.editing >= 0) {
+            LaunchedEffect(Unit) {
+                while (true) withFrameNanos { LayoutSettings.wiggle = it / 1_000_000_000f * 16f }
+            }
             Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        LayoutSettings.move(drag.x / density.density, drag.y / density.density)
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos -> LayoutSettings.hit(pos).let { if (it >= 0) LayoutSettings.select(it) } }
                     }
-                },
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { pos -> LayoutSettings.hit(pos).let { if (it >= 0) LayoutSettings.select(it) } },
+                        ) { change, drag ->
+                            change.consume()
+                            LayoutSettings.move(drag.x / density.density, drag.y / density.density)
+                        }
+                    },
             )
             HintPill(
                 backdrop,
-                "Move the " + LayoutSettings.Names[LayoutSettings.editing].lowercase() + ": arrows or drag \u00B7 OK to save",
+                "Drag a widget, or arrows + OK for the next one \u00B7 tap here when done",
                 Modifier.align(Alignment.TopCenter).padding(top = 32.dp).pointerInput(Unit) { detectTapGestures { LayoutSettings.finish() } },
             )
         }

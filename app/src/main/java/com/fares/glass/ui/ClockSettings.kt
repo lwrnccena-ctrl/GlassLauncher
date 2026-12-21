@@ -43,7 +43,7 @@ object ClockSettings {
     var hours by mutableIntStateOf(0)
         private set
 
-    /** What the clock block does when the app drawer opens: 0 = sinks under the apps and rises again, 1 = only fades. */
+    /** What the clock block does when the app drawer opens: 0 = sinks back (smaller) under the apps and grows back, 1 = only fades. */
     var drawerAnim by mutableIntStateOf(0)
         private set
 
@@ -130,7 +130,7 @@ object ClockSettings {
         "Date" to if (showDate) "On" else "Off",
         "Seconds" to if (seconds) "On" else "Off",
         "Time format" to listOf("System", "12-hour", "24-hour")[hours],
-        "Drawer animation" to listOf("Slide under", "Fade only")[drawerAnim],
+        "Drawer animation" to listOf("Stack under", "Fade only")[drawerAnim],
         "Reset clock" to "OK",
     )
 }

@@ -51,12 +51,15 @@ fun IconBar(
     plain: Boolean = false,
     /** Touch: button 0..3 was tapped. */
     onTap: ((Int) -> Unit)? = null,
+    /** Touch / remote: button 0..3 was held (the home screen hides it, or moves the bar for Settings). */
+    onLongPress: ((Int) -> Unit)? = null,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        BarIcon(backdrop, Icons.Rounded.Wifi, selected == 0, visible, 0, plain, onTap)
-        BarIcon(backdrop, Icons.Rounded.Bluetooth, selected == 1, visible, 1, plain, onTap)
-        BarIcon(backdrop, Icons.Rounded.SettingsInputHdmi, selected == 2, visible, 2, plain, onTap)
-        BarIcon(backdrop, Icons.Rounded.Settings, selected == 3, visible, 3, plain, onTap)
+        // An icon the user removed (Control Center > Personalization > Layout) is not drawn at all.
+        if (!LayoutSettings.isIconHidden(0)) BarIcon(backdrop, Icons.Rounded.Wifi, selected == 0, visible, 0, plain, onTap, onLongPress)
+        if (!LayoutSettings.isIconHidden(1)) BarIcon(backdrop, Icons.Rounded.Bluetooth, selected == 1, visible, 1, plain, onTap, onLongPress)
+        if (!LayoutSettings.isIconHidden(2)) BarIcon(backdrop, Icons.Rounded.SettingsInputHdmi, selected == 2, visible, 2, plain, onTap, onLongPress)
+        BarIcon(backdrop, Icons.Rounded.Settings, selected == 3, visible, 3, plain, onTap, onLongPress)
     }
 }
 
@@ -69,6 +72,7 @@ private fun BarIcon(
     index: Int,
     plain: Boolean = false,
     onTap: ((Int) -> Unit)? = null,
+    onLongPress: ((Int) -> Unit)? = null,
 ) {
     val f by animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = 650f), label = "barFocus")
 
@@ -85,8 +89,13 @@ private fun BarIcon(
 
     Box(
         Modifier
-            .pointerInput(onTap != null) {
-                if (onTap != null) detectTapGestures { onTap(index) }
+            .pointerInput(onTap != null, onLongPress != null) {
+                if (onTap != null) {
+                    detectTapGestures(
+                        onLongPress = { onLongPress?.invoke(index) },
+                        onTap = { onTap(index) },
+                    )
+                }
             }
             .size(40.dp)
             .graphicsLayer {

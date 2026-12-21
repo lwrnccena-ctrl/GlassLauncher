@@ -3,6 +3,7 @@ package com.fares.glass.ui
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
@@ -11,6 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,6 +37,71 @@ object LayoutSettings {
     var editing by mutableIntStateOf(-1)
         private set
 
+    /** Where each part is on the screen right now (px), so a finger can pick the part it touches. */
+    private val bounds = arrayOfNulls<Rect>(COUNT)
+
+    /** Drives the little wiggle of the parts that can be moved (like the icons on a phone). */
+    var wiggle by mutableFloatStateOf(0f)
+
+    fun setBounds(i: Int, r: Rect) {
+        bounds[i] = r
+    }
+
+    private fun present(i: Int) = bounds[i]?.let { it.width > 8f && it.height > 8f } == true
+
+    /** The part under [p] (px), or -1. */
+    fun hit(p: Offset): Int {
+        for (i in COUNT - 1 downTo 0) {
+            val r = bounds[i] ?: continue
+            if (present(i) && r.inflate(24f).contains(p)) return i
+        }
+        return -1
+    }
+
+    fun select(i: Int) {
+        if (editing >= 0 && i in 0 until COUNT) editing = i
+    }
+
+    /** OK on the remote: the next part that is on the screen. */
+    fun selectNext() {
+        if (editing < 0) return
+        for (k in 1..COUNT) {
+            val j = (editing + k) % COUNT
+            if (present(j)) {
+                editing = j
+                return
+            }
+        }
+    }
+
+    // ---- The icons of the top bar (0 Wi-Fi, 1 Bluetooth, 2 TV input; Settings (3) always stays) ----
+
+    val IconNames = listOf("Wi-Fi", "Bluetooth", "TV input", "Settings")
+    private val hiddenIcons = mutableStateListOf(false, false, false, false)
+
+    fun isIconHidden(i: Int) = i in 0..2 && hiddenIcons[i]
+
+    fun setIconHidden(i: Int, hidden: Boolean) {
+        if (i !in 0..2) return
+        hiddenIcons[i] = hidden
+        save()
+    }
+
+    fun toggleIcon(i: Int) = setIconHidden(i, !isIconHidden(i))
+
+    /** The first icon that is showing. */
+    fun firstIcon(): Int = (0..3).first { !isIconHidden(it) }
+
+    /** The next icon that is showing from [from] in direction [dir] (+1 / -1), or [from] when there is none. */
+    fun nextIcon(from: Int, dir: Int): Int {
+        var j = from + dir
+        while (j in 0..3) {
+            if (!isIconHidden(j)) return j
+            j += dir
+        }
+        return from
+    }
+
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -42,11 +112,13 @@ object LayoutSettings {
             dxs[i] = p.getFloat("dx$i", 0f)
             dys[i] = p.getFloat("dy$i", 0f)
         }
+        for (i in 0..2) hiddenIcons[i] = p.getBoolean("hide$i", false)
     }
 
     private fun save() {
         val e = prefs?.edit() ?: return
         for (i in 0 until COUNT) e.putFloat("dx$i", dxs[i]).putFloat("dy$i", dys[i])
+        for (i in 0..2) e.putBoolean("hide$i", hiddenIcons[i])
         e.apply()
     }
 
@@ -83,17 +155,26 @@ object LayoutSettings {
     fun summary(): String = if ((0 until COUNT).any { isMoved(it) }) "Custom" else "Default"
 }
 
-/** Puts a part of the home screen where the layout settings say, and outlines it while it is being moved. */
+/**
+ * Puts a part of the home screen where the layout settings say. While the layout is being edited every part that can
+ * be moved wiggles and has a thin outline, and the selected one is still and has a bright outline.
+ */
 fun Modifier.layoutSlot(i: Int): Modifier =
     offset { IntOffset(LayoutSettings.dx(i).dp.roundToPx(), LayoutSettings.dy(i).dp.roundToPx()) }
-        .then(
-            if (LayoutSettings.editing != i) Modifier else Modifier.drawBehind {
+        .onGloballyPositioned { LayoutSettings.setBounds(i, it.boundsInRoot()) }
+        .graphicsLayer {
+            val e = LayoutSettings.editing
+            if (e >= 0 && e != i) rotationZ = kotlin.math.sin(LayoutSettings.wiggle + i * 1.7f) * 1.1f
+        }
+        .drawBehind {
+            val e = LayoutSettings.editing
+            if (e >= 0) {
                 drawRoundRect(
-                    color = Color.White,
+                    color = Color.White.copy(alpha = if (e == i) 1f else 0.35f),
                     topLeft = Offset(-10.dp.toPx(), -6.dp.toPx()),
                     size = Size(size.width + 20.dp.toPx(), size.height + 12.dp.toPx()),
                     cornerRadius = CornerRadius(16.dp.toPx()),
-                    style = Stroke(2.dp.toPx()),
+                    style = Stroke(if (e == i) 2.5.dp.toPx() else 1.5.dp.toPx()),
                 )
-            },
-        )
+            }
+        }

@@ -777,7 +777,7 @@ class ControlCenter(
         3 -> 5
         5 -> 13
         6 -> 3
-        7 -> LayoutSettings.COUNT + 1
+        7 -> LayoutSettings.COUNT + 1 + 3
         else -> 1
     }
 
@@ -858,9 +858,13 @@ class ControlCenter(
                 1 -> openPicker(ImagePicker.Kind.Background)
                 else -> openPicker(ImagePicker.Kind.Cutout)
             }
-            7 -> {
-                if (paneIndex < LayoutSettings.COUNT) LayoutSettings.begin(paneIndex) else LayoutSettings.reset()
-                close() // the home screen is shown so the part can be moved there
+            7 -> when {
+                paneIndex < LayoutSettings.COUNT -> {
+                    LayoutSettings.begin(paneIndex)
+                    close() // the home screen is shown so the part can be moved there
+                }
+                paneIndex == LayoutSettings.COUNT -> LayoutSettings.reset()
+                else -> LayoutSettings.toggleIcon(paneIndex - LayoutSettings.COUNT - 1)
             }
             else -> { sys.cycleAnimations(); tick++ }
         }
@@ -1875,11 +1879,16 @@ class ControlCenter(
         }
     }
 
-    /** Layout page: pick a part of the home screen to move, or put everything back. */
+    /** Layout page: pick a part of the home screen to move, put it all back, and show or remove top bar icons. */
     @Composable
     private fun LayoutPane() {
         val clear = LocalClear.current
-        Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val density = LocalDensity.current
+        val scrollState = rememberScrollState()
+        LaunchedEffect(paneIndex, personalZone) {
+            if (personalZone == 1) scrollState.animateScrollTo(with(density) { (paneIndex * 54 - 108).coerceAtLeast(0).dp.roundToPx() })
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (i in 0 until LayoutSettings.COUNT) {
                 SettingRow(
                     "Move " + LayoutSettings.Names[i].lowercase(),
@@ -1888,8 +1897,16 @@ class ControlCenter(
                 )
             }
             SettingRow("Reset layout", "OK", personalZone == 1 && paneIndex == LayoutSettings.COUNT)
+            for (i in 0..2) {
+                SettingRow(
+                    LayoutSettings.IconNames[i] + " icon",
+                    if (LayoutSettings.isIconHidden(i)) "Removed" else "Shown",
+                    personalZone == 1 && paneIndex == LayoutSettings.COUNT + 1 + i,
+                )
+            }
             BasicText(
-                "OK closes this panel. Then use the arrow keys (or drag with a finger) and press OK to save.",
+                "On the home screen: hold OK on the greeting or the weather (or hold a widget with a finger) to move it, " +
+                    "and hold OK on a top icon to remove it. Here you can bring it back.",
                 Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                 style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
             )
