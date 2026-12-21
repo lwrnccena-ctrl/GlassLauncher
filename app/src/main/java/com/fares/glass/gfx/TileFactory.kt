@@ -50,7 +50,9 @@ class TileFactory(context: Context) {
         val custom = CustomIcons.get(ctx, component)
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+        com.fares.glass.ui.DockSettings.load(ctx)
         when {
+            custom == null && com.fares.glass.ui.DockSettings.glassIcons -> GlassIcon.draw(canvas, icon, W, H)
             custom != null -> drawLegacy(canvas, custom, e.label)
             banner != null -> drawBanner(canvas, banner)
             Build.VERSION.SDK_INT >= 26 && icon is AdaptiveIconDrawable -> drawAdaptive(canvas, icon, e.label)

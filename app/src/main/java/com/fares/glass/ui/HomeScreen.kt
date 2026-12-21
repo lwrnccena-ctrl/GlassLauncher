@@ -189,6 +189,7 @@ fun HomeScreen(
     /** A city was chosen in the city picker (null = back to the automatic location). */
     onSetLocation: (Locator.Place?) -> Unit = {},
 ) {
+    androidx.compose.runtime.LaunchedEffect(DockSettings.glassIcons) { repo.rebuildTiles() }
     // The video wallpaper (res/raw/wallpaper_video.mp4). Simple mode (depth wallpaper) wins over it.
     val videoOn = VideoSettings.on && !DepthSettings.on
     // The living-room layout (verse column, lyrics on the TV) is not used with the gamer room, the video or the depth wallpaper.
