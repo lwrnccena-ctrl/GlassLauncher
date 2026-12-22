@@ -50,6 +50,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -2252,15 +2253,15 @@ class ControlCenter(
         val density = LocalDensity.current
         val scrollState = rememberScrollState()
         val styleRows = (ClockStyle.COUNT + 1) / 2
-        // Keep the selected item in view: preview (108dp) + style rows (108dp each) + settings rows (54dp each).
+        // Keep the selected item in view: style rows (108dp each) + settings rows (54dp each). The preview stays put.
         LaunchedEffect(paneIndex, personalZone) {
             if (personalZone == 1) {
-                val y = if (paneIndex < ClockStyle.COUNT) 108 + (paneIndex / 2) * 108
-                else 108 + styleRows * 108 + (paneIndex - ClockStyle.COUNT) * 54
+                val y = if (paneIndex < ClockStyle.COUNT) (paneIndex / 2) * 108
+                else styleRows * 108 + (paneIndex - ClockStyle.COUNT) * 54
                 scrollState.animateScrollTo(with(density) { (y - 108).coerceAtLeast(0).dp.roundToPx() })
             }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Live preview with the style and settings in use.
             Box(
                 Modifier.fillMaxWidth().height(100.dp)
@@ -2272,6 +2273,7 @@ class ControlCenter(
                 val (time, date) = rememberClock(now)
                 FitBox(Modifier, maxHeight = 84.dp) { Column { ClockBody(repo.clockStyle, now, time, date) } }
             }
+            Column(Modifier.weight(1f).verticalScroll(scrollState).padding(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (r in 0 until styleRows) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (c in 0 until 2) {
@@ -2292,6 +2294,7 @@ class ControlCenter(
                 Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
             )
+            }
         }
     }
 
@@ -2397,18 +2400,76 @@ class ControlCenter(
                 scrollState.animateScrollTo(((paneIndex - 2) * pitch).coerceAtLeast(0))
             }
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            rows.forEachIndexed { i, r ->
-                SettingRow(r.first, r.second, personalZone == 1 && paneIndex == i)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DockPreview()
+            Column(
+                Modifier.weight(1f).verticalScroll(scrollState).padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rows.forEachIndexed { i, r ->
+                    SettingRow(r.first, r.second, personalZone == 1 && paneIndex == i)
+                }
+                BasicText(
+                    "OK changes a setting. Pin and lock apps from the long-press menu.",
+                    Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
+                )
             }
-            BasicText(
-                "OK changes a setting. Pin and lock apps from the long-press menu.",
-                Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
-            )
+        }
+    }
+
+    /** A small live dock with your own apps. The first icon shows how the selected one grows. */
+    @Composable
+    private fun DockPreview() {
+        val apps = repo.apps.take(DockSettings.appsInDock)
+        val iconWidth = listOf(34, 42, 50)[DockSettings.iconSize].dp
+        val inner = listOf(4, 7, 11)[DockSettings.dockSize].dp
+        val lift = listOf(6, 20, 34)[DockSettings.dockHeight].dp
+        val zoom = listOf(1f, 1.1f, 1.22f)[DockSettings.zoom]
+        Box(
+            Modifier.fillMaxWidth().height(130.dp)
+                .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            val bar = if (DockSettings.dockOn) {
+                Modifier.background(
+                    Color.White.copy(alpha = listOf(0.07f, 0.16f, 0.32f)[DockSettings.glass]),
+                    RoundedCornerShape(20.dp),
+                )
+            } else Modifier
+            Row(
+                Modifier.padding(bottom = lift).then(bar).padding(inner),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                apps.forEachIndexed { i, app ->
+                    Column(
+                        Modifier.weight(1f, fill = false).widthIn(max = iconWidth),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val visual = repo.visuals[app.pkg]
+                        val grow = if (i == 0) zoom else 1f
+                        // Cozy Block and Logo only have their own outline, so they are not clipped.
+                        val shape = if (DockSettings.iconStyle < 3) Modifier.clip(TileShape) else Modifier
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(5f / 3f)
+                                .graphicsLayer { scaleX = grow; scaleY = grow }
+                                .then(shape),
+                        ) {
+                            if (visual != null) {
+                                Image(visual.tile, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            }
+                        }
+                        if (DockSettings.label == 2) {
+                            BasicText(
+                                app.label, style = txt(White, 9.sp, FontWeight.Medium),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
