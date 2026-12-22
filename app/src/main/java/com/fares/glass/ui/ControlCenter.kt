@@ -1,5 +1,10 @@
 package com.fares.glass.ui
 
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.Dock
+import androidx.compose.material.icons.rounded.Photo
+import androidx.compose.material.icons.rounded.OpenWith
 import android.os.PowerManager
 import com.fares.glass.gfx.GamerRoomWallpaper
 import com.fares.glass.gfx.SkyWallpaper
@@ -651,7 +656,7 @@ class ControlCenter(
             CcPage.Icons -> openPersonalization(1)
             CcPage.Clock -> openPersonalization(2)
             CcPage.Widgets -> openPersonalization(3)
-            CcPage.GlassSettings -> { page = CcPage.GlassSettings; glassIndex = 0 }
+            CcPage.GlassSettings -> openPersonalization(0)
             else -> {
                 page = target
                 index = if (target == CcPage.Bluetooth) BLUETOOTH else 0
@@ -681,8 +686,7 @@ class ControlCenter(
     // ---- Glass settings page ----
 
     private fun openGlassSettings() {
-        glassIndex = 0
-        page = CcPage.GlassSettings
+        openPersonalization(0)
     }
 
     private fun selectGlass() {
@@ -827,9 +831,9 @@ class ControlCenter(
     private fun movePersonal(dx: Int, dy: Int) {
         if (personalZone == 0) {
             when {
-                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 7)
-                dx > 0 -> enterPane()
-                dx < 0 -> page = CcPage.GlassSettings
+                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 8)
+                dx > 0 -> if (personalCat < 8) enterPane()
+                dx < 0 -> page = CcPage.Main
             }
             return
         }
@@ -867,7 +871,7 @@ class ControlCenter(
     }
 
     private fun selectPersonal() {
-        if (personalZone == 0) { enterPane(); return }
+        if (personalZone == 0) { if (personalCat == 8) checkUpdate() else enterPane(); return }
         when (personalCat) {
             0 -> setWallpaper(paneIndex)
             1 -> if (paneIndex < 3) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 3) null else packKeys.getOrNull(paneIndex - 4))
@@ -1490,7 +1494,7 @@ class ControlCenter(
                 when (page) {
                     CcPage.Main -> close()
                     CcPage.Personalization ->
-                        if (personalZone == 1) personalZone = 0 else page = CcPage.GlassSettings
+                        if (personalZone == 1) personalZone = 0 else page = CcPage.Main
                     else -> { page = CcPage.Main; forgetArmed = null }
                 }
             }
@@ -1557,7 +1561,7 @@ class ControlCenter(
                             when (p) {
                                 CcPage.Main -> MainPage(host, reveal)
                                 CcPage.GlassSettings -> GlassSettingsPage()
-                                CcPage.Personalization -> PersonalizationPage()
+                                CcPage.Personalization -> Unit // drawn full screen by SettingsScreen
                                 CcPage.Wifi, CcPage.Bluetooth, CcPage.Adb -> DetailPage(p)
                                 else -> Unit
                             }
@@ -1843,43 +1847,70 @@ class ControlCenter(
 
     // ---- Personalization page ----
 
+    // ---- Settings screen (tvOS style) ----
+
+    /** Full screen: a large icon on the left, and the list (or the chosen page) on the right. */
     @Composable
-    private fun PersonalizationPage() {
-        val clear = LocalClear.current
-        val widgetsOn = listOf(Features.verse, Features.music, Features.lyrics, Features.weather && !DepthSettings.on, Features.clock).count { it }
-        val cats = listOf(
-            Triple("Wallpaper", wallpaperStatus(), Purple),
-            Triple("Icon pack", iconPackLabel(iconPack), Orange),
-            Triple(str(R.string.cc_clock), clockName(repo.clockStyle), WifiBlue),
-            Triple("Widgets", "$widgetsOn/5 on", Green),
-            Triple(str(R.string.cc_animations), animStatus(), Orange),
-            Triple("Dock & icons", DockSettings.summary(), Purple),
-            Triple("Simple mode", if (DepthSettings.on) "On" else "Off", WifiBlue),
-            Triple("Layout", LayoutSettings.summary(), Green),
+    fun SettingsScreen(backdrop: Backdrop, reveal: CcReveal) {
+        previewBackdrop = backdrop
+        val icons = listOf(
+            Icons.Rounded.Wallpaper, Icons.Rounded.Palette, Icons.Rounded.Schedule, Icons.Rounded.Widgets,
+            Icons.Rounded.Animation, Icons.Rounded.Dock, Icons.Rounded.Photo, Icons.Rounded.OpenWith,
+            Icons.Rounded.SystemUpdate,
         )
-        Column(Modifier.fillMaxSize()) {
-            BasicText("Personalization", style = txt(White, 26.sp, FontWeight.Bold).shade(clear))
-            BasicText(
-                "\u2191\u2193 move \u00B7 \u2192 or OK opens \u00B7 \u2190 back",
-                style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    cats.forEachIndexed { i, c ->
-                        CategoryRow(c.third, c.first, c.second, personalZone == 0 && personalCat == i, personalCat == i)
+        CompositionLocalProvider(LocalClear provides true) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = reveal.progress().coerceIn(0f, 1f) }
+                    .background(Color(0xFF1C1C1E))
+                    .padding(horizontal = 40.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BasicText(
+                    if (personalZone == 0) "Settings" else cats[personalCat].first,
+                    style = txt(White, 28.sp, FontWeight.SemiBold),
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Image(
+                            rememberVectorPainter(icons[personalCat]), null, Modifier.size(160.dp),
+                            colorFilter = ColorFilter.tint(White.copy(alpha = 0.8f)),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        BasicText(cats[personalCat].second, style = txt(White.copy(alpha = 0.6f), 14.sp, FontWeight.Medium))
                     }
-                }
-                Box(Modifier.weight(1.35f).fillMaxHeight()) {
-                    when (personalCat) {
-                        0 -> WallpaperPane()
-                        1 -> IconPackPane()
-                        2 -> ClockPane()
-                        3 -> WidgetsPane()
-                        5 -> DockPane()
-                        6 -> SimpleModePane()
-                        7 -> LayoutPane()
-                        else -> AnimationsPane()
+                    Box(Modifier.weight(1.2f).fillMaxHeight()) {
+                        if (personalZone == 0) {
+                            val scroll = rememberScrollState()
+                            LaunchedEffect(personalCat, scroll.maxValue) {
+                                scroll.animateScrollTo(scroll.maxValue * personalCat / (cats.size - 1))
+                            }
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                cats.forEachIndexed { i, c ->
+                                    CategoryRow(c.third, c.first, c.second, personalCat == i, false)
+                                }
+                            }
+                        } else {
+                            when (personalCat) {
+                                0 -> WallpaperPane()
+                                1 -> IconPackPane()
+                                2 -> ClockPane()
+                                3 -> WidgetsPane()
+                                5 -> DockPane()
+                                6 -> SimpleModePane()
+                                7 -> LayoutPane()
+                                else -> AnimationsPane()
+                            }
+                        }
                     }
                 }
             }
