@@ -705,7 +705,7 @@ fun HomeScreen(
                 }
                 else -> {
                     // The other buttons open the Control Center straight on the matching page.
-                    cc.open(when (state.topIndex) { 0 -> CcPage.Wifi; 1 -> CcPage.Bluetooth; else -> CcPage.Main })
+                    cc.open(when (state.topIndex) { 0 -> CcPage.Wifi; 1 -> CcPage.Bluetooth; else -> CcPage.Personalization })
                     state.mode = Mode.Control
                 }
             }
@@ -1735,7 +1735,9 @@ fun HomeScreen(
         // Control Center: the panel grows out of the top-right corner, then its tiles spread out
         // one after another. It sits above the blurred scene, so it stays sharp. It stays composed
         // until the (faster) closing animation has finished.
-        if (ccShown) {
+        if (ccShown && cc.page == CcPage.Personalization) {
+            cc.SettingsScreen(backdrop, ccReveal)
+        } else if (ccShown) {
             Box(Modifier.align(Alignment.TopEnd).padding(top = PanelTop, end = PanelEnd)) {
                 cc.Panel(backdrop, wallpaperName, ccReveal, Modifier)
             }
