@@ -1,5 +1,8 @@
 package com.fares.glass.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Widgets
@@ -1851,49 +1854,79 @@ class ControlCenter(
 
     // ---- Personalization page ----
 
-    /** The Settings artwork: a brushed silver gear on a graphite tile, drawn in code. */
+    /** Settings artwork: the tile stays still while the silver icon on it morphs to the next one. */
     @Composable
-    private fun PremiumGear(modifier: Modifier) {
-        androidx.compose.foundation.Canvas(modifier) {
-            val s = size.minDimension
-            val corner = androidx.compose.ui.geometry.CornerRadius(s * 0.23f)
-            drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF55565C), Color(0xFF232428), Color(0xFF111214))), cornerRadius = corner)
-            drawRoundRect(
-                Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x0DFFFFFF))),
-                cornerRadius = corner, style = androidx.compose.ui.graphics.drawscope.Stroke(s * 0.008f),
-            )
-            val teeth = 12
-            val step = 2.0 * Math.PI / teeth
-            val outer = s * 0.38f
-            val inner = s * 0.325f
-            val gear = androidx.compose.ui.graphics.Path()
-            gear.fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-            for (t in 0 until teeth) {
-                listOf(0.0 to inner, 0.16 to inner, 0.30 to outer, 0.70 to outer, 0.84 to inner).forEachIndexed { i, p ->
-                    val angle = (t + p.first) * step
-                    val x = center.x + p.second * kotlin.math.cos(angle).toFloat()
-                    val y = center.y + p.second * kotlin.math.sin(angle).toFloat()
-                    if (t == 0 && i == 0) gear.moveTo(x, y) else gear.lineTo(x, y)
+    private fun PremiumIcon(index: Int, modifier: Modifier) {
+        Box(
+            modifier.clip(RoundedCornerShape(38.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF55565C), Color(0xFF232428), Color(0xFF111214)))),
+        ) {
+            androidx.compose.animation.AnimatedContent(
+                index,
+                transitionSpec = {
+                    (scaleIn(tween(380, delayMillis = 60), initialScale = 0.4f) + fadeIn(tween(260, delayMillis = 60))) togetherWith
+                        (scaleOut(tween(260), targetScale = 0.4f) + fadeOut(tween(200)))
+                },
+                label = "settingsIcon",
+            ) { i ->
+                val turn by transition.animateFloat({ tween(420) }, label = "turn") {
+                    when (it) {
+                        androidx.compose.animation.EnterExitState.PreEnter -> -60f
+                        androidx.compose.animation.EnterExitState.Visible -> 0f
+                        else -> 60f
+                    }
                 }
+                Glyph(i, Modifier.fillMaxSize().graphicsLayer { rotationZ = turn })
             }
-            gear.close()
-            gear.addOval(androidx.compose.ui.geometry.Rect(center, s * 0.245f))
+        }
+    }
+
+    /** One icon per settings section, drawn on a 90 x 90 grid. */
+    @Composable
+    private fun Glyph(i: Int, modifier: Modifier) {
+        androidx.compose.foundation.Canvas(modifier) {
+            val u = size.minDimension / 90f
+            fun at(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x * u, y * u)
             val silver = Brush.linearGradient(
                 listOf(Color(0xFFFFFFFF), Color(0xFFB9BCC4), Color(0xFFF1F2F5), Color(0xFF80838C)),
-                start = androidx.compose.ui.geometry.Offset(s * 0.2f, s * 0.1f),
-                end = androidx.compose.ui.geometry.Offset(s * 0.8f, s * 0.9f),
+                start = at(20f, 15f), end = at(70f, 75f),
             )
-            drawPath(gear, silver)
-            for (k in 0 until 3) {
-                val angle = -Math.PI / 2 + k * 2.0 * Math.PI / 3
-                val end = androidx.compose.ui.geometry.Offset(
-                    center.x + s * 0.26f * kotlin.math.cos(angle).toFloat(),
-                    center.y + s * 0.26f * kotlin.math.sin(angle).toFloat(),
-                )
-                drawLine(silver, center, end, strokeWidth = s * 0.042f)
+            fun line(x1: Float, y1: Float, x2: Float, y2: Float, w: Float = 5f) =
+                drawLine(silver, at(x1, y1), at(x2, y2), w * u, androidx.compose.ui.graphics.StrokeCap.Round)
+            fun dot(x: Float, y: Float, r: Float) = drawCircle(silver, r * u, at(x, y))
+            fun block(x: Float, y: Float, w: Float, h: Float, r: Float, stroke: Float = 0f) = drawRoundRect(
+                silver, at(x, y), androidx.compose.ui.geometry.Size(w * u, h * u),
+                androidx.compose.ui.geometry.CornerRadius(r * u),
+                style = if (stroke > 0f) androidx.compose.ui.graphics.drawscope.Stroke(stroke * u)
+                else androidx.compose.ui.graphics.drawscope.Fill,
+            )
+            when (i) {
+                0 -> {
+                    block(19f, 23f, 52f, 44f, 8f, 5f); dot(34f, 37f, 5f)
+                    line(27f, 60f, 40f, 49f); line(40f, 49f, 49f, 56f); line(49f, 56f, 57f, 47f); line(57f, 47f, 65f, 60f)
+                }
+                1 -> { block(21f, 21f, 21f, 21f, 6f); block(48f, 21f, 21f, 21f, 10f); block(21f, 48f, 21f, 21f, 10f); block(48f, 48f, 21f, 21f, 6f) }
+                2 -> {
+                    drawCircle(silver, 27f * u, at(45f, 45f), style = androidx.compose.ui.graphics.drawscope.Stroke(6f * u))
+                    line(45f, 29f, 45f, 45f); line(45f, 45f, 57f, 53f)
+                }
+                3 -> { block(20f, 20f, 23f, 50f, 6f); block(48f, 20f, 22f, 22f, 6f); block(48f, 48f, 22f, 22f, 6f) }
+                4 -> { line(18f, 34f, 42f, 34f, 6f); line(18f, 45f, 34f, 45f, 6f); line(18f, 56f, 42f, 56f, 6f); dot(57f, 45f, 15f) }
+                5 -> {
+                    block(17f, 51f, 56f, 20f, 8f, 4f); block(34f, 20f, 22f, 22f, 6f)
+                    block(23f, 56f, 10f, 10f, 3f); block(40f, 56f, 10f, 10f, 3f); block(57f, 56f, 10f, 10f, 3f)
+                }
+                6 -> { block(18f, 24f, 54f, 42f, 9f, 5f); line(32f, 45f, 58f, 45f, 7f) }
+                7 -> {
+                    line(45f, 20f, 45f, 70f); line(20f, 45f, 70f, 45f)
+                    line(38f, 27f, 45f, 20f); line(45f, 20f, 52f, 27f); line(38f, 63f, 45f, 70f); line(45f, 70f, 52f, 63f)
+                    line(27f, 38f, 20f, 45f); line(20f, 45f, 27f, 52f); line(63f, 38f, 70f, 45f); line(70f, 45f, 63f, 52f)
+                }
+                else -> {
+                    line(45f, 20f, 45f, 52f, 7f); line(32f, 40f, 45f, 53f, 7f); line(58f, 40f, 45f, 53f, 7f)
+                    line(25f, 70f, 65f, 70f, 7f)
+                }
             }
-            drawCircle(silver, radius = s * 0.085f)
-            drawCircle(Color(0xFF1B1C20), radius = s * 0.035f)
         }
     }
 
@@ -1940,7 +1973,7 @@ class ControlCenter(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        PremiumGear(Modifier.size(168.dp))
+                        PremiumIcon(personalCat, Modifier.size(168.dp))
                         Spacer(Modifier.height(16.dp))
                         val about = listOf(
                             "Choose the picture or video behind your home screen.",
