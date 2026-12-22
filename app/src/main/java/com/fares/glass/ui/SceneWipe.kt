@@ -54,6 +54,7 @@ private fun edgeMap(): FloatArray {
 private fun Scene(image: ImageBitmap, rain: Boolean, modifier: Modifier) {
     Box(modifier) {
         Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+        LakeShimmer(image, rain, Modifier.fillMaxSize())
     }
 }
 
