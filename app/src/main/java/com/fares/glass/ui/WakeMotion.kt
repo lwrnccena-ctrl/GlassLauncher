@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.PowerManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -47,14 +48,22 @@ fun Modifier.tvShutter(): Modifier {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
                 scope.launch {
-                    // Woken with the power button: start closed, then open.
-                    Shutter.closed.snapTo(1f)
-                    delay(150)
-                    Shutter.open()
+                    if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                        // Close while going to sleep, so the home screen is already covered on wake.
+                        Shutter.closed.snapTo(1f)
+                    } else {
+                        Shutter.closed.snapTo(1f)
+                        delay(150)
+                        Shutter.open()
+                    }
                 }
             }
         }
-        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON))
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+        context.registerReceiver(receiver, filter)
+        // Never stay black: if the screen is already on when this starts, open.
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (power.isInteractive && Shutter.closed.value > 0f) scope.launch { Shutter.open() }
         onDispose { context.unregisterReceiver(receiver) }
     }
     return this
