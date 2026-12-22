@@ -1859,6 +1859,18 @@ class ControlCenter(
             Icons.Rounded.Animation, Icons.Rounded.Dock, Icons.Rounded.Photo, Icons.Rounded.OpenWith,
             Icons.Rounded.SystemUpdate,
         )
+        val widgetsOn = listOf(Features.verse, Features.music, Features.lyrics, Features.weather && !DepthSettings.on, Features.clock).count { it }
+        val cats = listOf(
+            Triple("Wallpaper", wallpaperStatus(), Purple),
+            Triple("Icon pack", iconPackLabel(iconPack), Orange),
+            Triple(str(R.string.cc_clock), clockName(repo.clockStyle), WifiBlue),
+            Triple("Widgets", "$widgetsOn/5 on", Green),
+            Triple(str(R.string.cc_animations), animStatus(), Orange),
+            Triple("Dock & icons", DockSettings.summary(), Purple),
+            Triple("Simple mode", if (DepthSettings.on) "On" else "Off", WifiBlue),
+            Triple("Layout", LayoutSettings.summary(), Green),
+            Triple("Check for update", updateStatus.ifEmpty { "Press OK to check" }, WifiBlue),
+        )
         CompositionLocalProvider(LocalClear provides true) {
             Column(
                 Modifier
