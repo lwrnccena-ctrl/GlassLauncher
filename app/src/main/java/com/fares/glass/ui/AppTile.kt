@@ -173,7 +173,7 @@ fun AppTile(
                     val radius = androidx.compose.ui.geometry.CornerRadius(corner)
                     onDrawBehind {
                         // Glass style: the piece of blurred wallpaper that lies under this tile.
-                        val behind = if (glass && !VideoSettings.active) backdrop?.frosted else null
+                        val behind = if (glass && !VideoSettings.active) (backdrop?.soft ?: backdrop?.frosted) else null
                         if (behind != null && backdrop != null) {
                             drawImage(
                                 behind,

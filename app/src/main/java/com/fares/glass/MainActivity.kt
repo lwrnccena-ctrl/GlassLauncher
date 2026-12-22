@@ -316,6 +316,9 @@ class MainActivity : ComponentActivity() {
             val (sharp, frosted) = withContext(Dispatchers.Default) {
                 val src = Wallpapers.load(this@MainActivity, index)
                 // ~480 px wide with sigma 10: like a 40 px blur at 1080p, and very cheap.
+                // The icon tiles get a much lighter blur than the panels.
+                val soft = Blur.frosted(src, 480, 3.5f, 1.3f, 1.0f).asImageBitmap()
+                withContext(Dispatchers.Main) { backdrop.soft = soft }
                 src to Blur.frosted(src, 480, 10f, 1.45f, 1.0f)
             }
             wallpaper.value = sharp.asImageBitmap()
@@ -370,6 +373,9 @@ class MainActivity : ComponentActivity() {
                     // Auto: the living room, now built from Minecraft blocks with a realism shader.
                     McWallpaper.loadRoom(this@MainActivity, phase, rain)
                 }
+                // The icon tiles get a much lighter blur than the panels.
+                val soft = Blur.frosted(src, 480, 3.5f, 1.3f, 1.0f).asImageBitmap()
+                withContext(Dispatchers.Main) { backdrop.soft = soft }
                 src to Blur.frosted(src, 480, 10f, 1.45f, 1.0f)
             }
             if (!isAutoSelected()) return@launch // the user switched wallpaper meanwhile

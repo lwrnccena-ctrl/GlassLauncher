@@ -474,6 +474,11 @@ fun HomeScreen(
         front?.prepareToDraw()
         depthBack = back?.asImageBitmap()
         depthFront = front?.asImageBitmap()
+        back?.let { bmp ->
+            backdrop.soft = withContext(Dispatchers.Default) {
+                Blur.frosted(bmp.copy(Bitmap.Config.ARGB_8888, false), 480, 2.5f, 1.1f, 1.0f).asImageBitmap()
+            }
+        }
         depthFrosted = back?.let { bmp ->
             withContext(Dispatchers.Default) {
                 Blur.frosted(bmp.copy(Bitmap.Config.ARGB_8888, false), 480, 7f, 1.1f, 1.0f).asImageBitmap()
