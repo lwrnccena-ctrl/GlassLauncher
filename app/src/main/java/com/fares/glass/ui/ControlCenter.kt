@@ -1178,7 +1178,7 @@ class ControlCenter(
             DIM -> quickDim()
             SHOT -> quickScreenshot()
             SLEEP -> quickSleep()
-            SHUTDOWN -> quickShutdown()
+            SHUTDOWN -> quickSleep()
             CcMediaTile -> when (mediaSub) {
                 0 -> NowPlaying.previous()
                 1 -> NowPlaying.togglePlayPause()
@@ -1665,8 +1665,8 @@ class ControlCenter(
                 )
                 ModuleTile(
                     placeholder(
-                        Icons.Rounded.PowerSettingsNew, "Shutdown", Color(0xFFFF453A),
-                        if (shutdownArmed) "Press OK again" else "Power off", shutdownArmed,
+                        Icons.Rounded.PowerSettingsNew, "Power", Color(0xFFFF453A),
+                        "Sleep", false,
                     ),
                     index == SHUTDOWN, Modifier.weight(1f).revealFromCorner(host, reveal, 9),
                 )
