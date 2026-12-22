@@ -791,7 +791,7 @@ class ControlCenter(
         1 -> 3 + 1 + packKeys.size
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 6
-        5 -> 14
+        5 -> 15
         6 -> 3
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2

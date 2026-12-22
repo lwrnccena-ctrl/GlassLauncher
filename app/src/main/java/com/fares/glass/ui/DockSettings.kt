@@ -64,6 +64,15 @@ object DockSettings {
     var iconStyle by mutableIntStateOf(0)
         private set
 
+    /** tvOS-style 3D focus: the selected tile lifts and tilts more. Off unless chosen. */
+    var focus3d by mutableStateOf(false)
+        private set
+
+    fun toggleFocus3d() {
+        focus3d = !focus3d
+        prefs?.edit()?.putBoolean("focus3d", focus3d)?.apply()
+    }
+
     fun chooseIconStyle(style: Int) {
         iconStyle = style
         saveInt("iconStyle", style)
@@ -127,6 +136,7 @@ object DockSettings {
         iconStyle = p.getInt("iconStyle", if (p.getBoolean("glassIcons", false)) 1 else 0).coerceIn(0, 2)
         anim = p.getInt("anim", 2).coerceIn(0, 2)
         favorites = p.getBoolean("favorites", false)
+        focus3d = p.getBoolean("focus3d", false)
         pinned = p.getString("pinned", "").orEmpty().split(",").filter { it.isNotBlank() }
         locked = p.getString("locked", "").orEmpty().split(",").filter { it.isNotBlank() }.toSet()
         pin = p.getString("pin", "").orEmpty()
@@ -217,6 +227,7 @@ object DockSettings {
             10 -> cycleAnim()
             11 -> toggleFavorites()
             13 -> cycleIconStyle()
+            14 -> toggleFocus3d()
             else -> requestResetLocks()
         }
     }
@@ -243,6 +254,7 @@ object DockSettings {
             else -> "${locked.size} locked \u00B7 OK resets"
         },
         "Icon style" to listOf("Original", "Glass", "Minecraft")[iconStyle],
+        "3D focus" to if (focus3d) "On" else "Off",
     )
 
     /** One line for the category row: "Dock on · 6 apps". */

@@ -103,10 +103,12 @@ fun AppTile(
         1 -> spring(dampingRatio = 1f, stiffness = if (pressed) 1400f else 380f)
         else -> spring(dampingRatio = 0.62f, stiffness = if (pressed) 1400f else 380f)
     }
+    // "3D focus" option; it stays off when Motion style is Off.
+    val deep = DockSettings.focus3d && anim != 0
     val scale by animateFloatAsState(
         when {
             pressed -> 1.04f
-            focused -> Metrics.FOCUS_SCALE
+            focused -> Metrics.FOCUS_SCALE * (if (deep) 1.06f else 1f)
             else -> 1f
         },
         scaleSpec, label = "scale",
@@ -115,15 +117,16 @@ fun AppTile(
     val lift by animateFloatAsState(if (focused) 1f else 0f, liftSpec, label = "lift")
     val tiltX = remember { Animatable(0f) }
     val tiltY = remember { Animatable(0f) }
-    LaunchedEffect(focused, nudge.tick, anim) {
+    LaunchedEffect(focused, nudge.tick, anim, deep) {
         if (!focused || anim == 0) return@LaunchedEffect
-        val damping = if (anim == 2) 0.28f else 0.75f
+        val damping = if (deep) 0.45f else if (anim == 2) 0.28f else 0.75f
+        val angle = if (deep) 18f else 8f
         launch {
-            tiltY.snapTo(nudge.dx * 8f)
+            tiltY.snapTo(nudge.dx * angle)
             tiltY.animateTo(0f, spring(dampingRatio = damping, stiffness = 130f))
         }
         launch {
-            tiltX.snapTo(-nudge.dy * 8f)
+            tiltX.snapTo(-nudge.dy * angle)
             tiltX.animateTo(0f, spring(dampingRatio = damping, stiffness = 130f))
         }
     }
@@ -143,10 +146,10 @@ fun AppTile(
                     rotationX = tiltX.value
                     rotationY = tiltY.value
                     rotationZ = wiggle
-                    cameraDistance = 14f * density
+                    cameraDistance = (if (deep) 8f else 14f) * density
                     // Glass tiles keep a small shadow at rest, so they sit above the wallpaper.
                     val rest = if (DockSettings.iconStyle == 1 && !VideoSettings.active) 6.dp.toPx() else 0f
-                    shadowElevation = rest + lift * (24.dp.toPx() - rest)
+                    shadowElevation = rest + lift * ((if (deep) 40.dp else 24.dp).toPx() - rest)
                     shape = TileShape
                     clip = true
                 }
@@ -189,7 +192,7 @@ fun AppTile(
                         }
                         if (lift > 0f) {
                             // The sheen follows the tilt, like light on a tvOS icon.
-                            val shift = tiltY.value / 16f
+                            val shift = tiltY.value / (if (deep) 24f else 16f)
                             val sheen = Brush.linearGradient(
                                 0f to Color.Transparent,
                                 0.5f to Color.White.copy(alpha = 0.22f * lift),
