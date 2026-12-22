@@ -60,15 +60,15 @@ object DockSettings {
     var appsInDock by mutableIntStateOf(6)
         private set
 
-    /** Icon style "Glass": the launcher redraws each app icon as a white logo. */
-    var glassIcons by mutableStateOf(false)
+    /** Icon style: 0 original, 1 glass (white logo), 2 Minecraft (pixel art on a block). */
+    var iconStyle by mutableIntStateOf(0)
         private set
 
-    fun toggleGlassIcons() {
-        glassIcons = !glassIcons
-        prefs?.edit()?.putBoolean("glassIcons", glassIcons)?.apply()
-        // The glass style has no text; "App names" can still be changed afterwards.
-        if (glassIcons) { label = 0; saveInt("label", 0) }
+    fun cycleIconStyle() {
+        iconStyle = (iconStyle + 1) % 3
+        saveInt("iconStyle", iconStyle)
+        // The new styles have no text; "App names" can still be changed afterwards.
+        if (iconStyle != 0) { label = 0; saveInt("label", 0) }
     }
 
     // ---- Motion ----
@@ -118,7 +118,7 @@ object DockSettings {
         label = p.getInt("label", 1).coerceIn(0, 2)
         zoom = p.getInt("zoom", 1).coerceIn(0, 2)
         appsInDock = p.getInt("appsInDock", 6).coerceIn(MIN_APPS, MAX_APPS)
-        glassIcons = p.getBoolean("glassIcons", false)
+        iconStyle = p.getInt("iconStyle", if (p.getBoolean("glassIcons", false)) 1 else 0).coerceIn(0, 2)
         anim = p.getInt("anim", 2).coerceIn(0, 2)
         favorites = p.getBoolean("favorites", false)
         pinned = p.getString("pinned", "").orEmpty().split(",").filter { it.isNotBlank() }
@@ -210,7 +210,7 @@ object DockSettings {
             9 -> cycleApps()
             10 -> cycleAnim()
             11 -> toggleFavorites()
-            13 -> toggleGlassIcons()
+            13 -> cycleIconStyle()
             else -> requestResetLocks()
         }
     }
@@ -236,7 +236,7 @@ object DockSettings {
             pin.isBlank() && locked.isEmpty() -> "Not set up"
             else -> "${locked.size} locked \u00B7 OK resets"
         },
-        "Icon style" to if (glassIcons) "Glass" else "Original",
+        "Icon style" to listOf("Original", "Glass", "Minecraft")[iconStyle],
     )
 
     /** One line for the category row: "Dock on · 6 apps". */

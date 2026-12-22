@@ -52,7 +52,8 @@ class TileFactory(context: Context) {
         val canvas = Canvas(bmp)
         com.fares.glass.ui.DockSettings.load(ctx)
         when {
-            custom == null && com.fares.glass.ui.DockSettings.glassIcons -> GlassIcon.draw(canvas, icon, W, H)
+            custom == null && com.fares.glass.ui.DockSettings.iconStyle == 1 -> GlassIcon.draw(canvas, icon, W, H)
+            custom == null && com.fares.glass.ui.DockSettings.iconStyle == 2 -> BlockIcon.draw(canvas, icon, W, H)
             custom != null -> drawLegacy(canvas, custom, e.label)
             banner != null -> drawBanner(canvas, banner)
             Build.VERSION.SDK_INT >= 26 && icon is AdaptiveIconDrawable -> drawAdaptive(canvas, icon, e.label)
