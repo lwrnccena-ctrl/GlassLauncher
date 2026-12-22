@@ -15,3 +15,6 @@
 -dontwarn sun.security.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
+
+# R8 optimizations made a class that Android rejects (VerifyError): shrink only
+-dontoptimize

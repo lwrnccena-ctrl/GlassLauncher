@@ -705,7 +705,7 @@ fun HomeScreen(
                 }
                 else -> {
                     // The other buttons open the Control Center straight on the matching page.
-                    cc.open(when (state.topIndex) { 0 -> CcPage.Wifi; 1 -> CcPage.Bluetooth; else -> CcPage.Personalization })
+                    cc.open(when (state.topIndex) { 0 -> CcPage.Wifi; 1 -> CcPage.Bluetooth; else -> CcPage.Main })
                     state.mode = Mode.Control
                 }
             }
@@ -1193,7 +1193,7 @@ fun HomeScreen(
                 // Tap on the dimmed part outside the panel closes it, a tap on the panel is OK on the selection.
                 val panelW = if (cc.page == CcPage.Personalization) PersonalWidth else PanelWidth
                 val left = screenWpx - with(density) { (PanelEnd + panelW).toPx() }
-                if (at.x < left) state.mode = Mode.Browse else sendKey(AndroidKey.KEYCODE_DPAD_CENTER)
+                if (cc.page != CcPage.Personalization && at.x < left) state.mode = Mode.Browse else sendKey(AndroidKey.KEYCODE_DPAD_CENTER)
             }
             state.mode == Mode.Menu -> state.mode = Mode.Browse
             state.mode == Mode.Jiggle -> select()

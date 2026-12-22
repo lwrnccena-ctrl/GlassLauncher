@@ -834,7 +834,7 @@ class ControlCenter(
             when {
                 dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 8)
                 dx > 0 -> if (personalCat < 8) enterPane()
-                dx < 0 -> close()
+                dx < 0 -> Unit // only Back leaves Settings
             }
             return
         }
