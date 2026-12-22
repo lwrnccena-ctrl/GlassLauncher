@@ -1987,7 +1987,7 @@ class ControlCenter(
                             updateStatus.ifEmpty { "Look on GitHub for a newer version of Glass." },
                         )
                         BasicText(
-                            about[personalCat], Modifier.widthIn(max = 280.dp),
+                            about[personalCat], Modifier.widthIn(max = 280.dp).height(64.dp),
                             style = txt(White.copy(alpha = 0.65f), 14.sp, FontWeight.Medium)
                                 .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
                         )
