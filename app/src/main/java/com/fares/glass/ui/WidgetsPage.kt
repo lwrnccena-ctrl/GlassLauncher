@@ -470,10 +470,10 @@ fun WidgetsPage(
                 }
                 // These two are below the first screen, so they show up when the page glides down.
                 Row(Modifier.fillMaxWidth().height(row3H), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    WidgetFocusFrame(focus == 4, 4, slots, Modifier.weight(1f).fillMaxHeight().riseInWidget(raw, 4f)) {
+                    WidgetFocusFrame(focus == 4, 4, slots, Modifier.weight(1f).fillMaxHeight()) {
                         BoostRamCard(boostPress, Modifier.fillMaxSize())
                     }
-                    WidgetFocusFrame(focus == 5, 5, slots, Modifier.weight(1f).fillMaxHeight().riseInWidget(raw, 5f)) {
+                    WidgetFocusFrame(focus == 5, 5, slots, Modifier.weight(1f).fillMaxHeight()) {
                         VinylCard(rememberNowPlayingTrack(), if (focus == 5) vinylButton else -1, Modifier.fillMaxSize())
                     }
                 }
@@ -1026,7 +1026,7 @@ private fun WeatherCard(backdrop: Backdrop, weather: Weather?, focused: Boolean,
     val scene = sceneOf(live?.code)
     val days = remember(live) { wxDays(live, scene) }
     val now = remember(live, night) { wxNow(live, scene, night, days) }
-    Box(modifier.enterTile(enter, 0).widgetCard(shape, focused)) {
+    Box(modifier.widgetCard(shape, focused)) {
         WeatherScene(scene, night, enter, Modifier.matchParentSize().clip(shape))
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -1100,7 +1100,7 @@ private fun CalendarCard(enter: () -> Float, modifier: Modifier) {
     val monthName = SimpleDateFormat("LLLL", Locale.getDefault()).format(now.time).uppercase()
     val year = now.get(Calendar.YEAR).toString()
     val names = listOf("M", "T", "W", "T", "F", "S", "S")
-    Column(modifier.enterTile(enter, 1).widgetCard(RoundedCornerShape(30.dp)).padding(18.dp)) {
+    Column(modifier.widgetCard(RoundedCornerShape(30.dp)).padding(18.dp)) {
         // Like the iPhone Calendar widget: the month in red capitals, the year small and grey.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BasicText(monthName, style = txt(IosRed, 15.sp, FontWeight.Bold).copy(letterSpacing = 0.8.sp))
@@ -1276,7 +1276,7 @@ private fun SunCard(weather: Weather?, enter: () -> Float, modifier: Modifier) {
     val sunsetNext = t != null
     val stats = weatherStats(weather)
     Row(
-        modifier.enterTile(enter, 2).widgetCard(RoundedCornerShape(30.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier.widgetCard(RoundedCornerShape(30.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
         Column(
             Modifier
@@ -1469,7 +1469,7 @@ private fun ScreenTimeCard(enter: () -> Float, modifier: Modifier) {
     }
     val u = usage
     Column(
-        modifier.enterTile(enter, 3).widgetCard(RoundedCornerShape(30.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier.widgetCard(RoundedCornerShape(30.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         // Like the iPhone Screen Time widget: a small title, the big total, a bar split by app, and the top apps.
