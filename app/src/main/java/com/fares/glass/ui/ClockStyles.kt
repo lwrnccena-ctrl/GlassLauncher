@@ -1,5 +1,8 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.layout.layout
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -160,7 +163,8 @@ internal fun ClockBody(
     // The words are English: in another language the classic clock is shown instead.
     val st = if (style == ClockStyle.WORDS && Locale.getDefault().language != "en") ClockStyle.CLASSIC else style
     // "Blend": the digits are drawn with the Overlay blend mode, so they mix with the wallpaper behind them.
-    Column(if (th.material == 3) Modifier.blendOverlay() else Modifier, horizontalAlignment = align) {
+    // Kept as a finished picture on the GPU. Not for "Blend", which has to mix with the live wallpaper.
+    Column(if (th.material == 3) Modifier.blendOverlay() else Modifier.cachedPicture(), horizontalAlignment = align) {
     when (st) {
         ClockStyle.STACKED -> StackedClock(th, time, date)
         ClockStyle.ANALOG -> AnalogClock(th, now, time, date, numerals = false)
@@ -180,6 +184,19 @@ internal fun ClockBody(
     }
     }
 }
+
+/**
+ * Draws the content once into its own offscreen layer. While only the parent fades, scales or moves (opening
+ * and closing the app drawer), that picture is reused. It is redrawn when the content itself changes.
+ * The layer has a margin around the content, so shadows and glow are not cut off.
+ */
+private fun Modifier.cachedPicture(): Modifier = layout { measurable, constraints ->
+    val m = 32.dp.roundToPx()
+    val p = measurable.measure(constraints.offset(2 * m, 2 * m))
+    layout((p.width - 2 * m).coerceAtLeast(0), (p.height - 2 * m).coerceAtLeast(0)) { p.place(-m, -m) }
+}
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .padding(32.dp)
 
 /** Draws the content into its own layer and mixes that layer into what is behind it with the Overlay blend mode. */
 private fun Modifier.blendOverlay(): Modifier = drawWithContent {

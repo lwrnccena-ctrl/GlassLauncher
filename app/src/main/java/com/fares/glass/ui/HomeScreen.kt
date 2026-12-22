@@ -1368,15 +1368,9 @@ fun HomeScreen(
 
             // Glass dock under the first row; it fades out when you move into the grid.
             val dockAlpha by animateFloatAsState(if (row == 0) 1f else 0f, tween(300), label = "dock")
-            // The header stays composed while the grid scrolls over it, and is dropped once the scroll has settled.
-            var headerComposed by remember { mutableStateOf(true) }
-            LaunchedEffect(row == 0) {
-                if (row == 0) headerComposed = true else {
-                    delay(1000)
-                    headerComposed = false
-                }
-            }
-            if (headerComposed) {
+            // The header stays built while the grid is open (it is invisible then, so it is not drawn). Building it
+            // again on the first frame of closing the drawer made that animation hitch.
+            run {
                 // On the sky wallpaper the left column must stay left of the TV and above the dock.
                 val tvLeft = (TvScreen.LEFT * 960f).dp
                 val columnHeight = maxOf(0.dp, topRowY - DockTop - HeaderTop - 10.dp)
