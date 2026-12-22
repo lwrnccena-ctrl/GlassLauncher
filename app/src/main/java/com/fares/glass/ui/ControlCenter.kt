@@ -804,7 +804,7 @@ class ControlCenter(
 
     private fun paneCount(): Int = when (personalCat) {
         0 -> wallpaperNames.size
-        1 -> 4 + 1 + packKeys.size
+        1 -> 5 + 1 + packKeys.size
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 6
         5 -> 15
@@ -889,7 +889,7 @@ class ControlCenter(
                 )
             }
             0 -> setWallpaper(paneIndex)
-            1 -> if (paneIndex < 4) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 4) null else packKeys.getOrNull(paneIndex - 5))
+            1 -> if (paneIndex < 5) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 5) null else packKeys.getOrNull(paneIndex - 6))
             2 -> if (paneIndex < ClockStyle.COUNT) repo.changeClockStyle(paneIndex) else ClockSettings.cycle(paneIndex - ClockStyle.COUNT)
             3 -> when (paneIndex) {
                 0 -> Features.toggleVerse()
@@ -2221,18 +2221,18 @@ class ControlCenter(
             packKeys.forEach { pkg -> add(Line.Pack(pkg, packs[pkg] ?: pkg, pkg, iconPack == pkg)) }
         }
         val clear = LocalClear.current
-        val start2 = (paneIndex - 4 - 2).coerceIn(0, (list.size - 3).coerceAtLeast(0))
+        val start2 = (paneIndex - 5 - 2).coerceIn(0, (list.size - 3).coerceAtLeast(0))
         // Icon packs sit under the style switches: scroll down to them when one is selected.
         val scrollState = rememberScrollState()
         LaunchedEffect(paneIndex, personalZone, scrollState.maxValue) {
-            if (personalZone == 1) scrollState.animateScrollTo(if (paneIndex < 4) 0 else scrollState.maxValue)
+            if (personalZone == 1) scrollState.animateScrollTo(if (paneIndex < 5) 0 else scrollState.maxValue)
         }
         Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconStylePreview()
-            listOf("Original", "Glass", "Minecraft", "Cozy Block").forEachIndexed { i, name ->
+            listOf("Original", "Glass", "Minecraft", "Cozy Block", "Logo only").forEachIndexed { i, name ->
                 SettingRow(name, if (DockSettings.iconStyle == i) "On" else "Off", personalZone == 1 && paneIndex == i)
             }
-            list.drop(start2).take(3).forEachIndexed { k, r -> DetailRow(r, personalZone == 1 && start2 + k + 4 == paneIndex) }
+            list.drop(start2).take(3).forEachIndexed { k, r -> DetailRow(r, personalZone == 1 && start2 + k + 5 == paneIndex) }
             if (packKeys.isEmpty()) {
                 BasicText(
                     "No icon packs installed. PNG files named <package>.png in /sdcard/Glass/icons/ also work.",

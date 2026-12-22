@@ -152,8 +152,8 @@ fun AppTile(
                     val rest = if (DockSettings.iconStyle == 1 && !VideoSettings.active) 6.dp.toPx() else 0f
                     shadowElevation = rest + lift * ((if (deep) 40.dp else 24.dp).toPx() - rest)
                     shape = TileShape
-                    // Cozy Block draws its own stepped outline, so nothing is clipped or shadowed.
-                    val cozy = DockSettings.iconStyle == 3
+                    // Cozy Block and Logo only have their own outline, so nothing is clipped or shadowed.
+                    val cozy = DockSettings.iconStyle >= 3
                     clip = !cozy
                     if (cozy) shadowElevation = 0f
                 }
@@ -194,10 +194,15 @@ fun AppTile(
                         } else {
                             drawRect(Color.White.copy(alpha = 0.12f))
                         }
-                        if (DockSettings.iconStyle == 3) {
+                        if (DockSettings.iconStyle >= 3) {
                             // The focused block lights up like it is under the lamp.
                             if (lift > 0f && visual != null) {
                                 drawImage(visual.tile, dstSize = dst, alpha = 0.18f * lift, blendMode = BlendMode.Plus)
+                            }
+                            if (DockSettings.iconStyle == 4 && lift > 0f) {
+                                drawCircle(
+                                    Brush.radialGradient(listOf(Color(0xFFFFD78C).copy(alpha = 0.28f * lift), Color.Transparent)),
+                                )
                             }
                             return@onDrawBehind
                         }
