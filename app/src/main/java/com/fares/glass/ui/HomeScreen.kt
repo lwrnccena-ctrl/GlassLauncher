@@ -469,6 +469,9 @@ fun HomeScreen(
         val ownFront = withContext(Dispatchers.IO) { ImagePicker.loadSaved(context, ImagePicker.Kind.Cutout) }
         val back = ownBack ?: pics.background
         val front = ownFront ?: pics.foreground
+        // Upload to the GPU ahead of time, so the first frame that shows them does not hitch.
+        back?.prepareToDraw()
+        front?.prepareToDraw()
         depthBack = back?.asImageBitmap()
         depthFront = front?.asImageBitmap()
         depthFrosted = back?.let { bmp ->
@@ -1287,7 +1290,8 @@ fun HomeScreen(
                 // The depth wallpaper: your photo (or, without one, the wallpaper picked in the image picker),
                 // then the big clock (with the weather under it), then the foreground cutout on top of the clock.
                 if (depthBack != null) {
-                    DepthBackground(depthBack, Modifier.fillMaxSize())
+                    // Not drawn once the blurred copy fully covers it.
+                    DepthBackground(depthBack, Modifier.fillMaxSize().drawWithContent { if (blur < 1f || depthFrosted == null) drawContent() })
                 } else {
                     // No depth photo: use the wallpaper picked in the image picker, or the built-in default.
                     Crossfade(wallpaper, animationSpec = tween(700), label = "wallpaperSimple") { img ->
@@ -1300,12 +1304,12 @@ fun HomeScreen(
                 }
                 (depthFrosted ?: backdrop.frosted)?.let {
                     Image(
-                        it, null, Modifier.fillMaxSize().graphicsLayer { alpha = blur },
+                        it, null, Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = blur },
                         contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low,
                     )
                 }
                 DepthClock(
-                    Modifier.fillMaxSize().graphicsLayer { alpha = depthClockAlpha },
+                    Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = depthClockAlpha },
                     style = repo.clockStyle,
                     sun = roomSun,
                     weather = realWeather?.let { w ->
@@ -1315,7 +1319,7 @@ fun HomeScreen(
                 )
                 depthFront?.let {
                     Image(
-                        it, null, Modifier.fillMaxSize().graphicsLayer { alpha = 1f - blur },
+                        it, null, Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = 1f - blur },
                         contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low,
                     )
                 }
@@ -1355,7 +1359,7 @@ fun HomeScreen(
                     Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Black.copy(alpha = 0.05f), 1f to Color.Black.copy(alpha = 0.5f)),
                 ),
             )
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = blur }.background(Color.Black.copy(alpha = 0.22f)))
+            Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = blur }.background(Color.Black.copy(alpha = 0.22f)))
 
             // Glass dock under the first row; it fades out when you move into the grid.
             val dockAlpha by animateFloatAsState(if (row == 0) 1f else 0f, tween(300), label = "dock")
@@ -1519,6 +1523,7 @@ fun HomeScreen(
                         labelAlways = DockSettings.label == 2,
                         locked = DockSettings.isLocked(entry.pkg),
                         nudge = state.nudge,
+                        backdrop = backdrop,
                         modifier = Modifier
                             // The selected app (it is scaled up, with its label) is drawn above the apps next to it.
                             .zIndex(if (i == state.focus) 1f else 0f)
@@ -1623,6 +1628,7 @@ fun HomeScreen(
                 labelAlways = DockSettings.label == 2,
                 locked = DockSettings.isLocked(focused.pkg),
                 nudge = state.nudge,
+                backdrop = backdrop,
                 modifier = Modifier
                     .offset(tileX(state.focus), tileY(state.focus).dp)
                     .graphicsLayer { alpha = menuMix },
@@ -1751,6 +1757,7 @@ fun HomeScreen(
                     jiggling = false,
                     showLabel = true,
                     nudge = state.nudge,
+                    backdrop = backdrop,
                     modifier = Modifier,
                 )
             }

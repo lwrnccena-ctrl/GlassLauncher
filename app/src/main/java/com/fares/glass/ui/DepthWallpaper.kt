@@ -141,10 +141,12 @@ fun DepthClock(
     weather: (@Composable () -> Unit)? = null,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(style) {
+        // The Classic clock shows no seconds, so it only needs to redraw once a minute.
+        val step = if (style == ClockStyle.CLASSIC) 60_000L else 1000L
         while (true) {
             now = System.currentTimeMillis()
-            delay(1000L - now % 1000L)
+            delay(step - now % step)
         }
     }
     val time = remember(now / 60_000L) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }

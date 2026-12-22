@@ -1,5 +1,10 @@
 package com.fares.glass.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.RepeatMode
@@ -88,7 +93,10 @@ fun AppTile(
     labelAlways: Boolean = false,
     /** Shows a small lock on the icon (the app asks for the PIN). */
     locked: Boolean = false,
+    /** Blurred wallpaper, drawn behind the tile in the Glass icon style. */
+    backdrop: Backdrop? = null,
 ) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
     val anim = DockSettings.anim
     val scaleSpec: AnimationSpec<Float> = when (anim) {
         0 -> snap()
@@ -125,7 +133,7 @@ fun AppTile(
         ).value
     } else 0f
 
-    Box(modifier.size(Metrics.TileW, Metrics.TileH)) {
+    Box(modifier.size(Metrics.TileW, Metrics.TileH).onGloballyPositioned { origin = it.positionInRoot() }) {
         Box(
             Modifier
                 .size(Metrics.TileW, Metrics.TileH)
@@ -136,7 +144,9 @@ fun AppTile(
                     rotationY = tiltY.value
                     rotationZ = wiggle
                     cameraDistance = 14f * density
-                    shadowElevation = lift * 24.dp.toPx()
+                    // Glass tiles keep a small shadow at rest, so they sit above the wallpaper.
+                    val rest = if (DockSettings.iconStyle == 1 && !VideoSettings.active) 6.dp.toPx() else 0f
+                    shadowElevation = rest + lift * (24.dp.toPx() - rest)
                     shape = TileShape
                     clip = true
                 }
@@ -151,7 +161,27 @@ fun AppTile(
                     )
                     val corner = TileShape.topStart.toPx(size, this)
                     val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    val glass = DockSettings.iconStyle == 1
+                    // 3D edge: stacked strokes, wide and faint to narrow and bright, so the bevel fades in smoothly.
+                    // Light comes from the top left, the bottom right falls into shade.
+                    val bevel = Brush.linearGradient(
+                        0f to Color.White.copy(alpha = 0.30f), 0.35f to Color.White.copy(alpha = 0.08f),
+                        0.65f to Color.Black.copy(alpha = 0.05f), 1f to Color.Black.copy(alpha = 0.22f),
+                        start = Offset.Zero, end = Offset(size.width, size.height),
+                    )
+                    val bevelWidths = floatArrayOf(10.dp.toPx(), 7.dp.toPx(), 4.5.dp.toPx(), 2.5.dp.toPx())
+                    val radius = androidx.compose.ui.geometry.CornerRadius(corner)
                     onDrawBehind {
+                        // Glass style: the piece of blurred wallpaper that lies under this tile.
+                        val behind = if (glass && !VideoSettings.active) backdrop?.frosted else null
+                        if (behind != null && backdrop != null) {
+                            drawImage(
+                                behind,
+                                dstOffset = IntOffset(-origin.x.roundToInt(), -origin.y.roundToInt()),
+                                dstSize = backdrop.screen,
+                                filterQuality = FilterQuality.Low,
+                            )
+                        }
                         if (visual != null) {
                             drawImage(visual.tile, dstSize = dst, filterQuality = FilterQuality.Medium)
                         } else {
@@ -170,9 +200,12 @@ fun AppTile(
                             drawRect(sheen)
                             drawRect(topGloss, alpha = lift)
                         }
+                        if (glass) {
+                            for (w in bevelWidths) drawRoundRect(bevel, cornerRadius = radius, style = Stroke(w))
+                        }
                         drawRoundRect(
                             rim, cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner),
-                            style = Stroke(1.dp.toPx()), alpha = 0.35f + 0.65f * lift,
+                            style = Stroke(1.dp.toPx()), alpha = if (glass) 1f else 0.35f + 0.65f * lift,
                         )
                     }
                 },

@@ -16,7 +16,7 @@ object GlassIcon {
     private const val S = 192
 
     fun draw(c: Canvas, icon: Drawable, w: Int, h: Int) {
-        c.drawColor(Color.argb(70, 255, 255, 255))
+        c.drawColor(Color.argb(38, 255, 255, 255))
         val glyph = runCatching { glyph(icon) }.getOrNull()
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         if (glyph != null) {
