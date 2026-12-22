@@ -705,7 +705,7 @@ fun HomeScreen(
                 }
                 else -> {
                     // The other buttons open the Control Center straight on the matching page.
-                    cc.open(when (state.topIndex) { 0 -> CcPage.Wifi; 1 -> CcPage.Bluetooth; else -> CcPage.Main })
+                    cc.open(when (state.topIndex) { 0 -> CcPage.Wifi; 1 -> CcPage.Bluetooth; else -> CcPage.Personalization })
                     state.mode = Mode.Control
                 }
             }

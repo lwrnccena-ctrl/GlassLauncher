@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Dock
@@ -833,7 +834,7 @@ class ControlCenter(
             when {
                 dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 8)
                 dx > 0 -> if (personalCat < 8) enterPane()
-                dx < 0 -> page = CcPage.Main
+                dx < 0 -> close()
             }
             return
         }
@@ -1494,7 +1495,7 @@ class ControlCenter(
                 when (page) {
                     CcPage.Main -> close()
                     CcPage.Personalization ->
-                        if (personalZone == 1) personalZone = 0 else page = CcPage.Main
+                        if (personalZone == 1) personalZone = 0 else close()
                     else -> { page = CcPage.Main; forgetArmed = null }
                 }
             }
@@ -1863,7 +1864,7 @@ class ControlCenter(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = reveal.progress().coerceIn(0f, 1f) }
-                    .background(Color(0xFF1C1C1E))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF2C2C2E), Color(0xFF161618))))
                     .padding(horizontal = 40.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1922,7 +1923,7 @@ class ControlCenter(
         val clear = LocalClear.current
         val f = focusAmount(focused)
         val fg = lerp(White, Ink, f)
-        val shape = RoundedCornerShape(18.dp)
+        val shape = RoundedCornerShape(12.dp)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1930,15 +1931,13 @@ class ControlCenter(
                 .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
                 .background(lerp(restFill(clear, if (active) 0.20f else 0.08f), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(24.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                BasicText(title, style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(status, style = txt(fg.copy(alpha = 0.6f), 11.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            BasicText(title, Modifier.weight(1f), style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(8.dp))
+            BasicText(status, Modifier.widthIn(max = 130.dp), style = txt(fg.copy(alpha = 0.55f), 12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText("  \u203A", style = txt(fg.copy(alpha = 0.55f), 16.sp, FontWeight.Medium))
         }
     }
 
