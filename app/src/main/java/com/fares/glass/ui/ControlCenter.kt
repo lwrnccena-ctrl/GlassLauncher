@@ -1,5 +1,19 @@
 package com.fares.glass.ui
 
+import com.fares.glass.gfx.GamerRoomWallpaper
+import com.fares.glass.gfx.SkyWallpaper
+import com.fares.glass.gfx.McWallpaper
+import com.fares.glass.gfx.DeskWallpaper
+import com.fares.glass.gfx.DeskPictures
+import com.fares.glass.data.WeatherRepository
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.produceState
+import android.media.MediaMetadataRetriever
+import android.graphics.Bitmap
 import android.Manifest
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
@@ -774,7 +788,7 @@ class ControlCenter(
 
     private fun paneCount(): Int = when (personalCat) {
         0 -> wallpaperNames.size
-        1 -> 1 + packKeys.size
+        1 -> 3 + 1 + packKeys.size
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 6
         5 -> 14
@@ -793,7 +807,7 @@ class ControlCenter(
     private fun enterPane() {
         paneIndex = when (personalCat) {
             0 -> currentWallpaper()
-            1 -> if (iconPack == null) 0 else (packKeys.indexOf(iconPack) + 1).coerceAtLeast(0)
+            1 -> DockSettings.iconStyle
             2 -> repo.clockStyle
             else -> 0
         }
@@ -846,7 +860,7 @@ class ControlCenter(
         if (personalZone == 0) { enterPane(); return }
         when (personalCat) {
             0 -> setWallpaper(paneIndex)
-            1 -> applyIconPack(if (paneIndex == 0) null else packKeys.getOrNull(paneIndex - 1))
+            1 -> if (paneIndex < 3) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 3) null else packKeys.getOrNull(paneIndex - 4))
             2 -> if (paneIndex < ClockStyle.COUNT) repo.changeClockStyle(paneIndex) else ClockSettings.cycle(paneIndex - ClockStyle.COUNT)
             3 -> when (paneIndex) {
                 0 -> Features.toggleVerse()
@@ -1494,9 +1508,12 @@ class ControlCenter(
      * [reveal] drives the open / close animation: the tiles grow out of the top-right corner one after
      * another (see revealFromCorner); here the whole thing only fades in and out.
      */
+    private var previewBackdrop: Backdrop? = null
+
     @Composable
     fun Panel(backdrop: Backdrop, wallpaperName: String, reveal: CcReveal, modifier: Modifier) {
         val host = remember { CornerHost() }
+        previewBackdrop = backdrop
         CompositionLocalProvider(LocalClear provides true) {
             Box(
                 modifier
@@ -1932,7 +1949,7 @@ class ControlCenter(
         LaunchedEffect(paneIndex, personalZone) {
             if (personalZone == 1) {
                 // One row = a card (98dp) + the gap (8dp). The selected row sits second from the top once the list is long enough.
-                val pitch = with(density) { 106.dp.roundToPx() }
+                val pitch = with(density) { 136.dp.roundToPx() }
                 scrollState.animateScrollTo(((paneIndex / 2 - 1) * pitch).coerceAtLeast(0))
             }
         }
@@ -1967,14 +1984,14 @@ class ControlCenter(
         val shape = RoundedCornerShape(22.dp)
         Column(
             modifier
-                .height(98.dp)
+                .height(128.dp)
                 .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
                 .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape)
                 .padding(8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            WallpaperPreview(i, autoIdx, deskIdx, roomIdx, videoIdx, Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(14.dp)))
+            WallpaperPreview(i, Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(14.dp)))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(label, Modifier.weight(1f).padding(start = 4.dp), style = txt(fg, 13.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (selected) Icon(Icons.Rounded.Check, if (f > 0.5f) Ink else Green, 16)
@@ -1982,86 +1999,64 @@ class ControlCenter(
         }
     }
 
-    /** Small drawn preview of a wallpaper (the real ones are only generated when they are picked). */
+    private val thumbs = HashMap<String, ImageBitmap>()
+    private val thumbLock = Mutex()
+
+    /** A small copy of the real wallpaper [i]: the presets, then Auto, Desk, Gamer room, Video, Minecraft. */
     @Composable
-    private fun WallpaperPreview(i: Int, autoIdx: Int, deskIdx: Int, roomIdx: Int, videoIdx: Int, modifier: Modifier) {
-        when {
-            i == videoIdx -> StaticCanvas(modifier) {
-                // Tiny city at sunset with a red tower in the middle.
-                drawRect(Brush.verticalGradient(listOf(Color(0xFF1F3B5C), Color(0xFFF2A65A))))
-                drawRect(Color(0xFF16202E), Offset(0f, size.height * 0.78f), Size(size.width, size.height * 0.22f))
-                val tower = Path().apply {
-                    moveTo(size.width * 0.5f, size.height * 0.10f)
-                    lineTo(size.width * 0.58f, size.height * 0.80f)
-                    lineTo(size.width * 0.42f, size.height * 0.80f)
-                    close()
+    private fun WallpaperPreview(i: Int, modifier: Modifier) {
+        val count = wallpaperNames.size - 5
+        val now = System.currentTimeMillis()
+        val (rise, set) = WeatherRepository.fallbackTimes()
+        val phase = SkyWallpaper.phase(now, rise, set)
+        val key = "${i}_${count}_${phase}_${VideoSettings.customUri}_${DeskPictures.signature()}"
+        val image by produceState(thumbs[key], key) {
+            value = thumbs[key] ?: thumbLock.withLock {
+                withContext(Dispatchers.Default) {
+                    runCatching {
+                        val full = when (i - count) {
+                            0 -> McWallpaper.loadRoom(context, phase, false)
+                            1 -> DeskWallpaper.render(phase, false, DeskPictures.load(context))
+                            2 -> GamerRoomWallpaper.render(context, GamerRoomWallpaper.Sky.Clear, now, rise, set)
+                            3 -> videoFrame()
+                            4 -> McWallpaper.loadValley(context, phase, false)
+                            else -> Wallpapers.load(context, i)
+                        }
+                        full?.let { Bitmap.createScaledBitmap(it, 320, 180, true).asImageBitmap() }
+                    }.getOrNull()
+                }?.also { thumbs[key] = it }
+            }
+        }
+        Box(modifier.background(Color.Black.copy(alpha = 0.3f))) {
+            image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+    }
+
+    /** One frame of the video wallpaper. */
+    private fun videoFrame(): Bitmap? {
+        val own = VideoSettings.customUri
+        val uri = Uri.parse(own ?: "android.resource://${context.packageName}/${R.raw.wallpaper_video}")
+        val reader = MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(context, uri)
+            reader.getFrameAtTime(1_000_000L)
+        } finally {
+            reader.release()
+        }
+    }
+
+    /** Two of your apps on the current wallpaper, drawn in the icon style in use. */
+    @Composable
+    private fun IconStylePreview() {
+        Box(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(22.dp))) {
+            WallpaperPreview(currentWallpaper(), Modifier.fillMaxSize())
+            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                repo.apps.take(2).forEach { e ->
+                    AppTile(
+                        entry = e, visual = repo.visuals[e.pkg], focused = false, pressed = false, jiggling = false,
+                        showLabel = false, nudge = Nudge(0, 0, 0), modifier = Modifier, backdrop = previewBackdrop,
+                    )
                 }
-                drawPath(tower, Color(0xFFE8613C))
-            }
-            i == roomIdx -> StaticCanvas(modifier) {
-                // Tiny gamer room: window on the left, glowing monitor in the middle, PC tower on the right.
-                drawRect(Color(0xFF1B1F3A))
-                drawRect(Color(0xFF2A1F1D), Offset(0f, size.height * 0.72f), Size(size.width, size.height * 0.28f))
-                drawRect(
-                    Brush.verticalGradient(listOf(Color(0xFF2F7BD6), Color(0xFFF09A63))),
-                    Offset(size.width * 0.08f, size.height * 0.18f), Size(size.width * 0.26f, size.height * 0.46f),
-                )
-                drawRect(
-                    Brush.linearGradient(listOf(Color(0xFF7A3CFF), Color(0xFFFF4D97))),
-                    Offset(size.width * 0.50f, size.height * 0.24f), Size(size.width * 0.30f, size.height * 0.24f),
-                )
-                drawRect(Color(0xFF0B0C12), Offset(size.width * 0.84f, size.height * 0.38f), Size(size.width * 0.10f, size.height * 0.36f))
-                drawRect(Color(0xFF39E0FF), Offset(size.width * 0.86f, size.height * 0.46f), Size(size.width * 0.06f, size.height * 0.04f))
-            }
-            i == autoIdx -> StaticCanvas(modifier) {
-                drawRect(Brush.verticalGradient(listOf(Color(0xFFEFB56F), Color(0xFFA9BED4), Color(0xFF86C0EA))))
-                drawCircle(Color(0xFFFFF1A8), size.height * 0.17f, Offset(size.width * 0.72f, size.height * 0.3f))
-            }
-            i == deskIdx -> StaticCanvas(modifier) {
-                // Tiny desk room: window with the sky on the left, three glowing monitors on a white desk.
-                drawRect(Color(0xFF232842))
-                drawRect(Color(0xFFCFCAC2), Offset(0f, size.height * 0.76f), Size(size.width, size.height * 0.24f))
-                drawRect(
-                    Brush.verticalGradient(listOf(Color(0xFF4A9BE6), Color(0xFFD6EEFB))),
-                    Offset(size.width * 0.06f, size.height * 0.14f), Size(size.width * 0.24f, size.height * 0.52f),
-                )
-                drawCircle(Color(0xFFFFF1A8), size.height * 0.07f, Offset(size.width * 0.21f, size.height * 0.28f))
-                val mw = size.width * 0.15f
-                val mh = size.height * 0.28f
-                val my = size.height * 0.24f
-                drawRect(
-                    Brush.linearGradient(listOf(Color(0xFF2B1B6E), Color(0xFFFF8A4D))),
-                    Offset(size.width * 0.38f, my), Size(mw, mh),
-                )
-                drawRect(
-                    Brush.linearGradient(listOf(Color(0xFF0B2A6E), Color(0xFF7CF0E0))),
-                    Offset(size.width * 0.55f, my), Size(mw, mh),
-                )
-                drawRect(
-                    Brush.linearGradient(listOf(Color(0xFF3A0F5E), Color(0xFFFFB454))),
-                    Offset(size.width * 0.72f, my), Size(mw, mh),
-                )
-                drawRect(Color(0xFFF1F0EC), Offset(size.width * 0.34f, size.height * 0.62f), Size(size.width * 0.60f, size.height * 0.07f))
-            }
-            i >= 4 -> StaticCanvas(modifier) {
-                drawRect(Color(0xFF7FB2E0))
-                val peak = Path().apply {
-                    moveTo(size.width * 0.5f, size.height * 0.08f)
-                    lineTo(size.width * 0.7f, size.height * 0.62f)
-                    lineTo(size.width * 0.3f, size.height * 0.62f)
-                    close()
-                }
-                drawPath(peak, Color(0xFFE1E9F0))
-                drawRect(Color(0xFF527B57), Offset(0f, size.height * 0.62f), Size(size.width, size.height * 0.38f))
-            }
-            else -> {
-                val colors = when (i) {
-                    0 -> listOf(Color(0xFF3355FF), Color(0xFF8A3CFF), Color(0xFFFF6BC8))
-                    1 -> listOf(Color(0xFF062B3A), Color(0xFF1AAE8C), Color(0xFF6C5CC8))
-                    2 -> listOf(Color(0xFF3B1F5A), Color(0xFFD03F78), Color(0xFFFF9A5C))
-                    else -> listOf(Color(0xFF2B2E35), Color(0xFF4A4F5A))
-                }
-                Box(modifier.background(if (i == 2) Brush.verticalGradient(colors) else Brush.linearGradient(colors)))
             }
         }
     }
@@ -2075,10 +2070,18 @@ class ControlCenter(
             packKeys.forEach { pkg -> add(Line.Pack(pkg, packs[pkg] ?: pkg, pkg, iconPack == pkg)) }
         }
         val clear = LocalClear.current
-        val window = 5
-        val start = (paneIndex - 2).coerceIn(0, (list.size - window).coerceAtLeast(0))
-        Column {
-            list.drop(start).take(window).forEachIndexed { k, r -> DetailRow(r, personalZone == 1 && start + k == paneIndex) }
+        val start2 = (paneIndex - 3 - 2).coerceIn(0, (list.size - 3).coerceAtLeast(0))
+        // Icon packs sit under the style switches: scroll down to them when one is selected.
+        val scrollState = rememberScrollState()
+        LaunchedEffect(paneIndex, personalZone, scrollState.maxValue) {
+            if (personalZone == 1) scrollState.animateScrollTo(if (paneIndex < 3) 0 else scrollState.maxValue)
+        }
+        Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconStylePreview()
+            listOf("Original", "Glass", "Minecraft").forEachIndexed { i, name ->
+                SettingRow(name, if (DockSettings.iconStyle == i) "On" else "Off", personalZone == 1 && paneIndex == i)
+            }
+            list.drop(start2).take(3).forEachIndexed { k, r -> DetailRow(r, personalZone == 1 && start2 + k + 3 == paneIndex) }
             if (packKeys.isEmpty()) {
                 BasicText(
                     "No icon packs installed. PNG files named <package>.png in /sdcard/Glass/icons/ also work.",

@@ -64,6 +64,12 @@ object DockSettings {
     var iconStyle by mutableIntStateOf(0)
         private set
 
+    fun chooseIconStyle(style: Int) {
+        iconStyle = style
+        saveInt("iconStyle", style)
+        if (style != 0) { label = 0; saveInt("label", 0) }
+    }
+
     fun cycleIconStyle() {
         iconStyle = (iconStyle + 1) % 3
         saveInt("iconStyle", iconStyle)
