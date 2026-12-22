@@ -54,6 +54,7 @@ class TileFactory(context: Context) {
         val canvas = Canvas(bmp)
         com.fares.glass.ui.DockSettings.load(ctx)
         when {
+            com.fares.glass.ui.DockSettings.iconStyle == 3 -> CozyIcon.draw(canvas, custom ?: icon, W, H)
             custom == null && com.fares.glass.ui.DockSettings.iconStyle == 1 -> GlassIcon.draw(canvas, icon, W, H)
             custom == null && com.fares.glass.ui.DockSettings.iconStyle == 2 -> BlockIcon.draw(canvas, icon, W, H)
             custom != null -> drawLegacy(canvas, custom, e.label)
@@ -61,7 +62,13 @@ class TileFactory(context: Context) {
             Build.VERSION.SDK_INT >= 26 && icon is AdaptiveIconDrawable -> drawAdaptive(canvas, icon, e.label)
             else -> drawLegacy(canvas, icon, e.label)
         }
-        val ambience = Blur.frosted(bmp, 64, 11f, 1.6f, 0.62f)
+        // Cozy Block has see-through corners: put a dark floor under them for the blurred copy.
+        val solid = if (com.fares.glass.ui.DockSettings.iconStyle == 3) {
+            Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also {
+                Canvas(it).apply { drawColor(0xFF2A1A14.toInt()); drawBitmap(bmp, 0f, 0f, null) }
+            }
+        } else bmp
+        val ambience = Blur.frosted(solid, 64, 11f, 1.6f, 0.62f)
         return AppVisual(bmp.asImageBitmap(), ambience.asImageBitmap())
     }
 

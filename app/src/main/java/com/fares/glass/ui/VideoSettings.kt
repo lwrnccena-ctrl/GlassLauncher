@@ -8,7 +8,7 @@ import com.fares.glass.gfx.DepthSettings
 
 /**
  * Is the video wallpaper the wallpaper, which video is it, and does it use the live "smooth loop"?
- * Works like RoomSettings: a switch that sits on top of the normal wallpapers.
+ * A switch that sits on top of the normal wallpapers.
  * Picking any other wallpaper turns it off.
  */
 object VideoSettings {

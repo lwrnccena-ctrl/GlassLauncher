@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.IntOffset
@@ -151,7 +152,10 @@ fun AppTile(
                     val rest = if (DockSettings.iconStyle == 1 && !VideoSettings.active) 6.dp.toPx() else 0f
                     shadowElevation = rest + lift * ((if (deep) 40.dp else 24.dp).toPx() - rest)
                     shape = TileShape
-                    clip = true
+                    // Cozy Block draws its own stepped outline, so nothing is clipped or shadowed.
+                    val cozy = DockSettings.iconStyle == 3
+                    clip = !cozy
+                    if (cozy) shadowElevation = 0f
                 }
                 .drawWithCache {
                     val rim = Brush.linearGradient(
@@ -189,6 +193,13 @@ fun AppTile(
                             drawImage(visual.tile, dstSize = dst, filterQuality = FilterQuality.Medium)
                         } else {
                             drawRect(Color.White.copy(alpha = 0.12f))
+                        }
+                        if (DockSettings.iconStyle == 3) {
+                            // The focused block lights up like it is under the lamp.
+                            if (lift > 0f && visual != null) {
+                                drawImage(visual.tile, dstSize = dst, alpha = 0.18f * lift, blendMode = BlendMode.Plus)
+                            }
+                            return@onDrawBehind
                         }
                         if (lift > 0f) {
                             // The sheen follows the tilt, like light on a tvOS icon.

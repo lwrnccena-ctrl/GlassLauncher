@@ -60,7 +60,7 @@ object DockSettings {
     var appsInDock by mutableIntStateOf(6)
         private set
 
-    /** Icon style: 0 original, 1 glass (white logo), 2 Minecraft (pixel art on a block). */
+    /** Icon style: 0 original, 1 glass (white logo), 2 Minecraft (pixel art on a block), 3 Cozy Block. */
     var iconStyle by mutableIntStateOf(0)
         private set
 
@@ -80,7 +80,7 @@ object DockSettings {
     }
 
     fun cycleIconStyle() {
-        iconStyle = (iconStyle + 1) % 3
+        iconStyle = (iconStyle + 1) % 4
         saveInt("iconStyle", iconStyle)
         // The new styles have no text; "App names" can still be changed afterwards.
         if (iconStyle != 0) { label = 0; saveInt("label", 0) }
@@ -133,7 +133,7 @@ object DockSettings {
         label = p.getInt("label", 1).coerceIn(0, 2)
         zoom = p.getInt("zoom", 1).coerceIn(0, 2)
         appsInDock = p.getInt("appsInDock", 6).coerceIn(MIN_APPS, MAX_APPS)
-        iconStyle = p.getInt("iconStyle", if (p.getBoolean("glassIcons", false)) 1 else 0).coerceIn(0, 2)
+        iconStyle = p.getInt("iconStyle", if (p.getBoolean("glassIcons", false)) 1 else 0).coerceIn(0, 3)
         anim = p.getInt("anim", 2).coerceIn(0, 2)
         favorites = p.getBoolean("favorites", false)
         focus3d = p.getBoolean("focus3d", false)
@@ -253,7 +253,7 @@ object DockSettings {
             pin.isBlank() && locked.isEmpty() -> "Not set up"
             else -> "${locked.size} locked \u00B7 OK resets"
         },
-        "Icon style" to listOf("Original", "Glass", "Minecraft")[iconStyle],
+        "Icon style" to listOf("Original", "Glass", "Minecraft", "Cozy Block")[iconStyle],
         "3D focus" to if (focus3d) "On" else "Off",
     )
 

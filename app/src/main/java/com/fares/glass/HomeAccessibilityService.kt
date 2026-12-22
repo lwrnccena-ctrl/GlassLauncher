@@ -17,6 +17,9 @@ private const val ENABLE_IDLE_SAVER = false
 /** How long with no remote press before the screensaver starts over another app (5 minutes). */
 private const val IDLE_MS = 5 * 60_000L
 
+/** The service counts as "just booted" when it starts this soon after power on. */
+private const val BOOT_WINDOW_MS = 5 * 60_000L
+
 class HomeAccessibilityService : AccessibilityService() {
 
     private val stockLaunchers = setOf(
@@ -83,10 +86,24 @@ class HomeAccessibilityService : AccessibilityService() {
         lastInput = SystemClock.elapsedRealtime()
         handler.removeCallbacks(idleCheck)
         if (ENABLE_IDLE_SAVER) handler.postDelayed(idleCheck, 5_000L)
+        openAfterBoot()
+    }
+
+    /**
+     * After a full power off, the stock launcher can be on screen before this service starts, so no window
+     * event arrives for it. Right after a boot, Glass is opened a few times, unless an app is already in front.
+     */
+    private fun openAfterBoot() {
+        if (SystemClock.elapsedRealtime() > BOOT_WINDOW_MS) return
+        for (delay in longArrayOf(500L, 4_000L, 10_000L, 20_000L)) {
+            handler.postDelayed({
+                if (foregroundPkg.isEmpty() || foregroundPkg == packageName) launchGlass(screensaver = false)
+            }, delay)
+        }
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(idleCheck)
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 

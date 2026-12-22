@@ -7,7 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Wallpapers that are drawn by code (the four colour wallpapers, the desk room, the gamer room) are
+ * Wallpapers that are drawn by code (the four colour wallpapers, the desk room) are
  * saved once as a .jpg in the app's private storage. The next time the same wallpaper is needed it is
  * simply decoded from the file, so the TV does not redraw it (and no longer burns CPU doing so).
  *

@@ -99,7 +99,6 @@ import com.fares.glass.data.WeatherRepository
 import com.fares.glass.gfx.Blur
 import com.fares.glass.gfx.DepthPictures
 import com.fares.glass.gfx.DepthSettings
-import com.fares.glass.gfx.GamerRoomWallpaper
 import com.fares.glass.sys.NowPlaying
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -192,8 +191,8 @@ fun HomeScreen(
     androidx.compose.runtime.LaunchedEffect(DockSettings.iconStyle) { repo.rebuildTiles() }
     // The video wallpaper (res/raw/wallpaper_video.mp4). Simple mode (depth wallpaper) wins over it.
     val videoOn = VideoSettings.on && !DepthSettings.on
-    // The living-room layout (verse column, lyrics on the TV) is not used with the gamer room, the video or the depth wallpaper.
-    val tvWallpaper = tvWallpaper && !RoomSettings.on && !DepthSettings.on && !videoOn
+    // The living-room layout (verse column, lyrics on the TV) is not used with the video or the depth wallpaper.
+    val tvWallpaper = tvWallpaper && !DepthSettings.on && !videoOn
     // Simple mode shows the weather under its big clock, so the weather pill at the top is switched off there.
     val weatherOn = Features.weather && !DepthSettings.on
     // With Favorites row on, the apps pinned from the long-press menu come first, so they fill the dock.
@@ -422,34 +421,11 @@ fun HomeScreen(
     )
     val islandShown by remember { derivedStateOf { islandAnim.value > 0.001f } }
 
-    // Gamer room wallpaper: a picture drawn for the time of day and the weather, and a blurred copy
-    // of it for behind the Control Center and the grid. It is redrawn every few minutes.
     val realWeather = weather?.takeIf { !it.isPlaceholder }
-    val roomSky = GamerRoomWallpaper.skyFor(realWeather?.code, raining)
     // Real sunrise and sunset of the place (or the usual Philippines times while the weather is not loaded yet).
     val roomSun: Pair<Long, Long> = realWeather?.takeIf { it.sunrise > 0L && it.sunset > 0L }
         ?.let { it.sunrise + WeatherRepository.skewMs(it.zone) to it.sunset + WeatherRepository.skewMs(it.zone) }
         ?: WeatherRepository.fallbackTimes()
-    var roomImage by remember { mutableStateOf<ImageBitmap?>(null) }
-    var roomFrosted by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(RoomSettings.on, roomSky, roomSun) {
-        if (!RoomSettings.on) {
-            roomImage = null
-            roomFrosted = null
-            return@LaunchedEffect
-        }
-        while (true) {
-            val bmp = withContext(Dispatchers.Default) { GamerRoomWallpaper.render(context, roomSky, System.currentTimeMillis(), roomSun.first, roomSun.second) }
-            roomImage = bmp.asImageBitmap()
-            roomFrosted = withContext(Dispatchers.Default) {
-                Blur.frosted(bmp.copy(Bitmap.Config.ARGB_8888, false), 480, 7f, 1.1f, 1.0f).asImageBitmap()
-            }
-            delay(5 * 60_000L)
-        }
-    }
-    // The room slides sideways with the focus: -1 on the first app of the row, +1 on the last one.
-    val roomCols = Metrics.COLS
-    val roomFx = ((state.focus % roomCols) / (roomCols - 1).coerceAtLeast(1).toFloat()) * 2f - 1f
 
     // Depth wallpaper: your own photo (Glass/depth/background.jpg) with the clock behind the foreground
     // cutout (Glass/depth/foreground.png). A blurred copy of the photo is used for the grid and the glass tiles.
@@ -487,7 +463,7 @@ fun HomeScreen(
     }
     // The glass tiles blur the depth photo too (MainActivity puts the normal wallpaper there whenever it changes).
     LaunchedEffect(DepthSettings.on, depthFrosted, wallpaper) {
-        if (DepthSettings.on && !RoomSettings.on) depthFrosted?.let { backdrop.frosted = it }
+        if (DepthSettings.on) depthFrosted?.let { backdrop.frosted = it }
     }
 
     // Auto-hide dock: after a few seconds without a key the dock slides away; any key brings it back.
@@ -1291,7 +1267,7 @@ fun HomeScreen(
                 },
         ) {
             // Background: sharp at the top of the home screen, blurred and dimmed once you move into the grid.
-            if (DepthSettings.on && !RoomSettings.on) {
+            if (DepthSettings.on) {
                 // The depth wallpaper: your photo (or, without one, the wallpaper picked in the image picker),
                 // then the big clock (with the weather under it), then the foreground cutout on top of the clock.
                 if (depthBack != null) {
@@ -1330,12 +1306,6 @@ fun HomeScreen(
                 }
             } else if (videoOn) {
                 // The video wallpaper is drawn behind the scene (see above), so nothing is drawn here.
-            } else if (RoomSettings.on) {
-                // The gamer room. It glides sideways as the focus moves along the dock.
-                GamerRoomBackground(roomImage, roomFx, Modifier.fillMaxSize())
-                roomFrosted?.let {
-                    GamerRoomBackground(it, roomFx, Modifier.fillMaxSize().graphicsLayer { alpha = blur })
-                }
             } else {
                 if (wallpaper != null && wallpaper === com.fares.glass.gfx.McSettings.shown) {
                     SceneWipe(wallpaper, com.fares.glass.gfx.McSettings.raining, Modifier.fillMaxSize())
@@ -1358,7 +1328,6 @@ fun HomeScreen(
                     Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
                 }
             }
-            // The gamer room already shows the rain in its window, so the full-screen rain is not drawn on top of it.
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Black.copy(alpha = 0.05f), 1f to Color.Black.copy(alpha = 0.5f)),
@@ -1549,7 +1518,7 @@ fun HomeScreen(
 
             // Sky and desk wallpapers: rain on glass. Streaks hit the top of the dock (or of the app tiles once you
             // scroll into the grid), splash, and leave drops that sit, merge, run down and drip off.
-            if (raining && !RoomSettings.on && !videoOn && RainSettings.level > 0) {
+            if (raining && !videoOn && RainSettings.level > 0) {
                 RainGlass(Modifier.fillMaxSize()) { d ->
                     with(d) {
                         val out = ArrayList<RainSurface>()

@@ -10,7 +10,6 @@ import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.OpenWith
 import android.os.PowerManager
-import com.fares.glass.gfx.GamerRoomWallpaper
 import com.fares.glass.gfx.SkyWallpaper
 import com.fares.glass.gfx.McWallpaper
 import com.fares.glass.gfx.DeskWallpaper
@@ -447,8 +446,6 @@ class ControlCenter(
         ClockSettings.load(context)
         LayoutSettings.load(context)
         RainSettings.load(context)
-        // Is the 3D gamer room the wallpaper?
-        RoomSettings.load(context)
         // Is the video the wallpaper?
         VideoSettings.load(context)
         // Does "Auto" show the desk room or the living room?
@@ -509,7 +506,7 @@ class ControlCenter(
     private var packKeys: List<String> = emptyList()
 
     // ---- Wallpaper state ----
-    /** Names of all wallpapers, read when the Personalization page opens. Then "Auto", "Desk", "Gamer room", "Video". */
+    /** Names of all wallpapers, read when the Personalization page opens. Then "Auto", "Desk", "Video". */
     private var wallpaperNames: List<String> = emptyList()
 
     // ---- ADB state ----
@@ -648,7 +645,6 @@ class ControlCenter(
             return
         }
         VideoPicker.show(context) { uri ->
-            RoomSettings.set(context, false)
             VideoSettings.setCustom(context, uri?.toString())
             VideoSettings.set(context, true)
             toast(if (uri == null) "Using the built-in video" else "Video saved")
@@ -790,14 +786,13 @@ class ControlCenter(
         packs = CustomIcons.listPacks(context)
         packKeys = packs.keys.toList()
         val count = Wallpapers.count(context)
-        // The normal wallpapers, then "Auto" (living room), "Desk", the 3D gamer room, the video and the Ambient Minecraft.
-        wallpaperNames = List(count + 5) { i ->
+        // The normal wallpapers, then "Auto" (living room), "Desk", the video and the Ambient Minecraft.
+        wallpaperNames = List(count + 4) { i ->
             when (i) {
-                count + 4 -> "Ambient Minecraft"
+                count + 3 -> "Ambient Minecraft"
                 count -> "Auto (sky & weather)"
                 count + 1 -> "Desk (time & weather)"
-                count + 2 -> "Gamer room"
-                count + 3 -> "Video"
+                count + 2 -> "Video"
                 else -> runCatching { Wallpapers.name(context, i) }.getOrDefault("Wallpaper ${i + 1}")
             }
         }
@@ -809,14 +804,14 @@ class ControlCenter(
 
     private fun paneCount(): Int = when (personalCat) {
         0 -> wallpaperNames.size
-        1 -> 3 + 1 + packKeys.size
+        1 -> 4 + 1 + packKeys.size
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 6
         5 -> 15
         6 -> 3
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2
-        9 -> 2
+        8 -> 2
         else -> 1
     }
 
@@ -840,7 +835,7 @@ class ControlCenter(
         if (personalZone == 0) {
             when {
                 dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 9)
-                dx > 0 -> if (personalCat != 8) enterPane()
+                dx > 0 -> if (personalCat != 9) enterPane()
                 dx < 0 -> Unit // only Back leaves Settings
             }
             return
@@ -879,9 +874,9 @@ class ControlCenter(
     }
 
     private fun selectPersonal() {
-        if (personalZone == 0) { if (personalCat == 8) checkUpdate() else enterPane(); return }
+        if (personalZone == 0) { if (personalCat == 9) checkUpdate() else enterPane(); return }
         when (personalCat) {
-            9 -> if (paneIndex == 0) {
+            8 -> if (paneIndex == 0) {
                 context.startActivity(
                     android.content.Intent(context, com.fares.glass.FontImportActivity::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -894,7 +889,7 @@ class ControlCenter(
                 )
             }
             0 -> setWallpaper(paneIndex)
-            1 -> if (paneIndex < 3) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 3) null else packKeys.getOrNull(paneIndex - 4))
+            1 -> if (paneIndex < 4) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 4) null else packKeys.getOrNull(paneIndex - 5))
             2 -> if (paneIndex < ClockStyle.COUNT) repo.changeClockStyle(paneIndex) else ClockSettings.cycle(paneIndex - ClockStyle.COUNT)
             3 -> when (paneIndex) {
                 0 -> Features.toggleVerse()
@@ -924,11 +919,10 @@ class ControlCenter(
 
     // ---- Simple mode (depth wallpaper) ----
 
-    /** Turns the depth wallpaper (your photo, big clock behind the cutout) on or off. It replaces the gamer room and the video while on. */
+    /** Turns the depth wallpaper (your photo, big clock behind the cutout) on or off. It replaces the video while on. */
     private fun toggleSimpleMode() {
         val turnOn = !DepthSettings.on
         if (turnOn) {
-            RoomSettings.set(context, false)
             VideoSettings.set(context, false)
         }
         DepthSettings.set(context, turnOn)
@@ -949,7 +943,6 @@ class ControlCenter(
 
     /** A picture was saved: switching Simple mode off and on makes the home screen read it again. */
     private fun reloadDepth() {
-        RoomSettings.set(context, false)
         VideoSettings.set(context, false)
         DepthSettings.set(context, false)
         DepthSettings.set(context, true)
@@ -982,28 +975,21 @@ class ControlCenter(
 
     /**
      * Picks one wallpaper. MainActivity only knows "next", so step back one and press "next".
-     * The 3D room and the video are not part of those: they are switches (RoomSettings, VideoSettings)
-     * that sit on top of them, and picking any normal wallpaper turns them off.
+     * The video is not part of those: it is a switch (VideoSettings) that sits on top of them,
+     * and picking any normal wallpaper turns it off.
      */
     private fun setWallpaper(i: Int) {
         val n = Wallpapers.count(context) + 1 // the normal wallpapers + "Auto"
-        if (i == n + 2) { // Video
+        if (i == n + 1) { // Video
             // Already the wallpaper: OK again lets you choose which video.
-            if (VideoSettings.active && !RoomSettings.on) { openVideoPicker(); return }
-            RoomSettings.set(context, false)
+            if (VideoSettings.active) { openVideoPicker(); return }
             VideoSettings.set(context, true)
             return
         }
-        if (i == n + 1) { // Gamer room
-            VideoSettings.set(context, false)
-            RoomSettings.set(context, true)
-            return
-        }
         VideoSettings.set(context, false)
-        RoomSettings.set(context, false)
         // "Desk" and "Ambient Minecraft" are the Auto wallpaper drawn as the desk room / the valley instead of the living room.
         val desk = i == n
-        val valley = i == n + 3
+        val valley = i == n + 2
         val target = if (desk || valley) n - 1 else i
         if (repo.wallpaperIndex % n == target && DeskSettings.on == desk && McSettings.valley == valley) return
         DeskSettings.set(context, desk)
@@ -1012,19 +998,17 @@ class ControlCenter(
         onNextWallpaper()
     }
 
-    /** Which card is in use: a normal wallpaper, Auto (living room), Desk, the gamer room or the video. */
+    /** Which card is in use: a normal wallpaper, Auto (living room), Desk or the video. */
     private fun currentWallpaper(): Int {
         val count = Wallpapers.count(context)
-        if (VideoSettings.on) return count + 3
-        if (RoomSettings.on) return count + 2
+        if (VideoSettings.on) return count + 2
         val i = repo.wallpaperIndex % (count + 1)
         if (i == count && DeskSettings.on) return count + 1
-        return if (i == count && McSettings.valley) count + 4 else i
+        return if (i == count && McSettings.valley) count + 3 else i
     }
 
     private fun wallpaperStatus(): String {
         if (VideoSettings.on) return if (VideoSettings.hasCustom) "My video \u00B7 OK to change" else "Video \u00B7 OK to change"
-        if (RoomSettings.on) return "Gamer room"
         return wallpaperNames.getOrNull(currentWallpaper())?.substringBefore(" (") ?: "Auto"
     }
 
@@ -1935,7 +1919,7 @@ class ControlCenter(
                     line(38f, 27f, 45f, 20f); line(45f, 20f, 52f, 27f); line(38f, 63f, 45f, 70f); line(45f, 70f, 52f, 63f)
                     line(27f, 38f, 20f, 45f); line(20f, 45f, 27f, 52f); line(63f, 38f, 70f, 45f); line(70f, 45f, 63f, 52f)
                 }
-                9 -> {
+                8 -> {
                     line(27f, 68f, 45f, 22f, 6f); line(45f, 22f, 63f, 68f, 6f); line(35f, 52f, 55f, 52f, 6f)
                 }
                 else -> {
@@ -1967,8 +1951,8 @@ class ControlCenter(
             Triple("Dock & icons", DockSettings.summary(), Purple),
             Triple("Simple mode", if (DepthSettings.on) "On" else "Off", WifiBlue),
             Triple("Layout", LayoutSettings.summary(), Green),
-            Triple("Check for update", updateStatus.ifEmpty { "Press OK to check" }, WifiBlue),
             Triple("Font", if (Typo.imported(context).exists()) "Imported" else "Default", Purple),
+            Triple("Check for update", updateStatus.ifEmpty { "Press OK to check" }, WifiBlue),
         )
         CompositionLocalProvider(LocalClear provides true, LocalSolid provides true) {
             Column(
@@ -2001,8 +1985,8 @@ class ControlCenter(
                             "Arrange the dock, pinned apps and app lock.",
                             "A calmer home screen with fewer extras.",
                             "Move items and show or hide top bar icons.",
-                            updateStatus.ifEmpty { "Look on GitHub for a newer version of Glass." },
                             "Use your own .ttf or .otf file for the text.",
+                            updateStatus.ifEmpty { "Look on GitHub for a newer version of Glass." },
                         )
                         BasicText(
                             about[personalCat], Modifier.widthIn(max = 280.dp).height(64.dp),
@@ -2033,7 +2017,7 @@ class ControlCenter(
                                 5 -> DockPane()
                                 6 -> SimpleModePane()
                                 7 -> LayoutPane()
-                                9 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                8 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     SettingRow("Import font file", "OK", paneIndex == 0)
                                     SettingRow("Use default font", "OK", paneIndex == 1)
                                 }
@@ -2108,7 +2092,7 @@ class ControlCenter(
     @Composable
     private fun WallpaperPane() {
         val n = wallpaperNames.size
-        // The last card is the video, before it the 3D room, then "Desk", then "Auto" (living room).
+        // The last card is the video, before it "Desk", then "Auto" (living room).
         val current = currentWallpaper()
         val rows = (n + 1) / 2
         // The cards scroll, so the ones at the bottom are never cut in half. The selected row is kept in view.
@@ -2132,7 +2116,7 @@ class ControlCenter(
                         val i = r * 2 + c
                         if (i < n) {
                             WallpaperCard(
-                                i, n - 4, n - 3, n - 2, n - 1, wallpaperLabel(i, n),
+                                i, n - 3, n - 2, n - 1, wallpaperLabel(i, n),
                                 i == current, personalZone == 1 && paneIndex == i, Modifier.weight(1f),
                             )
                         } else {
@@ -2145,7 +2129,7 @@ class ControlCenter(
     }
 
     @Composable
-    private fun WallpaperCard(i: Int, autoIdx: Int, deskIdx: Int, roomIdx: Int, videoIdx: Int, label: String, selected: Boolean, focused: Boolean, modifier: Modifier) {
+    private fun WallpaperCard(i: Int, autoIdx: Int, deskIdx: Int, videoIdx: Int, label: String, selected: Boolean, focused: Boolean, modifier: Modifier) {
         val clear = LocalClear.current
         val f = focusAmount(focused)
         val fg = lerp(White, Ink, f)
@@ -2170,10 +2154,10 @@ class ControlCenter(
     private val thumbs = HashMap<String, ImageBitmap>()
     private val thumbLock = Mutex()
 
-    /** A small copy of the real wallpaper [i]: the presets, then Auto, Desk, Gamer room, Video, Minecraft. */
+    /** A small copy of the real wallpaper [i]: the presets, then Auto, Desk, Video, Minecraft. */
     @Composable
     private fun WallpaperPreview(i: Int, modifier: Modifier) {
-        val count = wallpaperNames.size - 5
+        val count = wallpaperNames.size - 4
         val now = System.currentTimeMillis()
         val (rise, set) = WeatherRepository.fallbackTimes()
         val phase = SkyWallpaper.phase(now, rise, set)
@@ -2185,9 +2169,8 @@ class ControlCenter(
                         val full = when (i - count) {
                             0 -> McWallpaper.loadRoom(context, phase, false)
                             1 -> DeskWallpaper.render(phase, false, DeskPictures.load(context))
-                            2 -> GamerRoomWallpaper.render(context, GamerRoomWallpaper.Sky.Clear, now, rise, set)
-                            3 -> videoFrame()
-                            4 -> McWallpaper.loadValley(context, phase, false)
+                            2 -> videoFrame()
+                            3 -> McWallpaper.loadValley(context, phase, false)
                             else -> Wallpapers.load(context, i)
                         }
                         full?.let { Bitmap.createScaledBitmap(it, 320, 180, true).asImageBitmap() }
@@ -2238,18 +2221,18 @@ class ControlCenter(
             packKeys.forEach { pkg -> add(Line.Pack(pkg, packs[pkg] ?: pkg, pkg, iconPack == pkg)) }
         }
         val clear = LocalClear.current
-        val start2 = (paneIndex - 3 - 2).coerceIn(0, (list.size - 3).coerceAtLeast(0))
+        val start2 = (paneIndex - 4 - 2).coerceIn(0, (list.size - 3).coerceAtLeast(0))
         // Icon packs sit under the style switches: scroll down to them when one is selected.
         val scrollState = rememberScrollState()
         LaunchedEffect(paneIndex, personalZone, scrollState.maxValue) {
-            if (personalZone == 1) scrollState.animateScrollTo(if (paneIndex < 3) 0 else scrollState.maxValue)
+            if (personalZone == 1) scrollState.animateScrollTo(if (paneIndex < 4) 0 else scrollState.maxValue)
         }
         Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconStylePreview()
-            listOf("Original", "Glass", "Minecraft").forEachIndexed { i, name ->
+            listOf("Original", "Glass", "Minecraft", "Cozy Block").forEachIndexed { i, name ->
                 SettingRow(name, if (DockSettings.iconStyle == i) "On" else "Off", personalZone == 1 && paneIndex == i)
             }
-            list.drop(start2).take(3).forEachIndexed { k, r -> DetailRow(r, personalZone == 1 && start2 + k + 3 == paneIndex) }
+            list.drop(start2).take(3).forEachIndexed { k, r -> DetailRow(r, personalZone == 1 && start2 + k + 4 == paneIndex) }
             if (packKeys.isEmpty()) {
                 BasicText(
                     "No icon packs installed. PNG files named <package>.png in /sdcard/Glass/icons/ also work.",
