@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import android.os.PowerManager
 import com.fares.glass.gfx.GamerRoomWallpaper
 import com.fares.glass.gfx.SkyWallpaper
 import com.fares.glass.gfx.McWallpaper
@@ -532,8 +533,17 @@ class ControlCenter(
     private fun quickSleep() {
         close()
         scope.launch {
+            Shutter.close()
             val r = QuickActions.sleep(context)
-            if (!r.ok) toast("Sleep failed: ${r.output}")
+            if (!r.ok) {
+                Shutter.open()
+                toast("Sleep failed: ${r.output}")
+            } else {
+                // If the screen stayed on after all, don't leave it covered.
+                delay(3000)
+                val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (power.isInteractive) Shutter.open()
+            }
         }
     }
 

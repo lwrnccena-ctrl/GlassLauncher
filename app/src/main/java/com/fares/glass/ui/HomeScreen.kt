@@ -1229,7 +1229,7 @@ fun HomeScreen(
             .fillMaxSize()
             .background(Color.Black)
             // When Glass comes back from an app, everything above the black zooms in and fades up.
-            .glassReturnReveal()
+            .glassReturnReveal().tvShutter()
             .onSizeChanged {
                 backdrop.screen = it
                 screenWpx = it.width
