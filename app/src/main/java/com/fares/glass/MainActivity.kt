@@ -335,7 +335,7 @@ class MainActivity : ComponentActivity() {
         val skew = WeatherRepository.skewMs(w?.zone ?: zoneId, now)
         val shiftedNow = now + skew
         val (fallbackRise, fallbackSet) = WeatherRepository.fallbackTimes(shiftedNow)
-        val phase = SkyWallpaper.phase(
+        val phase = (if (McSettings.valley && !DeskSettings.on) SkyWallpaper::valleyPhase else SkyWallpaper::phase)(
             shiftedNow, w?.sunrise?.plus(skew) ?: fallbackRise, w?.sunset?.plus(skew) ?: fallbackSet,
         )
         val rain = w?.isRaining == true

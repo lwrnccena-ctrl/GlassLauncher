@@ -40,6 +40,19 @@ object SkyWallpaper {
         }
     }
 
+    /** Ambient Minecraft follows the sun card: sunrise for an hour after sunrise, sunset for the hour before sunset. */
+    fun valleyPhase(now: Long, sunrise: Long, sunset: Long): Phase {
+        val midnight = localMidnight(now)
+        val rise = midnight + timeOfDay(sunrise)
+        val set = midnight + timeOfDay(sunset)
+        return when {
+            now < rise || now >= set -> Phase.Night
+            now < rise + 60 * MIN -> Phase.Sunrise
+            now < set - 60 * MIN -> Phase.Day
+            else -> Phase.Sunset
+        }
+    }
+
     private fun localMidnight(t: Long): Long {
         val offset = tz.getOffset(t)
         return (t + offset) / DAY * DAY - offset
