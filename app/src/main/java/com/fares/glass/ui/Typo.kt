@@ -19,12 +19,21 @@ object Typo {
         private set
 
     fun load(context: Context) {
-        family = custom(context) ?: FontFamily(
+        family = fromImport(context) ?: custom(context) ?: FontFamily(
             Font("fonts/Inter-400.ttf", context.assets, FontWeight.Normal),
             Font("fonts/Inter-500.ttf", context.assets, FontWeight.Medium),
             Font("fonts/Inter-600.ttf", context.assets, FontWeight.SemiBold),
             Font("fonts/Inter-700.ttf", context.assets, FontWeight.Bold),
         )
+    }
+
+    /** The font chosen in Settings > Font. */
+    fun imported(context: Context) = File(context.filesDir, "custom_font")
+
+    private fun fromImport(context: Context): FontFamily? {
+        val file = imported(context)
+        if (!file.exists()) return null
+        return runCatching { FontFamily(Font(file, FontWeight.Normal)) }.getOrNull()
     }
 
     private fun custom(context: Context): FontFamily? {

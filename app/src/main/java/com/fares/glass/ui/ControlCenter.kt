@@ -816,6 +816,7 @@ class ControlCenter(
         6 -> 3
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2
+        9 -> 2
         else -> 1
     }
 
@@ -838,8 +839,8 @@ class ControlCenter(
     private fun movePersonal(dx: Int, dy: Int) {
         if (personalZone == 0) {
             when {
-                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 8)
-                dx > 0 -> if (personalCat < 8) enterPane()
+                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 9)
+                dx > 0 -> if (personalCat != 8) enterPane()
                 dx < 0 -> Unit // only Back leaves Settings
             }
             return
@@ -880,6 +881,18 @@ class ControlCenter(
     private fun selectPersonal() {
         if (personalZone == 0) { if (personalCat == 8) checkUpdate() else enterPane(); return }
         when (personalCat) {
+            9 -> if (paneIndex == 0) {
+                context.startActivity(
+                    android.content.Intent(context, com.fares.glass.FontImportActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } else {
+                Typo.imported(context).delete()
+                context.startActivity(
+                    android.content.Intent(context, com.fares.glass.MainActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                )
+            }
             0 -> setWallpaper(paneIndex)
             1 -> if (paneIndex < 3) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 3) null else packKeys.getOrNull(paneIndex - 4))
             2 -> if (paneIndex < ClockStyle.COUNT) repo.changeClockStyle(paneIndex) else ClockSettings.cycle(paneIndex - ClockStyle.COUNT)
@@ -1922,6 +1935,9 @@ class ControlCenter(
                     line(38f, 27f, 45f, 20f); line(45f, 20f, 52f, 27f); line(38f, 63f, 45f, 70f); line(45f, 70f, 52f, 63f)
                     line(27f, 38f, 20f, 45f); line(20f, 45f, 27f, 52f); line(63f, 38f, 70f, 45f); line(70f, 45f, 63f, 52f)
                 }
+                9 -> {
+                    line(27f, 68f, 45f, 22f, 6f); line(45f, 22f, 63f, 68f, 6f); line(35f, 52f, 55f, 52f, 6f)
+                }
                 else -> {
                     line(45f, 20f, 45f, 52f, 7f); line(32f, 40f, 45f, 53f, 7f); line(58f, 40f, 45f, 53f, 7f)
                     line(25f, 70f, 65f, 70f, 7f)
@@ -1952,6 +1968,7 @@ class ControlCenter(
             Triple("Simple mode", if (DepthSettings.on) "On" else "Off", WifiBlue),
             Triple("Layout", LayoutSettings.summary(), Green),
             Triple("Check for update", updateStatus.ifEmpty { "Press OK to check" }, WifiBlue),
+            Triple("Font", if (Typo.imported(context).exists()) "Imported" else "Default", Purple),
         )
         CompositionLocalProvider(LocalClear provides true, LocalSolid provides true) {
             Column(
@@ -1985,6 +2002,7 @@ class ControlCenter(
                             "A calmer home screen with fewer extras.",
                             "Move items and show or hide top bar icons.",
                             updateStatus.ifEmpty { "Look on GitHub for a newer version of Glass." },
+                            "Use your own .ttf or .otf file for the text.",
                         )
                         BasicText(
                             about[personalCat], Modifier.widthIn(max = 280.dp).height(64.dp),
@@ -2015,6 +2033,10 @@ class ControlCenter(
                                 5 -> DockPane()
                                 6 -> SimpleModePane()
                                 7 -> LayoutPane()
+                                9 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SettingRow("Import font file", "OK", paneIndex == 0)
+                                    SettingRow("Use default font", "OK", paneIndex == 1)
+                                }
                                 else -> AnimationsPane()
                             }
                         }

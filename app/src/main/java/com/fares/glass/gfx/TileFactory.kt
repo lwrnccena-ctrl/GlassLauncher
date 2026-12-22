@@ -36,6 +36,8 @@ class TileFactory(context: Context) {
 
     /** Google Sans Flex (OFL, published by Google): the typeface of Google wordmarks such as Chrome. */
     private val wordmarkFont: Typeface = runCatching {
+        val own = com.fares.glass.ui.Typo.imported(ctx)
+        if (own.exists()) Typeface.createFromFile(own) else
         Typeface.createFromAsset(context.assets, "fonts/GoogleSansFlex-Regular.ttf")
     }.getOrDefault(Typeface.create("sans-serif", Typeface.NORMAL))
 
