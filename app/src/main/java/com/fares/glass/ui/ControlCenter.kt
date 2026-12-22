@@ -266,7 +266,10 @@ private val LocalClear = compositionLocalOf { false }
  * Resting fill of a tile. There is no panel behind the tiles any more, so each tile is a thin
  * sheet of glass: a light see-through white. [glassEdge] adds the sheen and the bright rim on top.
  */
-private fun restFill(clear: Boolean, normal: Float): Color = White.copy(alpha = 0.16f + normal * 0.5f)
+/** True on the Settings screen: flat solid tiles instead of glass. */
+private val LocalSolid = compositionLocalOf { false }
+private fun restFill(clear: Boolean, normal: Float, solid: Boolean = false): Color =
+    if (solid) Color(0xFF3A3A3C) else White.copy(alpha = 0.16f + normal * 0.5f)
 
 /**
  * Liquid-glass finish, drawn on top of the fill: a soft highlight on the top half, a slight darkening
@@ -274,7 +277,7 @@ private fun restFill(clear: Boolean, normal: Float): Color = White.copy(alpha = 
  * top-left, faint in the middle and medium at the bottom-right. Fades out when the tile is focused
  * (the focused tile turns solid white instead).
  */
-private fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape): Modifier = this
+private fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, solid: Boolean = false): Modifier = if (solid) this else this
     .background(
         Brush.verticalGradient(
             0f to White.copy(alpha = 0.20f * (1f - focus)),
@@ -1848,6 +1851,52 @@ class ControlCenter(
 
     // ---- Personalization page ----
 
+    /** The Settings artwork: a brushed silver gear on a graphite tile, drawn in code. */
+    @Composable
+    private fun PremiumGear(modifier: Modifier) {
+        androidx.compose.foundation.Canvas(modifier) {
+            val s = size.minDimension
+            val corner = androidx.compose.ui.geometry.CornerRadius(s * 0.23f)
+            drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF55565C), Color(0xFF232428), Color(0xFF111214))), cornerRadius = corner)
+            drawRoundRect(
+                Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x0DFFFFFF))),
+                cornerRadius = corner, style = androidx.compose.ui.graphics.drawscope.Stroke(s * 0.008f),
+            )
+            val teeth = 12
+            val step = 2.0 * Math.PI / teeth
+            val outer = s * 0.38f
+            val inner = s * 0.325f
+            val gear = androidx.compose.ui.graphics.Path()
+            gear.fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            for (t in 0 until teeth) {
+                listOf(0.0 to inner, 0.16 to inner, 0.30 to outer, 0.70 to outer, 0.84 to inner).forEachIndexed { i, p ->
+                    val angle = (t + p.first) * step
+                    val x = center.x + p.second * kotlin.math.cos(angle).toFloat()
+                    val y = center.y + p.second * kotlin.math.sin(angle).toFloat()
+                    if (t == 0 && i == 0) gear.moveTo(x, y) else gear.lineTo(x, y)
+                }
+            }
+            gear.close()
+            gear.addOval(androidx.compose.ui.geometry.Rect(center, s * 0.245f))
+            val silver = Brush.linearGradient(
+                listOf(Color(0xFFFFFFFF), Color(0xFFB9BCC4), Color(0xFFF1F2F5), Color(0xFF80838C)),
+                start = androidx.compose.ui.geometry.Offset(s * 0.2f, s * 0.1f),
+                end = androidx.compose.ui.geometry.Offset(s * 0.8f, s * 0.9f),
+            )
+            drawPath(gear, silver)
+            for (k in 0 until 3) {
+                val angle = -Math.PI / 2 + k * 2.0 * Math.PI / 3
+                val end = androidx.compose.ui.geometry.Offset(
+                    center.x + s * 0.26f * kotlin.math.cos(angle).toFloat(),
+                    center.y + s * 0.26f * kotlin.math.sin(angle).toFloat(),
+                )
+                drawLine(silver, center, end, strokeWidth = s * 0.042f)
+            }
+            drawCircle(silver, radius = s * 0.085f)
+            drawCircle(Color(0xFF1B1C20), radius = s * 0.035f)
+        }
+    }
+
     // ---- Settings screen (tvOS style) ----
 
     /** Full screen: a large icon on the left, and the list (or the chosen page) on the right. */
@@ -1871,7 +1920,7 @@ class ControlCenter(
             Triple("Layout", LayoutSettings.summary(), Green),
             Triple("Check for update", updateStatus.ifEmpty { "Press OK to check" }, WifiBlue),
         )
-        CompositionLocalProvider(LocalClear provides true) {
+        CompositionLocalProvider(LocalClear provides true, LocalSolid provides true) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -1891,12 +1940,24 @@ class ControlCenter(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Image(
-                            rememberVectorPainter(icons[personalCat]), null, Modifier.size(160.dp),
-                            colorFilter = ColorFilter.tint(White.copy(alpha = 0.8f)),
-                        )
+                        PremiumGear(Modifier.size(168.dp))
                         Spacer(Modifier.height(16.dp))
-                        BasicText(cats[personalCat].second, style = txt(White.copy(alpha = 0.6f), 14.sp, FontWeight.Medium))
+                        val about = listOf(
+                            "Choose the picture or video behind your home screen.",
+                            "Change how your app icons look.",
+                            "Pick a clock style and its options.",
+                            "Turn home screen widgets on or off.",
+                            "Set how fast the TV animates.",
+                            "Arrange the dock, pinned apps and app lock.",
+                            "A calmer home screen with fewer extras.",
+                            "Move items and show or hide top bar icons.",
+                            updateStatus.ifEmpty { "Look on GitHub for a newer version of Glass." },
+                        )
+                        BasicText(
+                            about[personalCat], Modifier.widthIn(max = 280.dp),
+                            style = txt(White.copy(alpha = 0.65f), 14.sp, FontWeight.Medium)
+                                .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                        )
                     }
                     Box(Modifier.weight(1.2f).fillMaxHeight()) {
                         if (personalZone == 0) {
@@ -1941,8 +2002,8 @@ class ControlCenter(
                 .fillMaxWidth()
                 .height(46.dp)
                 .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
-                .background(lerp(restFill(clear, if (active) 0.20f else 0.08f), White.copy(alpha = 0.95f), f), shape)
-                .glassEdge(clear, f, shape)
+                .background(lerp(restFill(clear, if (active) 0.20f else 0.08f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
+                .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2038,8 +2099,8 @@ class ControlCenter(
             modifier
                 .height(128.dp)
                 .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
-                .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
-                .glassEdge(clear, f, shape)
+                .background(lerp(restFill(clear, 0.10f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
+                .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -2207,8 +2268,8 @@ class ControlCenter(
             modifier
                 .height(100.dp)
                 .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
-                .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
-                .glassEdge(clear, f, shape)
+                .background(lerp(restFill(clear, 0.10f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
+                .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(10.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -2259,8 +2320,8 @@ class ControlCenter(
             modifier
                 .height(112.dp)
                 .graphicsLayer { scaleX = 1f + 0.05f * f; scaleY = 1f + 0.05f * f }
-                .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
-                .glassEdge(clear, f, shape)
+                .background(lerp(restFill(clear, 0.10f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
+                .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -2324,8 +2385,8 @@ class ControlCenter(
                 .fillMaxWidth()
                 .height(48.dp)
                 .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
-                .background(lerp(restFill(clear, 0.08f), White.copy(alpha = 0.95f), f), shape)
-                .glassEdge(clear, f, shape)
+                .background(lerp(restFill(clear, 0.08f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
+                .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
