@@ -25,7 +25,7 @@ object ClockSettings {
     var color by mutableIntStateOf(0)
         private set
 
-    /** 0 = the Glass font (Inter), 1 = serif, 2 = monospace. */
+    /** 0 = the Glass font (Inter), 1 = serif, 2 = monospace, 3 = your imported font. */
     var font by mutableIntStateOf(0)
         private set
 
@@ -69,7 +69,7 @@ object ClockSettings {
         prefs = p
         size = p.getInt("size", 1).coerceIn(0, 3)
         color = p.getInt("color", 0).coerceIn(0, ColorNames.lastIndex)
-        font = p.getInt("font", 0).coerceIn(0, 2)
+        font = p.getInt("font", 0).coerceIn(0, 3)
         weight = p.getInt("weight", 2).coerceIn(0, 2)
         showDate = p.getBoolean("showDate", true)
         seconds = p.getBoolean("seconds", false)
@@ -126,7 +126,7 @@ object ClockSettings {
         when (index) {
             0 -> size = (size + 1) % 4
             1 -> color = (color + 1) % ColorNames.size
-            2 -> font = (font + 1) % 3
+            2 -> font = (font + 1) % 4
             3 -> weight = (weight + 1) % 3
             4 -> showDate = !showDate
             5 -> seconds = !seconds
@@ -147,7 +147,7 @@ object ClockSettings {
     fun rows(): List<Pair<String, String>> = listOf(
         "Size" to listOf("Small", "Medium", "Large", "Extra large")[size],
         "Color" to ColorNames[color],
-        "Font" to listOf("Glass", "Serif", "Mono")[font],
+        "Font" to listOf("Glass", "Serif", "Mono", if (Typo.importedFamily != null) "Imported" else "Imported (none yet)")[font],
         "Weight" to listOf("Regular", "Medium", "Bold")[weight],
         "Date" to if (showDate) "On" else "Off",
         "Seconds" to if (seconds) "On" else "Off",

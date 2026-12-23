@@ -166,6 +166,7 @@ private fun rememberTh(scale: Float): Th {
         family = when (ClockSettings.font) {
             1 -> FontFamily.Serif
             2 -> FontFamily.Monospace
+            3 -> Typo.importedFamily ?: Typo.family
             else -> Typo.family
         },
         weight = when (ClockSettings.weight) {

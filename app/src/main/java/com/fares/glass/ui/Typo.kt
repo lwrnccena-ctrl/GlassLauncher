@@ -18,7 +18,12 @@ object Typo {
     var family: FontFamily = FontFamily.Default
         private set
 
+    /** The font imported in Settings > Font, for the clock's "Imported" choice. */
+    var importedFamily: FontFamily? = null
+        private set
+
     fun load(context: Context) {
+        importedFamily = fromImport(context)
         family = fromImport(context) ?: custom(context) ?: FontFamily(
             Font("fonts/Inter-400.ttf", context.assets, FontWeight.Normal),
             Font("fonts/Inter-500.ttf", context.assets, FontWeight.Medium),
