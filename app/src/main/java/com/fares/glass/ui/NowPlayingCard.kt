@@ -36,6 +36,9 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,16 +92,32 @@ val MediaTileSide = MediaTileH
 @Composable
 private fun MediaButton(icon: ImageVector, iconSize: Dp, focused: Boolean) {
     val f by animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = 600f), label = "mediaButton")
-    val fg = lerp(Color.White, Color(0xFF111114), f)
     Box(
         Modifier
             .size(iconSize + 18.dp)
-            .graphicsLayer { scaleX = 1f + 0.12f * f; scaleY = 1f + 0.12f * f }
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.94f * f)),
+            .graphicsLayer { scaleX = 1f + 0.18f * f; scaleY = 1f + 0.18f * f }
+            .softGlow { f },
         contentAlignment = Alignment.Center,
     ) {
-        Image(rememberVectorPainter(icon), null, Modifier.size(iconSize), colorFilter = ColorFilter.tint(fg))
+        Image(rememberVectorPainter(icon), null, Modifier.size(iconSize), colorFilter = ColorFilter.tint(Color.White))
+    }
+}
+
+/** A soft light behind the selected thing, with no hard edge. */
+private fun Modifier.softGlow(strength: () -> Float): Modifier = drawBehind {
+    val f = strength().coerceIn(0f, 1f)
+    if (f <= 0f) return@drawBehind
+    val radius = size.width * 0.72f
+    scale(1f, size.height / size.width) {
+        drawCircle(
+            Brush.radialGradient(
+                0f to Color.White.copy(alpha = 0.45f * f),
+                0.55f to Color.White.copy(alpha = 0.18f * f),
+                1f to Color.Transparent,
+                center = center, radius = radius,
+            ),
+            radius = radius,
+        )
     }
 }
 
@@ -113,7 +132,8 @@ private fun WideBody(focus: Int) {
         }
     }
 
-    Column(Modifier.padding(14.dp)) {
+    val card by animateFloatAsState(if (focus == 3) 1f else 0f, spring(stiffness = 300f), label = "cardFocus")
+    Column(Modifier.softGlow { card }.padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val art = NowPlaying.art
             Box(
@@ -194,7 +214,8 @@ fun BarePlayer(focus: Int, modifier: Modifier = Modifier) {
         }
     }
     val soft = Color.White.copy(alpha = 0.75f)
-    Column(modifier.width(340.dp)) {
+    val card by animateFloatAsState(if (focus == 3) 1f else 0f, spring(stiffness = 300f), label = "playerFocus")
+    Column(modifier.width(340.dp).softGlow { card }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val art = NowPlaying.art
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.15f))) {

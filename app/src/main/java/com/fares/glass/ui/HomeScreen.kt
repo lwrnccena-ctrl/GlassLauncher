@@ -993,12 +993,19 @@ fun HomeScreen(
         if (state.mode == Mode.Control) return cc.onKey(e)
         val down = e.action == AndroidKey.ACTION_DOWN
 
+        // Opens the app that is playing (through the app list, so its PIN lock still applies).
+        fun openPlayer() {
+            val pkg = NowPlaying.appPackage ?: return
+            val entry = repo.apps.firstOrNull { it.pkg == pkg }
+            if (entry != null) launchApp(entry, Rect(80, 700, 440, 916))
+            else if (!DockSettings.isLocked(pkg)) NowPlaying.openApp(folderContext)
+        }
         // A button on the now playing card is selected: the remote drives the card.
         if (mediaFocus >= 0) {
             var handled = true
             when (e.keyCode) {
-                AndroidKey.KEYCODE_DPAD_LEFT -> if (down) mediaFocus = (mediaFocus - 1).coerceAtLeast(0)
-                AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) mediaFocus = (mediaFocus + 1).coerceAtMost(2)
+                AndroidKey.KEYCODE_DPAD_LEFT -> if (down) mediaFocus = if (mediaFocus == 0 || mediaFocus == 3) 3 else mediaFocus - 1
+                AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) mediaFocus = if (mediaFocus == 3) 0 else (mediaFocus + 1).coerceAtMost(2)
                 // Up goes back to the top buttons (the mode stays Top).
                 AndroidKey.KEYCODE_DPAD_UP -> if (down) mediaFocus = -1
                 // Down goes on to the apps.
@@ -1011,6 +1018,10 @@ fun HomeScreen(
                     when (mediaFocus) {
                         0 -> NowPlaying.previous()
                         1 -> NowPlaying.togglePlayPause()
+                        3 -> {
+                            mediaFocus = -1
+                            openPlayer()
+                        }
                         else -> NowPlaying.next()
                     }
                 }

@@ -49,6 +49,19 @@ object NowPlaying {
             s != PlaybackState.STATE_ERROR
     }
 
+    /** The app that is playing. */
+    val appPackage: String? get() = controller?.packageName
+
+    fun openApp(context: android.content.Context) {
+        val pkg = appPackage ?: return
+        val pm = context.packageManager
+        val intent = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
+        runCatching {
+            if (intent != null) context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            else controller?.sessionActivity?.send()
+        }
+    }
+
     fun attach(c: MediaController?) {
         controller = c
         refresh()
