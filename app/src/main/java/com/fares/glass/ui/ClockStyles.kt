@@ -79,6 +79,14 @@ private val W = Color.White
 private val Lilac = Color(0xFFD9C8FF)
 private val shade = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 3f), 18f)
 private val LightGlassBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.97f), Color.White.copy(alpha = 0.72f)))
+/** The clock's text shadow at the chosen strength (2 is the usual one). */
+private fun clockShadow(): Shadow = when (ClockSettings.shadow) {
+    1 -> Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 2f), 12f)
+    3 -> Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 4f), 16f)
+    4 -> Shadow(Color.Black, Offset(0f, 6f), 12f)
+    else -> shade
+}
+
 private val FrostShadow = Shadow(Color.White.copy(alpha = 0.6f), Offset.Zero, 30f)
 private val AuroraBrush = Brush.linearGradient(listOf(Color(0xFF9CD0FF), Color(0xFFD9C8FF), Color(0xFFFFB5D8)))
 
@@ -109,7 +117,9 @@ private class Th(
         fam: FontFamily = family,
     ): TextStyle {
         var st = TextStyle(color = color, fontSize = sp(size), fontWeight = w, fontFamily = fam)
-        if (shadowOn) st = st.copy(shadow = if (material == 2) FrostShadow else shade)
+        if (shadowOn && ClockSettings.shadow > 0) {
+            st = st.copy(shadow = if (material == 2) FrostShadow else clockShadow())
+        }
         if (brush != null && color == ink) st = st.copy(brush = brush)
         return st
     }
@@ -164,7 +174,9 @@ internal fun ClockBody(
     val st = if (style == ClockStyle.WORDS && Locale.getDefault().language != "en") ClockStyle.CLASSIC else style
     // "Blend": the digits are drawn with the Overlay blend mode, so they mix with the wallpaper behind them.
     // Kept as a finished picture on the GPU. Not for "Blend", which has to mix with the live wallpaper.
-    Column(if (th.material == 3) Modifier.blendOverlay() else Modifier.cachedPicture(), horizontalAlignment = align) {
+    val base = if (th.material == 3) Modifier.blendOverlay() else Modifier.cachedPicture()
+    val bright = ClockSettings.brightness
+    Column(if (bright < 1f) Modifier.graphicsLayer { alpha = bright }.then(base) else base, horizontalAlignment = align) {
     when (st) {
         ClockStyle.STACKED -> StackedClock(th, time, date)
         ClockStyle.ANALOG -> AnalogClock(th, now, time, date, numerals = false)

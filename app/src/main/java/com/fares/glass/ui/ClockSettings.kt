@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
  */
 object ClockSettings {
     /** Number of rows under the style tiles (see [cycle] and [rows]). */
-    const val ROWS = 9
+    const val ROWS = 11
 
     /** Clock size: 0 small, 1 medium, 2 large, 3 extra large. */
     var size by mutableIntStateOf(1)
@@ -47,6 +47,16 @@ object ClockSettings {
     var drawerAnim by mutableIntStateOf(0)
         private set
 
+    /** Shadow behind the clock: 0 off, 1 light, 2 normal, 3 strong, 4 extra strong. */
+    var shadow by mutableIntStateOf(2)
+        private set
+
+    /** How bright the clock is: 0 = 100%, 1 = 80%, 2 = 60%, 3 = 40%. */
+    var luminance by mutableIntStateOf(0)
+        private set
+
+    val brightness: Float get() = listOf(1f, 0.8f, 0.6f, 0.4f)[luminance]
+
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -61,12 +71,15 @@ object ClockSettings {
         seconds = p.getBoolean("seconds", false)
         hours = p.getInt("hours", 0).coerceIn(0, 2)
         drawerAnim = p.getInt("drawerAnim", 0).coerceIn(0, 1)
+        shadow = p.getInt("shadow", 2).coerceIn(0, 4)
+        luminance = p.getInt("luminance", 0).coerceIn(0, 3)
     }
 
     private fun save() {
         prefs?.edit()
             ?.putInt("size", size)?.putInt("color", color)?.putInt("font", font)?.putInt("weight", weight)
             ?.putBoolean("showDate", showDate)?.putBoolean("seconds", seconds)?.putInt("hours", hours)?.putInt("drawerAnim", drawerAnim)
+            ?.putInt("shadow", shadow)?.putInt("luminance", luminance)
             ?.apply()
     }
 
@@ -114,8 +127,11 @@ object ClockSettings {
             5 -> seconds = !seconds
             6 -> hours = (hours + 1) % 3
             7 -> drawerAnim = (drawerAnim + 1) % 2
+            8 -> shadow = (shadow + 1) % 5
+            9 -> luminance = (luminance + 1) % 4
             else -> {
                 size = 1; color = 0; font = 0; weight = 2; showDate = true; seconds = false; hours = 0; drawerAnim = 0
+                shadow = 2; luminance = 0
             }
         }
         save()
@@ -131,6 +147,8 @@ object ClockSettings {
         "Seconds" to if (seconds) "On" else "Off",
         "Time format" to listOf("System", "12-hour", "24-hour")[hours],
         "Drawer animation" to listOf("Stack under", "Fade only")[drawerAnim],
+        "Shadow strength" to listOf("Off", "Light", "Normal", "Strong", "Extra strong")[shadow],
+        "Luminance" to listOf("100%", "80%", "60%", "40%")[luminance],
         "Reset clock" to "OK",
     )
 }
