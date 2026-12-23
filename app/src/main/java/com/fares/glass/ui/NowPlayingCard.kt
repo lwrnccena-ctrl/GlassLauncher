@@ -183,6 +183,51 @@ private fun WideBody(focus: Int) {
     }
 }
 
+/** The home screen player: no glass tile, just the cover, names, buttons and progress line. */
+@Composable
+fun BarePlayer(focus: Int, modifier: Modifier = Modifier) {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(NowPlaying.active) {
+        while (NowPlaying.active) {
+            now = SystemClock.elapsedRealtime()
+            delay(1000)
+        }
+    }
+    val soft = Color.White.copy(alpha = 0.75f)
+    Column(modifier.width(340.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val art = NowPlaying.art
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.15f))) {
+                if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    NowPlaying.title.ifBlank { "Now playing" }, style = txt(Color.White, 15.sp, FontWeight.SemiBold),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                BasicText(NowPlaying.artist, style = txt(soft, 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            MediaButton(Icons.Rounded.SkipPrevious, 24.dp, focus == 0)
+            MediaButton(if (NowPlaying.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 28.dp, focus == 1)
+            MediaButton(Icons.Rounded.SkipNext, 24.dp, focus == 2)
+        }
+        if (NowPlaying.durationMs > 0) {
+            Spacer(Modifier.height(8.dp))
+            // The line runs the full width, ending flush with the next button.
+            val pos = NowPlaying.position(now)
+            val fraction = (pos.toFloat() / NowPlaying.durationMs).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(2.dp))) {
+                Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(Color.White, RoundedCornerShape(2.dp)))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                BasicText(fmt(pos), style = txt(soft, 11.sp))
+                BasicText(fmt(NowPlaying.durationMs), style = txt(soft, 11.sp))
+            }
+        }
+    }
+}
+
 /**
  * Glass card with what is playing. It fades in and out by itself.
  * focus: -1 = none, 0 = previous, 1 = play/pause, 2 = next.

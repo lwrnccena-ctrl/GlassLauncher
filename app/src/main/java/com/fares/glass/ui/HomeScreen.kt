@@ -82,6 +82,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -1345,6 +1346,7 @@ fun HomeScreen(
                         }
                     }
                 }
+                AlbumHero(Features.music && !tvWallpaper && !DepthSettings.on)
                 backdrop.frosted?.let {
                     Image(
                         it, null, Modifier.fillMaxSize().graphicsLayer { alpha = blur },
@@ -1465,24 +1467,31 @@ fun HomeScreen(
                 }
                 // Now playing: visible while a music app is running (playing or paused).
                 // With the sky wallpaper it sits under the verse instead (see above).
-                if (!tvWallpaper && Features.music) {
-                    NowPlayingCard(
-                        backdrop, mediaFocus,
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 84.dp, end = Metrics.Margin)
-                            .layoutSlot(3)
-                            .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
-                            .graphicsLayer {
-                                compositingStrategy = CompositingStrategy.ModulateAlpha
-                                val p = drawerP()
-                                alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (mediaShown) 0f else 1f)
-                                if (slideOn) translationY = -p * 60.dp.toPx()
-                            }
-                            .onGloballyPositioned { if (!mediaShown) cardBounds = it.boundsInRoot() },
-                    )
-                }
             }
+            // Playback controls: above the dock's top-left corner, sliding down when the dock hides.
+            if (!tvWallpaper && Features.music && NowPlaying.active) {
+                val screenH = LocalConfiguration.current.screenHeightDp.dp
+                BarePlayer(
+                    mediaFocus,
+                    Modifier
+                        .offset {
+                            val up = topRowY - DockTop - 108.dp
+                            val down = screenH - 124.dp
+                            IntOffset(
+                                Metrics.RowStart.roundToPx(),
+                                (up + (down - up) * hideSlide - scroll.value.dp).roundToPx(),
+                            )
+                        }
+                        .layoutSlot(3)
+                        .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
+                        .graphicsLayer {
+                            val p = drawerP()
+                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (mediaShown) 0f else 1f)
+                        }
+                        .onGloballyPositioned { if (!mediaShown) cardBounds = it.boundsInRoot() },
+                )
+            }
+
             if (DockSettings.dockOn && dockAlpha > 0f) {
                 Glass(
                     backdrop,
