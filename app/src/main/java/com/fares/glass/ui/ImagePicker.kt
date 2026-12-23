@@ -64,7 +64,10 @@ import kotlin.math.roundToInt
  * Needs the photo permission (READ_EXTERNAL_STORAGE, or READ_MEDIA_IMAGES on Android 13+) in the manifest.
  */
 object ImagePicker {
-    enum class Kind { Background, Cutout }
+    enum class Kind { Background, Cutout, Slides }
+
+    /** Photos ticked for "My photos", in the order they were picked. */
+    val chosen = androidx.compose.runtime.mutableStateListOf<Long>()
 
     class Item(val uri: Uri, val id: Long)
 
@@ -97,6 +100,7 @@ object ImagePicker {
         kind = k
         onDone = done
         index = 0
+        chosen.clear()
         items = emptyList()
         busy = true
         visible = true
@@ -133,6 +137,27 @@ object ImagePicker {
         val app = context.applicationContext
         val item = items.getOrNull(index - 1)
         val k = kind
+        if (k == Kind.Slides) {
+            if (item != null) {
+                if (!chosen.remove(item.id)) chosen.add(item.id)
+                return
+            }
+            // "Done" with nothing ticked just closes.
+            if (chosen.isEmpty()) {
+                close()
+                return
+            }
+            busy = true
+            val picks = chosen.mapNotNull { id -> items.firstOrNull { it.id == id } }
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { saveSlides(app, picks) }
+                busy = false
+                visible = false
+                if (ok) onDone?.invoke()
+                else Toast.makeText(app, "Couldn't read those pictures", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         busy = true
         scope.launch {
             val ok = withContext(Dispatchers.IO) { if (item == null) clear(app, k) else save(app, item, k) }
@@ -174,6 +199,22 @@ object ImagePicker {
         } catch (e: Exception) {
             false
         }
+    }
+
+    private fun saveSlides(context: Context, picks: List<Item>): Boolean {
+        val dir = SlideSettings.folder(context)
+        dir.deleteRecursively()
+        dir.mkdirs()
+        var saved = 0
+        for (item in picks) {
+            val ok = runCatching {
+                val bmp = decode(context, item.uri, 1920, 1080) ?: return@runCatching false
+                FileOutputStream(File(dir, "%03d.jpg".format(saved))).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                true
+            }.getOrDefault(false)
+            if (ok) saved++
+        }
+        return saved > 0
     }
 
     // ---- Reading photos ----
@@ -246,11 +287,12 @@ fun ImagePickerOverlay(backdrop: Backdrop) {
         Glass(backdrop, Modifier.width(760.dp), RoundedCornerShape(32.dp), tint = Color.White.copy(alpha = 0.10f)) {
             Column(Modifier.padding(24.dp)) {
                 BasicText(
-                    if (background) "Choose background" else "Choose cutout",
+                    if (ImagePicker.kind == ImagePicker.Kind.Slides) "My photos" else if (background) "Choose background" else "Choose cutout",
                     style = txt(Color.White, 22.sp, FontWeight.Bold),
                 )
                 BasicText(
-                    if (background) "The first cell restores the default wallpaper" else "The first cell removes the cutout",
+                    if (ImagePicker.kind == ImagePicker.Kind.Slides) "Press OK on each photo to tick it, then choose Done"
+                    else if (background) "The first cell restores the default wallpaper" else "The first cell removes the cutout",
                     style = txt(Color.White.copy(alpha = 0.7f), 14.sp, FontWeight.Medium),
                 )
                 Spacer(Modifier.height(14.dp))
@@ -291,12 +333,22 @@ private fun PickerCell(i: Int, selected: Boolean, background: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         if (item == null) {
-            BasicText(if (background) "Default" else "No cutout", style = txt(Color.White, 14.sp, FontWeight.SemiBold))
+            BasicText(
+                if (ImagePicker.kind == ImagePicker.Kind.Slides) "Done (${ImagePicker.chosen.size})" else if (background) "Default" else "No cutout",
+                style = txt(Color.White, 14.sp, FontWeight.SemiBold))
         } else {
             val bmp by produceState<ImageBitmap?>(null, item.id) {
                 value = withContext(Dispatchers.IO) { ImagePicker.thumb(context, item) }?.asImageBitmap()
             }
             bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            val order = ImagePicker.chosen.indexOf(item.id)
+            if (order >= 0) {
+                BasicText(
+                    "\u2713 ${order + 1}",
+                    Modifier.align(Alignment.TopEnd).background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                    style = txt(Color.White, 13.sp, FontWeight.Bold),
+                )
+            }
         }
     }
 }

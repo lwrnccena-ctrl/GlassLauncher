@@ -192,8 +192,11 @@ fun HomeScreen(
     androidx.compose.runtime.LaunchedEffect(DockSettings.iconStyle) { repo.rebuildTiles() }
     // The video wallpaper (res/raw/wallpaper_video.mp4). Simple mode (depth wallpaper) wins over it.
     val videoOn = VideoSettings.on && !DepthSettings.on
+    val photosContext = LocalContext.current
+    remember { SlideSettings.load(photosContext); true }
+    val photosOn = SlideSettings.on && !DepthSettings.on && !videoOn
     // The living-room layout (verse column, lyrics on the TV) is not used with the video or the depth wallpaper.
-    val tvWallpaper = tvWallpaper && !DepthSettings.on && !videoOn
+    val tvWallpaper = tvWallpaper && !DepthSettings.on && !videoOn && !photosOn
     // Simple mode shows the weather under its big clock, so the weather pill at the top is switched off there.
     val weatherOn = Features.weather && !DepthSettings.on
     // With Favorites row on, the apps pinned from the long-press menu come first, so they fill the dock.
@@ -1347,6 +1350,8 @@ fun HomeScreen(
                 }
             } else if (videoOn) {
                 // The video wallpaper is drawn behind the scene (see above), so nothing is drawn here.
+            } else if (photosOn) {
+                SlideSettings.Wallpaper(Modifier.fillMaxSize())
             } else {
                 if (wallpaper != null && wallpaper === com.fares.glass.gfx.McSettings.shown) {
                     SceneWipe(wallpaper, com.fares.glass.gfx.McSettings.raining, Modifier.fillMaxSize())

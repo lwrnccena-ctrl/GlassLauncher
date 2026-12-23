@@ -628,7 +628,7 @@ class ControlCenter(
         pendingPick?.let { kind ->
             pendingPick = null
             if (ImagePicker.hasPermission(context)) {
-                ImagePicker.show(context, kind) { reloadDepth() }
+                ImagePicker.show(context, kind) { picked(kind) }
             } else {
                 toast("Photo access is needed. Run: adb shell pm grant ${context.packageName} ${ImagePicker.permission()}")
             }
@@ -870,8 +870,9 @@ class ControlCenter(
         packKeys = packs.keys.toList()
         val count = Wallpapers.count(context)
         // The normal wallpapers, then "Auto" (living room), "Desk", the video and the Ambient Minecraft.
-        wallpaperNames = List(count + 4) { i ->
+        wallpaperNames = List(count + 5) { i ->
             when (i) {
+                count + 4 -> "My photos"
                 count + 3 -> "Ambient Minecraft"
                 count -> "Auto (sky & weather)"
                 count + 1 -> "Desk (time & weather)"
@@ -1017,13 +1018,22 @@ class ControlCenter(
      * Opens the in-app picture picker (a grid of the photos on the TV). It needs the photo permission:
      * the first time it is asked for, and the picker opens as soon as it is granted.
      */
+    private fun picked(kind: ImagePicker.Kind) {
+        if (kind != ImagePicker.Kind.Slides) {
+            reloadDepth()
+            return
+        }
+        VideoSettings.set(context, false)
+        SlideSettings.set(context, true)
+    }
+
     private fun openPicker(kind: ImagePicker.Kind) {
         if (!ImagePicker.hasPermission(context)) {
             pendingPick = kind
             onRequestPermissions(arrayOf(ImagePicker.permission()))
             return
         }
-        ImagePicker.show(context, kind) { reloadDepth() }
+        ImagePicker.show(context, kind) { picked(kind) }
     }
 
     /** A picture was saved: switching Simple mode off and on makes the home screen read it again. */
@@ -1065,6 +1075,11 @@ class ControlCenter(
      */
     private fun setWallpaper(i: Int) {
         val n = Wallpapers.count(context) + 1 // the normal wallpapers + "Auto"
+        if (i == n + 3) { // My photos: OK opens the picker (again, to change them)
+            openPicker(ImagePicker.Kind.Slides)
+            return
+        }
+        SlideSettings.set(context, false)
         if (i == n + 1) { // Video
             // Already the wallpaper: OK again lets you choose which video.
             if (VideoSettings.active) { openVideoPicker(); return }
@@ -1086,6 +1101,7 @@ class ControlCenter(
     /** Which card is in use: a normal wallpaper, Auto (living room), Desk or the video. */
     private fun currentWallpaper(): Int {
         val count = Wallpapers.count(context)
+        if (SlideSettings.on) return count + 4
         if (VideoSettings.on) return count + 2
         val i = repo.wallpaperIndex % (count + 1)
         if (i == count && DeskSettings.on) return count + 1
@@ -2297,11 +2313,11 @@ class ControlCenter(
     /** A small copy of the real wallpaper [i]: the presets, then Auto, Desk, Video, Minecraft. */
     @Composable
     private fun WallpaperPreview(i: Int, modifier: Modifier) {
-        val count = wallpaperNames.size - 4
+        val count = wallpaperNames.size - 5
         val now = System.currentTimeMillis()
         val (rise, set) = WeatherRepository.fallbackTimes()
         val phase = SkyWallpaper.phase(now, rise, set)
-        val key = "${i}_${count}_${phase}_${VideoSettings.customUri}_${DeskPictures.signature()}"
+        val key = "${i}_${count}_${SlideSettings.files(context).firstOrNull()?.lastModified()}_${phase}_${VideoSettings.customUri}_${DeskPictures.signature()}"
         val image by produceState(thumbs[key], key) {
             value = thumbs[key] ?: thumbLock.withLock {
                 withContext(Dispatchers.Default) {
@@ -2311,6 +2327,7 @@ class ControlCenter(
                             1 -> DeskWallpaper.render(phase, false, DeskPictures.load(context))
                             2 -> videoFrame()
                             3 -> McWallpaper.loadValley(context, phase, false)
+                            4 -> SlideSettings.files(context).firstOrNull()?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
                             else -> Wallpapers.load(context, i)
                         }
                         full?.let { Bitmap.createScaledBitmap(it, 320, 180, true).asImageBitmap() }
