@@ -7,6 +7,16 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.KeyEvent
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.ContentScale
@@ -71,6 +81,7 @@ object Folders {
     private var closing by mutableStateOf(false)
     private var index by mutableIntStateOf(0)
     private var okDown = false
+    private var nudge by mutableStateOf(Nudge(0, 0, 0))
 
     /** Where the opened folder tile is, in dp: the panel morphs out of it and back into it. */
     var fromX = 0f
@@ -181,7 +192,13 @@ object Folders {
         val first = down && e.repeatCount == 0
         val count = if (choosing != null) list.size + 1 else members(repo).size
         fun step(d: Int) {
-            if (down) index = (index + d).coerceIn(0, (count - 1).coerceAtLeast(0))
+            if (!down) return
+            val next = (index + d).coerceIn(0, (count - 1).coerceAtLeast(0))
+            if (next != index && openId != null) {
+                val dx = if (d == 1 || d == -1) d else 0
+                nudge = Nudge(dx, if (dx == 0) d.coerceIn(-1, 1) else 0, nudge.tick + 1)
+            }
+            index = next
         }
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (openId != null) step(-1)
@@ -210,17 +227,55 @@ object Folders {
         return true
     }
 
+    /** The folder's background in the chosen icon style (Logo only has none). */
+    private fun plate(c: Canvas, paint: Paint, style: Int) {
+        fun fill(color: Long, l: Float, t: Float, r: Float, b: Float, round: Float) {
+            paint.color = color.toInt()
+            c.drawRoundRect(RectF(l, t, r, b), round, round, paint)
+        }
+        // Rug-like stepped corners, like Cozy Block.
+        fun stepped(color: Long, inset: Int, drop: Int) {
+            paint.color = color.toInt()
+            val rows = 22 - 2 * inset
+            val steps = intArrayOf(3, 1, 1)
+            for (row in 0 until rows) {
+                val e = minOf(row, rows - 1 - row)
+                val x = (inset + if (e < 3) steps[e] else 0) * 9f
+                val y = (inset + row + drop) * 9f
+                c.drawRect(x, y, 360f - x, y + 9.5f, paint)
+            }
+        }
+        when (style) {
+            1 -> {
+                fill(0x99FFFFFF, 0f, 0f, 360f, 216f, 44f)
+                fill(0x55FFFFFF, 6f, 6f, 354f, 210f, 40f)
+            }
+            2 -> {
+                fill(0xFF222222, 0f, 0f, 360f, 216f, 0f)
+                fill(0xFF8A8A8A, 9f, 9f, 351f, 207f, 0f)
+                fill(0xFF5E5E5E, 18f, 18f, 351f, 207f, 0f)
+            }
+            3 -> {
+                stepped(0xFF704226, 0, 2)
+                stepped(0xFFF6EAD0, 0, 0)
+                stepped(0xFF7A4E34, 1, 0)
+            }
+            4 -> {}
+            else -> fill(0x78FFFFFF, 0f, 0f, 360f, 216f, 44f)
+        }
+    }
+
     /** Draws each folder tile: frosted white with small icons of the apps inside. */
     @Composable
     fun Tiles(repo: AppRepository) {
         val icons = list.map { folder -> folder.id to folder.pkgs.mapNotNull { repo.visuals[it]?.tile }.take(6) }
-        LaunchedEffect(icons) {
+        val style = DockSettings.iconStyle
+        LaunchedEffect(icons, style) {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             for ((id, minis) in icons) {
                 val bmp = Bitmap.createBitmap(360, 216, Bitmap.Config.ARGB_8888)
                 val c = Canvas(bmp)
-                paint.color = android.graphics.Color.argb(120, 255, 255, 255)
-                c.drawRoundRect(RectF(0f, 0f, 360f, 216f), 44f, 44f, paint)
+                plate(c, paint, style)
                 paint.color = android.graphics.Color.BLACK
                 minis.forEachIndexed { i, mini ->
                     val x = 24f + (i % 3) * 108f
@@ -268,10 +323,29 @@ object Folders {
             contentAlignment = Alignment.Center,
         ) {
             val fade = Modifier.graphicsLayer { alpha = (p.value * 2f - 1f).coerceIn(0f, 1f) }
+            val style = DockSettings.iconStyle
+            val shape = RoundedCornerShape(if (style == 2) 4.dp else if (style == 3) 22.dp else 36.dp)
+            val fill = when (style) {
+                1 -> Color.White.copy(alpha = 0.12f)
+                2 -> Color(0xDD3A3A3A)
+                3 -> Color(0xEE5A3A28)
+                4 -> Color.Black.copy(alpha = 0.22f)
+                else -> Color.White.copy(alpha = 0.18f)
+            }
+            val edge = when (style) {
+                1 -> Modifier.border(1.dp, Color.White.copy(alpha = 0.55f), shape)
+                2 -> Modifier.border(4.dp, Color(0xFF151515), shape)
+                3 -> Modifier.border(4.dp, Color(0xFFF6EAD0), shape)
+                else -> Modifier
+            }
+            // Always room for three rows of three, however few apps there are.
+            val width = Metrics.TileW * 3 + 40.dp * 2 + 56.dp
+            val rowHeight = Metrics.TileH + 42.dp
+            val height = rowHeight * 3 + 44.dp
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 BasicText(folder?.name ?: "Add to folder", fade, style = txt(Color.White, 30.sp, FontWeight.SemiBold))
-                Spacer(Modifier.height(18.dp))
-                Box {
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.width(width).height(height)) {
                     Box(
                         Modifier.matchParentSize()
                             .graphicsLayer {
@@ -282,15 +356,17 @@ object Folders {
                                 translationY = (fromY - screen.screenHeightDp / 2f).dp.toPx() * (1f - t)
                                 alpha = (t * 2f).coerceIn(0f, 1f)
                             }
-                            .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(36.dp)),
+                            .background(fill, shape)
+                            .then(edge),
                     )
-                    Column(
-                        Modifier.padding(24.dp).then(if (folder == null) fade else Modifier),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        if (folder == null) {
-                            val names = list.map { it.name } + "New folder"
-                            val start = (index / 6) * 6
+                    if (folder == null) {
+                        val names = list.map { it.name } + "New folder"
+                        val start = (index / 6) * 6
+                        Column(
+                            Modifier.fillMaxSize().padding(28.dp).then(fade),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             names.drop(start).take(6).forEachIndexed { i, name ->
                                 val on = index == start + i
                                 BasicText(
@@ -301,70 +377,90 @@ object Folders {
                                     style = txt(if (on) Color.Black else Color.White, 17.sp, FontWeight.SemiBold),
                                 )
                             }
-                        } else {
-                            // Nine apps to a page, three in a row.
-                            val start = (index / 9) * 9
-                            members(repo).drop(start).take(9).chunked(3).forEachIndexed { r, row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                    row.forEachIndexed { i, app -> Cell(repo, app, index == start + r * 3 + i, r * 3 + i) { p.value } }
+                        }
+                    } else {
+                        val apps = members(repo)
+                        AnimatedContent(
+                            index / 9,
+                            Modifier.fillMaxSize(),
+                            transitionSpec = {
+                                val way = if (targetState > initialState) 1 else -1
+                                (slideInHorizontally(tween(320)) { way * it } + fadeIn(tween(320))) togetherWith
+                                    (slideOutHorizontally(tween(320)) { -way * it } + fadeOut(tween(320)))
+                            },
+                            label = "folderPage",
+                        ) { page ->
+                            Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 22.dp)) {
+                                apps.drop(page * 9).take(9).chunked(3).forEachIndexed { r, row ->
+                                    Row(Modifier.height(rowHeight), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                                        row.forEachIndexed { i, app ->
+                                            val slot = r * 3 + i
+                                            Cell(repo, app, index == page * 9 + slot, slot, backdrop) { p.value }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                // Page dots, and a hint.
+                val pages = if (folder == null) 1 else (members(repo).size + 8) / 9
+                Row(fade.height(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (pages > 1) repeat(pages) {
+                        Box(Modifier.width(8.dp).height(8.dp).background(Color.White.copy(alpha = if (it == index / 9) 1f else 0.35f), CircleShape))
+                    }
+                }
                 if (folder != null) {
-                    Spacer(Modifier.height(12.dp))
                     BasicText("Hold OK to remove an app", fade, style = txt(Color.White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium))
                 }
             }
         }
     }
 
-    /** One app: it flies from its mini place on the folder tile to its place in the grid. */
+    /** One app: it flies out of the folder tile, then moves and springs exactly like a home screen app. */
     @Composable
-    private fun Cell(repo: AppRepository, app: AppEntry, on: Boolean, slot: Int, progress: () -> Float) {
+    private fun Cell(
+        repo: AppRepository, app: AppEntry, on: Boolean, slot: Int, backdrop: Backdrop, progress: () -> Float,
+    ) {
         var center by remember { mutableStateOf<Offset?>(null) }
-        val grow by animateFloatAsState(if (on) 1.14f else 1f, spring(dampingRatio = 0.65f, stiffness = 500f), label = "folderFocus")
-        val shape = if (DockSettings.iconStyle < 3) Modifier.clip(TileShape) else Modifier
         // The first six have a mini icon on the folder tile; the rest come out of its middle.
         val miniX = if (slot < 6) (24f + (slot % 3) * 108f + 48f) / 360f - 0.5f else 0f
         val miniY = if (slot < 6) (36f + (slot / 3) * 80f + 29f) / 216f - 0.5f else 0f
-        Column(Modifier.width(140.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // This outer box never moves, so it measures where the icon ends up.
+        // This outer box never moves, so it measures where the icon ends up.
+        Box(
+            Modifier.width(Metrics.TileW).height(Metrics.TileH).zIndex(if (on) 1f else 0f)
+                .onGloballyPositioned { center = it.boundsInRoot().center },
+        ) {
             Box(
-                Modifier.width(132.dp).aspectRatio(5f / 3f).onGloballyPositioned {
-                    val r = it.boundsInRoot()
-                    center = r.center
-                    if (on) selected = android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+                Modifier.fillMaxSize().graphicsLayer {
+                    val t = progress()
+                    val end = center
+                    val small = 96f / 360f
+                    scaleX = small + (1f - small) * t
+                    scaleY = small + (1f - small) * t
+                    if (end != null) {
+                        translationX = (fromX.dp.toPx() + miniX * Metrics.TileW.toPx() - end.x) * (1f - t)
+                        translationY = (fromY.dp.toPx() + miniY * Metrics.TileH.toPx() - end.y) * (1f - t)
+                    }
+                    alpha = if (end == null) 0f else if (slot < 6) 1f else t.coerceIn(0f, 1f)
                 },
             ) {
-                Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        val t = progress()
-                        val end = center
-                        val small = Metrics.TileW.toPx() * (96f / 360f) / 132.dp.toPx()
-                        val size = small + (grow - small) * t
-                        scaleX = size
-                        scaleY = size
-                        if (end != null) {
-                            translationX = (fromX.dp.toPx() + miniX * Metrics.TileW.toPx() - end.x) * (1f - t)
-                            translationY = (fromY.dp.toPx() + miniY * Metrics.TileH.toPx() - end.y) * (1f - t)
-                        }
-                        alpha = if (end == null) 0f else if (slot < 6) 1f else t.coerceIn(0f, 1f)
-                    }.then(shape),
-                ) {
-                    repo.visuals[app.pkg]?.let { Image(it.tile, null, Modifier.fillMaxSize()) }
-                }
+                AppTile(
+                    entry = app,
+                    visual = repo.visuals[app.pkg],
+                    focused = on,
+                    pressed = false,
+                    jiggling = false,
+                    showLabel = progress() > 0.8f && DockSettings.label != 0,
+                    labelAlways = DockSettings.label == 2,
+                    locked = DockSettings.isLocked(app.pkg),
+                    nudge = nudge,
+                    backdrop = backdrop,
+                    modifier = Modifier,
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            BasicText(
-                app.label,
-                Modifier.graphicsLayer { alpha = (progress() * 2f - 1f).coerceIn(0f, 1f) },
-                style = txt(Color.White.copy(alpha = if (on) 1f else 0.7f), 13.sp, FontWeight.Medium),
-                maxLines = 1,
-            )
         }
-        // Keep the launch position right when the selection moves.
         LaunchedEffect(on, center) {
             val c = center
             if (on && c != null) {
