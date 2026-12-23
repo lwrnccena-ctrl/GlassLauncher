@@ -51,7 +51,7 @@ fun AlbumHero(allowed: Boolean) {
     // Stays composed while hidden, so it still knows the previous cover.
     if (picture != null) {
         Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-            SceneWipe(picture, false, Modifier.fillMaxSize())
+            SceneWipe(picture, false, Modifier.fillMaxSize(), fromRight = true)
             // Darker towards the bottom, so the controls and the dock stay readable.
             Box(
                 Modifier.fillMaxSize().background(

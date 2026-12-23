@@ -59,7 +59,7 @@ private fun Scene(image: ImageBitmap, rain: Boolean, modifier: Modifier) {
 
 /** Changes the Ambient Minecraft scene with a soft wipe from left to right. */
 @Composable
-fun SceneWipe(image: ImageBitmap, rain: Boolean, modifier: Modifier = Modifier) {
+fun SceneWipe(image: ImageBitmap, rain: Boolean, modifier: Modifier = Modifier, fromRight: Boolean = false) {
     var current by remember { mutableStateOf(image to rain) }
     var previous by remember { mutableStateOf<Pair<ImageBitmap, Boolean>?>(null) }
     val progress = remember { Animatable(1f) }
@@ -72,7 +72,7 @@ fun SceneWipe(image: ImageBitmap, rain: Boolean, modifier: Modifier = Modifier) 
             previous = null
         }
     }
-    val edges = remember { edgeMap() }
+    val edges = remember { edgeMap().let { e -> if (fromRight) FloatArray(e.size) { e[it - it % W + (W - 1 - it % W)] } else e } }
     val lo = remember { edges.minOrNull() ?: 0f }
     val hi = remember { edges.maxOrNull() ?: 1f }
     val pixels = remember { IntArray(W * H) }
