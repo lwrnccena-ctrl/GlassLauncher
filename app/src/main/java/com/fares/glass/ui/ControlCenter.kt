@@ -496,6 +496,12 @@ class ControlCenter(
     private var personalCat by mutableIntStateOf(0)
     /** 0 = the left list has the focus, 1 = the choices on the right have it. */
     private var personalZone by mutableIntStateOf(0)
+    /** Settings page: -1 = the front page, 0 = Personalization, 1..5 = the other categories. */
+    private var group by mutableIntStateOf(-1)
+    private var frontRow by mutableIntStateOf(0)
+    private var groupRow by mutableIntStateOf(0)
+    /** Wi-Fi, Bluetooth and ADB pages opened from Settings go back to Settings. */
+    private var fromSettings = false
     /** Selected choice on the right. */
     private var paneIndex by mutableIntStateOf(0)
 
@@ -654,13 +660,14 @@ class ControlCenter(
     }
 
     fun open(target: CcPage) {
+        fromSettings = false
         when (target) {
             CcPage.Personalization -> openPersonalization(0)
             CcPage.Wallpapers -> openPersonalization(0)
             CcPage.Icons -> openPersonalization(1)
             CcPage.Clock -> openPersonalization(2)
             CcPage.Widgets -> openPersonalization(3)
-            CcPage.GlassSettings -> openPersonalization(0)
+            CcPage.GlassSettings -> openGlassSettings()
             else -> {
                 page = target
                 index = if (target == CcPage.Bluetooth) BLUETOOTH else 0
@@ -679,6 +686,7 @@ class ControlCenter(
     }
 
     fun close() {
+        fromSettings = false
         wifi.stop()
         bt.stop()
         passwordFor = null
@@ -691,6 +699,8 @@ class ControlCenter(
 
     private fun openGlassSettings() {
         openPersonalization(0)
+        group = -1
+        frontRow = 0
     }
 
     private fun selectGlass() {
@@ -700,6 +710,78 @@ class ControlCenter(
     private fun moveGlass(dx: Int, dy: Int) {
         if (dx < 0) { page = CcPage.Main; return }
         if (dy != 0) glassIndex = (glassIndex + dy).coerceIn(0, 1)
+    }
+
+    // ---- Settings categories ----
+
+    private class SetRow(
+        val title: String,
+        val status: String,
+        val adjust: ((Int) -> Unit)? = null,
+        val run: () -> Unit,
+    )
+
+    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "System")
+    private val groupHints = listOf("Look and layout", "Home button, overlay", "Wi-Fi, Bluetooth, Miracast",
+        "Brightness, volume, dim", "Hidden apps, access", "Update, ADB")
+
+    private fun subPage(open: () -> Unit) {
+        open()
+        fromSettings = true
+    }
+
+    private fun leaveDetail() {
+        forgetArmed = null
+        page = if (fromSettings) CcPage.Personalization else CcPage.Main
+        fromSettings = false
+    }
+
+    private fun groupRows(g: Int): List<SetRow> {
+        fun adb(title: String) = SetRow(title, "Set up") { subPage { openAdb() } }
+        return when (g) {
+            1 -> listOf(adb("Home button"), adb("Control Center overlay"), adb("Default launcher"), adb("Recent apps previews"))
+            2 -> listOf(
+                SetRow("Wi-Fi", "") { subPage { open(CcPage.Wifi) } },
+                SetRow("Bluetooth", "") { subPage { open(CcPage.Bluetooth) } },
+                SetRow("Miracast", "") { openMiracast() },
+            )
+            3 -> listOf(
+                SetRow("Brightness", if (levels.canSetBrightness) "Left / Right" else "No access", { levels.adjustBrightness(it) }) {},
+                SetRow("Volume", "Left / Right", { levels.adjustVolume(it) }) { levels.toggleMute() },
+                SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
+            )
+            4 -> listOf(
+                SetRow("Hidden apps", "${repo.hiddenCount} hidden, OK shows all") { repo.unhideAll() },
+                adb("Secure settings"), adb("Media listener"), adb("Location"), adb("Brightness access"),
+            )
+            5 -> listOf(
+                SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { checkUpdate() },
+                SetRow("ADB connection", "") { subPage { openAdb() } },
+            )
+            else -> emptyList()
+        }
+    }
+
+    private fun selectGroup() {
+        if (group < 0) {
+            if (frontRow == 0) openPersonalization(0) else {
+                group = frontRow
+                groupRow = 0
+            }
+        } else {
+            groupRows(group).getOrNull(groupRow)?.run?.invoke()
+        }
+    }
+
+    private fun moveGroup(dx: Int, dy: Int) {
+        if (group < 0) {
+            if (dy != 0) frontRow = (frontRow + dy).coerceIn(0, groupNames.lastIndex)
+            else if (dx > 0) selectGroup()
+            return
+        }
+        val rows = groupRows(group)
+        if (dy != 0) groupRow = (groupRow + dy).coerceIn(0, rows.lastIndex)
+        else rows.getOrNull(groupRow)?.adjust?.invoke(dx)
     }
 
     // ---- Check for update ----
@@ -800,6 +882,8 @@ class ControlCenter(
         personalCat = category
         personalZone = 0
         paneIndex = 0
+        group = 0
+        fromSettings = false
         page = CcPage.Personalization
     }
 
@@ -835,8 +919,8 @@ class ControlCenter(
     private fun movePersonal(dx: Int, dy: Int) {
         if (personalZone == 0) {
             when {
-                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 9)
-                dx > 0 -> if (personalCat != 9) enterPane()
+                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 8)
+                dx > 0 -> enterPane()
                 dx < 0 -> Unit // only Back leaves Settings
             }
             return
@@ -875,7 +959,7 @@ class ControlCenter(
     }
 
     private fun selectPersonal() {
-        if (personalZone == 0) { if (personalCat == 9) checkUpdate() else enterPane(); return }
+        if (personalZone == 0) { enterPane(); return }
         when (personalCat) {
             8 -> if (paneIndex == 0) {
                 context.startActivity(
@@ -1491,16 +1575,19 @@ class ControlCenter(
                     when (page) {
                         CcPage.Main -> selectMain()
                         CcPage.GlassSettings -> selectGlass()
-                        CcPage.Personalization -> selectPersonal()
+                        CcPage.Personalization -> if (group == 0) selectPersonal() else selectGroup()
                         else -> selectDetail()
                     }
                 }
             AndroidKey.KEYCODE_BACK -> if (e.repeatCount == 0) {
                 when (page) {
                     CcPage.Main -> close()
-                    CcPage.Personalization ->
-                        if (personalZone == 1) personalZone = 0 else close()
-                    else -> { page = CcPage.Main; forgetArmed = null }
+                    CcPage.Personalization -> when {
+                        group == 0 && personalZone == 1 -> personalZone = 0
+                        group >= 0 -> group = -1
+                        else -> close()
+                    }
+                    else -> leaveDetail()
                 }
             }
             AndroidKey.KEYCODE_MENU -> if (e.repeatCount == 0) close()
@@ -1508,8 +1595,8 @@ class ControlCenter(
                 when (page) {
                     CcPage.Main -> moveMain(dx, dy)
                     CcPage.GlassSettings -> moveGlass(dx, dy)
-                    CcPage.Personalization -> movePersonal(dx, dy)
-                    else -> if (dx < 0) { page = CcPage.Main; forgetArmed = null } else if (dy != 0) moveDetail(dy)
+                    CcPage.Personalization -> if (group == 0) movePersonal(dx, dy) else moveGroup(dx, dy)
+                    else -> if (dx < 0) leaveDetail() else if (dy != 0) moveDetail(dy)
                 }
             }
         }
@@ -1923,6 +2010,27 @@ class ControlCenter(
                 8 -> {
                     line(27f, 68f, 45f, 22f, 6f); line(45f, 22f, 63f, 68f, 6f); line(35f, 52f, 55f, 52f, 6f)
                 }
+                10 -> { dot(45f, 45f, 9f); block(20f, 20f, 50f, 50f, 16f, 5f); dot(32f, 32f, 4f); dot(58f, 58f, 4f) }
+                11 -> {
+                    dot(45f, 22f, 7f); line(24f, 36f, 66f, 36f, 6f); line(45f, 36f, 45f, 52f, 6f)
+                    line(45f, 52f, 34f, 72f, 6f); line(45f, 52f, 56f, 72f, 6f)
+                }
+                12 -> {
+                    dot(45f, 66f, 6f)
+                    line(32f, 52f, 45f, 45f); line(45f, 45f, 58f, 52f)
+                    line(22f, 40f, 45f, 28f); line(45f, 28f, 68f, 40f)
+                }
+                13 -> {
+                    dot(45f, 45f, 13f)
+                    line(45f, 17f, 45f, 24f); line(45f, 66f, 45f, 73f); line(17f, 45f, 24f, 45f); line(66f, 45f, 73f, 45f)
+                    line(25f, 25f, 30f, 30f); line(60f, 60f, 65f, 65f); line(25f, 65f, 30f, 60f); line(60f, 30f, 65f, 25f)
+                }
+                14 -> { block(20f, 20f, 21f, 21f, 7f); block(49f, 20f, 21f, 21f, 7f); block(20f, 49f, 21f, 21f, 7f); block(49f, 49f, 21f, 21f, 7f, 5f) }
+                15 -> {
+                    drawCircle(silver, 18f * u, at(45f, 45f), style = androidx.compose.ui.graphics.drawscope.Stroke(9f * u))
+                    line(45f, 16f, 45f, 22f, 8f); line(45f, 68f, 45f, 74f, 8f); line(16f, 45f, 22f, 45f, 8f); line(68f, 45f, 74f, 45f, 8f)
+                    line(25f, 25f, 29f, 29f, 8f); line(61f, 61f, 65f, 65f, 8f); line(25f, 65f, 29f, 61f, 8f); line(61f, 29f, 65f, 25f, 8f)
+                }
                 else -> {
                     line(45f, 20f, 45f, 52f, 7f); line(32f, 40f, 45f, 53f, 7f); line(58f, 40f, 45f, 53f, 7f)
                     line(25f, 70f, 65f, 70f, 7f)
@@ -1940,7 +2048,6 @@ class ControlCenter(
         val icons = listOf(
             Icons.Rounded.Wallpaper, Icons.Rounded.Palette, Icons.Rounded.Schedule, Icons.Rounded.Widgets,
             Icons.Rounded.Animation, Icons.Rounded.Dock, Icons.Rounded.Photo, Icons.Rounded.OpenWith,
-            Icons.Rounded.SystemUpdate,
         )
         val widgetsOn = listOf(Features.verse, Features.music, Features.lyrics, Features.weather && !DepthSettings.on, Features.clock).count { it }
         val cats = listOf(
@@ -1953,7 +2060,6 @@ class ControlCenter(
             Triple("Simple mode", if (DepthSettings.on) "On" else "Off", WifiBlue),
             Triple("Layout", LayoutSettings.summary(), Green),
             Triple("Font", if (Typo.imported(context).exists()) "Imported" else "Default", Purple),
-            Triple("Check for update", updateStatus.ifEmpty { "Press OK to check" }, WifiBlue),
         )
         CompositionLocalProvider(LocalClear provides true, LocalSolid provides true) {
             Column(
@@ -1965,7 +2071,11 @@ class ControlCenter(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 BasicText(
-                    if (personalZone == 0) "Settings" else cats[personalCat].first,
+                    when {
+                        group < 0 -> "Settings"
+                        group == 0 && personalZone == 1 -> cats[personalCat].first
+                        else -> groupNames[group]
+                    },
                     style = txt(White, 28.sp, FontWeight.SemiBold),
                 )
                 Spacer(Modifier.height(16.dp))
@@ -1975,7 +2085,14 @@ class ControlCenter(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        PremiumIcon(personalCat, Modifier.size(168.dp))
+                        PremiumIcon(
+                            when {
+                                group < 0 -> 10 + frontRow
+                                group == 0 -> personalCat
+                                else -> 10 + group
+                            },
+                            Modifier.size(168.dp),
+                        )
                         Spacer(Modifier.height(16.dp))
                         val about = listOf(
                             "Choose the picture or video behind your home screen.",
@@ -1987,16 +2104,53 @@ class ControlCenter(
                             "A calmer home screen with fewer extras.",
                             "Move items and show or hide top bar icons.",
                             "Use your own .ttf or .otf file for the text.",
-                            updateStatus.ifEmpty { "Look on GitHub for a newer version of Glass." },
                         )
                         BasicText(
-                            about[personalCat], Modifier.widthIn(max = 280.dp).height(64.dp),
+                            when {
+                                group < 0 -> groupHints[frontRow]
+                                group == 0 -> about[personalCat]
+                                else -> groupHints[group]
+                            }, Modifier.widthIn(max = 280.dp).height(64.dp),
                             style = txt(White.copy(alpha = 0.65f), 14.sp, FontWeight.Medium)
                                 .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
                         )
                     }
-                    Box(Modifier.weight(1.2f).fillMaxHeight()) {
-                        if (personalZone == 0) {
+                    // The list morphs into the next page; the icon on the left morphs with it.
+                    androidx.compose.animation.AnimatedContent(
+                        group,
+                        Modifier.weight(1.2f).fillMaxHeight(),
+                        transitionSpec = {
+                            val from = if (targetState < 0) 1.08f else 0.86f
+                            val to = if (targetState < 0) 0.86f else 1.08f
+                            (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(360), initialScale = from)) togetherWith
+                                (fadeOut(tween(160)) + scaleOut(tween(300), targetScale = to))
+                        },
+                        label = "settingsPage",
+                    ) { g ->
+                    Box(Modifier.fillMaxSize()) {
+                        if (g != 0) {
+                            val scroll = rememberScrollState()
+                            val selected = if (g < 0) frontRow else groupRow
+                            LaunchedEffect(selected, scroll.maxValue) {
+                                val count = if (g < 0) groupNames.size else groupRows(g).size
+                                scroll.animateScrollTo(scroll.maxValue * selected / (count - 1).coerceAtLeast(1))
+                            }
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, WifiBlue)
+                                if (g < 0) {
+                                    groupNames.forEachIndexed { i, name ->
+                                        CategoryRow(tints[i], name, groupHints[i], frontRow == i, false)
+                                    }
+                                } else {
+                                    groupRows(g).forEachIndexed { i, r ->
+                                        CategoryRow(tints[g], r.title, r.status, groupRow == i, false)
+                                    }
+                                }
+                            }
+                        } else if (personalZone == 0) {
                             val scroll = rememberScrollState()
                             LaunchedEffect(personalCat, scroll.maxValue) {
                                 scroll.animateScrollTo(scroll.maxValue * personalCat / (cats.size - 1))
@@ -2025,6 +2179,7 @@ class ControlCenter(
                                 else -> AnimationsPane()
                             }
                         }
+                    }
                     }
                 }
             }
