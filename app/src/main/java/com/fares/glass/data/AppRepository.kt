@@ -122,6 +122,18 @@ class AppRepository(context: Context) {
         apps = apps.toMutableList().apply { add(to, removeAt(from)) }
     }
 
+    /** Moves the apps [moving] (one app, or a whole folder) past the apps [target]. */
+    fun moveBlock(moving: List<String>, target: List<String>) {
+        val from = apps.indexOfFirst { it.pkg in moving }
+        val to = apps.indexOfFirst { it.pkg in target }
+        if (from < 0 || to < 0 || moving.any { it in target }) return
+        val block = apps.filter { it.pkg in moving }
+        val rest = apps.filter { it.pkg !in moving }.toMutableList()
+        val first = rest.indexOfFirst { it.pkg in target }
+        rest.addAll(if (from < to) first + 1 else first, block)
+        apps = rest
+    }
+
     fun saveOrder() {
         val hidden = hidden()
         val order = apps.map { it.pkg } + installed.filter { it.pkg in hidden }.map { it.pkg }

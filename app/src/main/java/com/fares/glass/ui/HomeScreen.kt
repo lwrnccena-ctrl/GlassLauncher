@@ -196,11 +196,16 @@ fun HomeScreen(
     // Simple mode shows the weather under its big clock, so the weather pill at the top is switched off there.
     val weatherOn = Features.weather && !DepthSettings.on
     // With Favorites row on, the apps pinned from the long-press menu come first, so they fill the dock.
-    val apps: List<AppEntry> = if (DockSettings.favorites && DockSettings.pinned.isNotEmpty()) {
+    val shown: List<AppEntry> = if (DockSettings.favorites && DockSettings.pinned.isNotEmpty()) {
         val byPkg = repo.apps.associateBy { it.pkg }
         val front = DockSettings.pinned.mapNotNull { byPkg[it] }.take(Metrics.COLS)
         front + repo.apps.filter { a -> front.none { it.pkg == a.pkg } }
     } else repo.apps
+    // Folders: their apps are replaced by one folder tile, at the place of the first one.
+    val folderContext = LocalContext.current
+    remember { Folders.load(folderContext); true }
+    val apps = Folders.collapse(shown)
+    Folders.Tiles(repo)
     val density = LocalDensity.current
     val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
@@ -281,6 +286,7 @@ fun HomeScreen(
     }
     // The name keyboard was closed: the remote drives the home screen again.
     LaunchedEffect(editingName) { if (!editingName) focusRequester.requestFocus() }
+    LaunchedEffect(Folders.renaming) { if (Folders.renaming == null) focusRequester.requestFocus() }
     // The city picker is closed, or showing its list: the remote drives it (or the home screen) again.
     LaunchedEffect(locOpen, locTyping) { if (!locOpen || !locTyping) focusRequester.requestFocus() }
     // The card disappeared while it was selected: go back to the apps.
@@ -491,10 +497,16 @@ fun HomeScreen(
     val canMove = !(DockSettings.favorites && DockSettings.pinned.isNotEmpty())
     val menuKeys = buildList<String> {
         if (canMove) add("move")
-        add("hide")
-        add("info")
-        if (DockSettings.favorites) add("pin")
-        add("lock")
+        if (Folders.isFolder(focused)) {
+            add("rename")
+            add("delete")
+        } else {
+            add("folder")
+            add("hide")
+            add("info")
+            if (DockSettings.favorites) add("pin")
+            add("lock")
+        }
     }
     val menu = menuItemsFor(menuKeys, DockSettings.isPinned(focused?.pkg), DockSettings.isLocked(focused?.pkg))
 
@@ -582,7 +594,9 @@ fun HomeScreen(
 
     /** Opens an app; a locked one asks for the PIN first. */
     fun launchApp(entry: AppEntry, r: Rect) {
-        if (DockSettings.isLocked(entry.pkg)) {
+        if (Folders.isFolder(entry)) {
+            Folders.open(entry, with(density) { r.exactCenterX().toDp().value }, with(density) { r.exactCenterY().toDp().value })
+        } else if (DockSettings.isLocked(entry.pkg)) {
             requirePin("This app is locked") { onLaunch(entry, r) }
         } else {
             onLaunch(entry, r)
@@ -650,7 +664,7 @@ fun HomeScreen(
                 dx != 0 -> state.topIndex = LayoutSettings.nextIcon(state.topIndex, dx)
             }
             Mode.Jiggle -> HomeState.target(state.focus, dx, dy, apps.size)?.let {
-                repo.move(state.focus, it)
+                repo.moveBlock(Folders.keys(apps.getOrNull(state.focus)), Folders.keys(apps.getOrNull(it)))
                 state.focus = it
             }
             Mode.Menu -> state.menuIndex = (state.menuIndex + dy).coerceIn(0, menu.lastIndex)
@@ -694,6 +708,9 @@ fun HomeScreen(
                 state.mode = Mode.Browse
                 if (entry != null) when (menuKeys.getOrNull(state.menuIndex)) {
                     "move" -> state.mode = Mode.Jiggle
+                    "folder" -> Folders.choose(entry.pkg)
+                    "rename" -> Folders.rename(entry)
+                    "delete" -> Folders.delete(entry)
                     "hide" -> repo.hide(entry.pkg)
                     "info" -> onCommand(Command.AppInfo(entry.pkg))
                     "pin" -> DockSettings.togglePinned(entry.pkg)
@@ -920,6 +937,19 @@ fun HomeScreen(
             return true
         }
         if (pinMode != null) return pinKey(e)
+        if (Folders.renaming != null) {
+            // The keyboard handles the keys; Back cancels.
+            if (e.keyCode != AndroidKey.KEYCODE_BACK) return false
+            if (e.action == AndroidKey.ACTION_UP) Folders.cancel()
+            return true
+        }
+        if (Folders.busy) {
+            return Folders.onKey(e, repo) { entry ->
+                val (x, y) = with(density) { Folders.fromX.dp.roundToPx() to Folders.fromY.dp.roundToPx() }
+                Folders.close()
+                launchApp(entry, Rect(x - 100, y - 60, x + 100, y + 60))
+            }
+        }
         if (ImagePicker.visible) return ImagePicker.onKey(e, context)
         if (VideoPicker.visible) return VideoPicker.onKey(e)
         if (Recents.open) return recentsKey(e)
@@ -1064,7 +1094,7 @@ fun HomeScreen(
 
     /** True while something sits over the home screen and the remote drives it (not the app tiles). */
     fun overlayOpen(): Boolean =
-        pinMode != null || ImagePicker.visible || VideoPicker.visible || Recents.open || editingName ||
+        pinMode != null || ImagePicker.visible || VideoPicker.visible || Recents.open || editingName || Folders.busy || Folders.renaming != null ||
             locOpen || inputOpen || (forecastOpen && forecastDays.isNotEmpty()) || widgetsOpen
 
     fun launchAt(i: Int) {
@@ -1083,7 +1113,7 @@ fun HomeScreen(
         when (state.mode) {
             Mode.Menu -> state.mode = Mode.Browse
             Mode.Jiggle -> if (i == state.focus) select() else {
-                repo.move(state.focus, i)
+                repo.moveBlock(Folders.keys(apps.getOrNull(state.focus)), Folders.keys(apps.getOrNull(i)))
                 state.focus = i
             }
             else -> {
@@ -1760,6 +1790,7 @@ fun HomeScreen(
                 editingName = false
             }
         }
+        Folders.Overlay(backdrop, repo)
         // The PIN dialog (app lock). It is drawn above everything, Control Center included.
         if (pinMode != null) {
             PinDialog(

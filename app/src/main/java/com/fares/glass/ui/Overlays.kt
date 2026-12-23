@@ -21,6 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OpenWith
@@ -85,6 +88,9 @@ fun menuItemsFor(keys: List<String>, pinned: Boolean, locked: Boolean): List<Con
             "move" -> ControlItem(Icons.Rounded.OpenWith, move, null)
             "hide" -> ControlItem(Icons.Rounded.VisibilityOff, hide, null)
             "info" -> ControlItem(Icons.Rounded.Info, info, null)
+            "folder" -> ControlItem(Icons.Rounded.Folder, "Add to folder", null)
+            "rename" -> ControlItem(Icons.Rounded.Edit, "Rename folder", null)
+            "delete" -> ControlItem(Icons.Rounded.Delete, "Delete folder", null)
             "pin" -> ControlItem(Icons.Rounded.PushPin, if (pinned) "Unpin from dock" else "Pin to dock", null)
             else -> ControlItem(
                 if (locked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
