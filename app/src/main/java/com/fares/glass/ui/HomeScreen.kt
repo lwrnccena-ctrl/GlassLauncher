@@ -1380,7 +1380,7 @@ fun HomeScreen(
                 // The depth wallpaper is the simple mode: it has its own big clock instead.
                 if (!DepthSettings.on) {
                     Column(
-                        Modifier
+                        Modifier.graphicsLayer { alpha = (1f - hideSlide).coerceIn(0f, 1f) }
                             .padding(start = Metrics.Margin, top = HeaderTop)
                             .then(if (tvWallpaper) Modifier.height(columnHeight) else Modifier)
                             .graphicsLayer {
@@ -1422,8 +1422,6 @@ fun HomeScreen(
                                 NowPlayingCard(
                                     backdrop, mediaFocus,
                                     Modifier
-                                        .graphicsLayer { alpha = if (mediaShown) 0f else 1f }
-                                        .onGloballyPositioned { if (!mediaShown) cardBounds = it.boundsInRoot() },
                                 )
                             }
                         }
@@ -1435,7 +1433,7 @@ fun HomeScreen(
                     Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Metrics.Margin).layoutSlot(1).graphicsLayer {
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         val p = drawerP()
-                        alpha = 1f - (p / 0.8f).coerceAtMost(1f)
+                        alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (1f - hideSlide).coerceIn(0f, 1f)
                         if (slideOn) translationY = -p * 60.dp.toPx()
                     },
                     verticalAlignment = Alignment.CenterVertically,
@@ -1486,9 +1484,8 @@ fun HomeScreen(
                         .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
                         .graphicsLayer {
                             val p = drawerP()
-                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (mediaShown) 0f else 1f)
+                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (1f - hideSlide).coerceIn(0f, 1f)
                         }
-                        .onGloballyPositioned { if (!mediaShown) cardBounds = it.boundsInRoot() },
                 )
             }
 
@@ -1715,29 +1712,6 @@ fun HomeScreen(
         // are inside WidgetsPage and read the same progress as the scene above).
         if (widgetsShown) {
             WidgetsPage(backdrop, weather, { widgetsAnim.value })
-        }
-
-        // The now playing card flies to the left of the Control Center and turns into the square tile
-        // (and back when it closes). It is drawn outside the blurred scene, so it stays sharp.
-        if (mediaShown && Features.music && screenWpx > 0) {
-            val tileRect = with(density) {
-                val w = MediaTileW.toPx()
-                val right = screenWpx - PanelEnd.toPx() - PanelWidth.toPx() - MediaTileGap.toPx()
-                // Level with the Wi-Fi row at the top and the Miracast row at the bottom (measured from the
-                // panel itself). Before the panel has been laid out, a close guess is used for one frame.
-                val slot = cc.mediaSlot()
-                val top = slot?.first ?: (PanelTop + 8.dp + 58.dp).toPx()
-                val bottom = slot?.second ?: (top + MediaTileH.toPx())
-                androidx.compose.ui.geometry.Rect(right - w, top, right, bottom)
-            }
-            MediaMorph(
-                backdrop = backdrop,
-                progress = mediaMorph,
-                from = if (cardShown && row == 0) cardBounds else null,
-                to = tileRect,
-                alpha = tilePageAlpha,
-                focus = tileFocus,
-            )
         }
 
         // Control Center: the panel grows out of the top-right corner, then its tiles spread out

@@ -1285,22 +1285,6 @@ class ControlCenter(
             if (dy > 0) index = BLUETOOTH else if (dx < 0) index = WIFI
             return
         }
-        // The now playing tile sits to the left of the panel: Left / Right pick a button,
-        // Right from the last button goes into the panel, Down goes to Miracast.
-        if (i == CcMediaTile) {
-            when {
-                dx < 0 -> if (mediaSub > 0) mediaSub -= 1
-                dx > 0 -> if (mediaSub < 2) mediaSub += 1 else index = WIFI
-                dy > 0 -> index = MIRACAST
-            }
-            return
-        }
-        // Left from the first column of the panel goes to the now playing tile (on its "next" button).
-        if (dx < 0 && (i == WIFI || i == MIRACAST || i == HIDDEN)) {
-            index = CcMediaTile
-            mediaSub = 2
-            return
-        }
         // The two sliders are vertical: Up / Down change the value, Left / Right move the selection.
         if (dy != 0 && i == BRIGHTNESS) { levels.adjustBrightness(-dy); return }
         if (dy != 0 && i == VOLUME) { levels.adjustVolume(-dy); return }
