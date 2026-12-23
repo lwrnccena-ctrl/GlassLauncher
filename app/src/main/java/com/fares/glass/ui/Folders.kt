@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.KeyEvent
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -299,10 +301,10 @@ object Folders {
         val p = remember { Animatable(0f) }
         LaunchedEffect(closing) {
             if (closing) {
-                p.animateTo(0f, spring(dampingRatio = 1f, stiffness = 500f), initialVelocity = 0f)
+                p.animateTo(0f, spring(dampingRatio = 1f, stiffness = 300f, visibilityThreshold = 0.001f))
                 close()
             } else {
-                p.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 320f))
+                p.animateTo(1f, spring(dampingRatio = 1f, stiffness = 300f, visibilityThreshold = 0.001f))
             }
         }
         val screen = LocalConfiguration.current
@@ -312,14 +314,14 @@ object Folders {
                 it, null,
                 Modifier.fillMaxSize().graphicsLayer {
                     alpha = p.value.coerceIn(0f, 1f)
-                    scaleX = 1.18f - 0.18f * p.value
-                    scaleY = 1.18f - 0.18f * p.value
+                    scaleX = 1.05f - 0.05f * p.value
+                    scaleY = 1.05f - 0.05f * p.value
                 },
                 contentScale = ContentScale.Crop,
             )
         }
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f * p.value.coerceIn(0f, 1f))),
+            Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.35f * p.value.coerceIn(0f, 1f)) },
             contentAlignment = Alignment.Center,
         ) {
             val fade = Modifier.graphicsLayer { alpha = (p.value * 2f - 1f).coerceIn(0f, 1f) }
@@ -343,7 +345,19 @@ object Folders {
             val rowHeight = Metrics.TileH + 42.dp
             val height = rowHeight * 3 + 44.dp
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText(folder?.name ?: "Add to folder", fade, style = txt(Color.White, 30.sp, FontWeight.SemiBold))
+                BasicText(
+                    folder?.name ?: "Add to folder",
+                    Modifier.graphicsLayer {
+                        val t = p.value
+                        if (folder != null) {
+                            scaleX = 0.35f + 0.65f * t
+                            scaleY = 0.35f + 0.65f * t
+                            translationX = (fromX - screen.screenWidthDp / 2f).dp.toPx() * (1f - t)
+                            translationY = (fromY - screen.screenHeightDp * 0.14f).dp.toPx() * (1f - t)
+                        }
+                        alpha = (t * 1.6f).coerceIn(0f, 1f)
+                    },
+                    style = txt(Color.White, 30.sp, FontWeight.SemiBold))
                 Spacer(Modifier.height(14.dp))
                 Box(Modifier.width(width).height(height)) {
                     Box(
@@ -424,6 +438,8 @@ object Folders {
         repo: AppRepository, app: AppEntry, on: Boolean, slot: Int, backdrop: Backdrop, progress: () -> Float,
     ) {
         var center by remember { mutableStateOf<Offset?>(null) }
+        // Changes only once, so the tile is not recomposed on every frame of the animation.
+        val arrived by remember { derivedStateOf { progress() > 0.85f } }
         // The first six have a mini icon on the folder tile; the rest come out of its middle.
         val miniX = if (slot < 6) (24f + (slot % 3) * 108f + 48f) / 360f - 0.5f else 0f
         val miniY = if (slot < 6) (36f + (slot / 3) * 80f + 29f) / 216f - 0.5f else 0f
@@ -452,7 +468,7 @@ object Folders {
                     focused = on,
                     pressed = false,
                     jiggling = false,
-                    showLabel = progress() > 0.8f && DockSettings.label != 0,
+                    showLabel = arrived && DockSettings.label != 0,
                     labelAlways = DockSettings.label == 2,
                     locked = DockSettings.isLocked(app.pkg),
                     nudge = nudge,
