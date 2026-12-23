@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -28,14 +33,25 @@ fun AlbumHero(allowed: Boolean) {
             (1..4).flatMap { x -> (1..4).map { y -> b.getPixel(b.width * x / 5, b.height * y / 5) } }
         }
     }
-    val cover = remember(look) { art }
+    // Between two songs players often drop the cover or report "not playing" for a moment. Keep the last
+    // cover and wait a little before leaving, so the wipe has the old picture to start from.
+    var cover by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(look) { if (art != null) cover = art }
+    val wanted = NowPlaying.active && NowPlaying.playing
+    var showing by remember { mutableStateOf(false) }
+    LaunchedEffect(wanted) {
+        if (!wanted) delay(2500)
+        showing = wanted
+    }
     val alpha by animateFloatAsState(
-        if (allowed && NowPlaying.active && NowPlaying.playing && cover != null) 1f else 0f,
+        if (allowed && showing && cover != null) 1f else 0f,
         tween(700), label = "albumHero",
     )
-    if (alpha > 0f && cover != null) {
+    val picture = cover
+    // Stays composed while hidden, so it still knows the previous cover.
+    if (picture != null) {
         Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-            SceneWipe(cover, false, Modifier.fillMaxSize())
+            SceneWipe(picture, false, Modifier.fillMaxSize())
             // Darker towards the bottom, so the controls and the dock stay readable.
             Box(
                 Modifier.fillMaxSize().background(
