@@ -945,9 +945,8 @@ fun HomeScreen(
         }
         if (Folders.busy) {
             return Folders.onKey(e, repo) { entry ->
-                val (x, y) = with(density) { Folders.fromX.dp.roundToPx() to Folders.fromY.dp.roundToPx() }
-                Folders.close()
-                launchApp(entry, Rect(x - 100, y - 60, x + 100, y + 60))
+                Folders.dismiss()
+                launchApp(entry, Rect(Folders.selected))
             }
         }
         if (ImagePicker.visible) return ImagePicker.onKey(e, context)
