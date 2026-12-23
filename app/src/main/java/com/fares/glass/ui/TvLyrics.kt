@@ -112,7 +112,13 @@ private fun LyricRow(text: String, active: Boolean, blurAmount: Float) {
 
 /** Synced lyrics of the song that is playing, drawn on the TV screen of the sky wallpaper (Apple Music style). */
 @Composable
-fun TvLyrics(modifier: Modifier = Modifier, blurAmount: Float = 0f) {
+fun TvLyrics(
+    modifier: Modifier = Modifier,
+    blurAmount: Float = 0f,
+    /** Where to draw them (screen size in, rectangle out); the TV of the living room when null. */
+    area: ((Int, Int) -> android.graphics.Rect)? = null,
+    onShowing: (Boolean) -> Unit = {},
+) {
     var lines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
@@ -138,7 +144,10 @@ fun TvLyrics(modifier: Modifier = Modifier, blurAmount: Float = 0f) {
 
     // While lyrics are on the TV the notifications wait (see TvNotices).
     val showing = NowPlaying.active && lines.isNotEmpty()
-    LaunchedEffect(showing) { com.fares.glass.sys.Notices.lyricsShowing = showing }
+    LaunchedEffect(showing) {
+        com.fares.glass.sys.Notices.lyricsShowing = showing && area == null
+        onShowing(showing)
+    }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.fares.glass.sys.Notices.lyricsShowing = false } }
 
     if (!NowPlaying.active || lines.isEmpty()) return
@@ -172,7 +181,8 @@ fun TvLyrics(modifier: Modifier = Modifier, blurAmount: Float = 0f) {
 
     BoxWithConstraints(modifier) {
         // The wallpaper is drawn with ContentScale.Crop: work out where the TV ends up on screen.
-        val tv = TvScreen.bounds(constraints.maxWidth, constraints.maxHeight)
+        val tv = area?.invoke(constraints.maxWidth, constraints.maxHeight)
+            ?: TvScreen.bounds(constraints.maxWidth, constraints.maxHeight)
         val density = LocalDensity.current
         val tvHeight = with(density) { tv.height().toDp() }
 

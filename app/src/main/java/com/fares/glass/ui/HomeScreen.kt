@@ -1007,8 +1007,17 @@ fun HomeScreen(
         if (mediaFocus >= 0) {
             var handled = true
             when (e.keyCode) {
-                AndroidKey.KEYCODE_DPAD_LEFT -> if (down) mediaFocus = if (mediaFocus == 0 || mediaFocus == 3) 3 else mediaFocus - 1
-                AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) mediaFocus = if (mediaFocus == 3) 0 else (mediaFocus + 1).coerceAtMost(2)
+                AndroidKey.KEYCODE_DPAD_LEFT -> if (down) mediaFocus = when (mediaFocus) {
+                    0, 3 -> 3
+                    4 -> 2
+                    else -> mediaFocus - 1
+                }
+                AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) mediaFocus = when (mediaFocus) {
+                    3 -> 0
+                    // The lyrics button is only on the bare player, not on the living room card.
+                    2, 4 -> if (tvWallpaper) 2 else 4
+                    else -> mediaFocus + 1
+                }
                 // Up goes back to the top buttons (the mode stays Top).
                 AndroidKey.KEYCODE_DPAD_UP -> if (down) mediaFocus = -1
                 // Down goes on to the apps.
@@ -1025,6 +1034,7 @@ fun HomeScreen(
                             mediaFocus = -1
                             openPlayer()
                         }
+                        4 -> SideLyrics.toggle(folderContext)
                         else -> NowPlaying.next()
                     }
                 }
@@ -1363,6 +1373,7 @@ fun HomeScreen(
                     }
                 }
                 AlbumHero(Features.music && !tvWallpaper && !DepthSettings.on)
+                if (Features.music && !tvWallpaper && !DepthSettings.on) SideLyrics.Panel(backdrop)
                 backdrop.frosted?.let {
                     Image(
                         it, null, Modifier.fillMaxSize().graphicsLayer { alpha = blur },

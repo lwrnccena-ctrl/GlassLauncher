@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -215,7 +216,9 @@ fun BarePlayer(focus: Int, modifier: Modifier = Modifier) {
     }
     val soft = Color.White.copy(alpha = 0.75f)
     val card by animateFloatAsState(if (focus == 3) 1f else 0f, spring(stiffness = 300f), label = "playerFocus")
-    Column(modifier.width(340.dp).softGlow { card }) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { SideLyrics.load(context); true }
+    Column(modifier.width(384.dp).softGlow { card }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val art = NowPlaying.art
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.15f))) {
@@ -232,6 +235,10 @@ fun BarePlayer(focus: Int, modifier: Modifier = Modifier) {
             MediaButton(Icons.Rounded.SkipPrevious, 24.dp, focus == 0)
             MediaButton(if (NowPlaying.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 28.dp, focus == 1)
             MediaButton(Icons.Rounded.SkipNext, 24.dp, focus == 2)
+            // Lyrics on / off: dim while off.
+            Box(Modifier.graphicsLayer { alpha = if (SideLyrics.on || focus == 4) 1f else 0.45f }) {
+                MediaButton(Icons.Rounded.Lyrics, 22.dp, focus == 4)
+            }
         }
         if (NowPlaying.durationMs > 0) {
             Spacer(Modifier.height(8.dp))
