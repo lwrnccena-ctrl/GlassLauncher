@@ -1533,6 +1533,7 @@ fun HomeScreen(
                         modifier = Modifier
                             // The selected app (it is scaled up, with its label) is drawn above the apps next to it.
                             .zIndex(if (i == state.focus) 1f else 0f)
+                            .graphicsLayer { alpha = if (Folders.hides(entry)) 0f else 1f }
                             .offset {
                                 IntOffset(
                                     x.dp.roundToPx(),

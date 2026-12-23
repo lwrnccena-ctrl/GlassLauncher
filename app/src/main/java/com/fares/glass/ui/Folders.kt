@@ -100,6 +100,9 @@ object Folders {
         closing = true
     }
 
+    /** The open folder's tile is not drawn: that tile is what became the panel. */
+    fun hides(entry: AppEntry) = openId != null && entry.pkg == PREFIX + openId
+
     val busy get() = openId != null || choosing != null
 
     fun load(context: Context) {
@@ -360,15 +363,26 @@ object Folders {
                     style = txt(Color.White, 30.sp, FontWeight.SemiBold))
                 Spacer(Modifier.height(14.dp))
                 Box(Modifier.width(width).height(height)) {
+                    var panel by remember { mutableStateOf<Offset?>(null) }
+                    // Measures where the panel ends up (this box is never moved).
+                    Box(Modifier.matchParentSize().onGloballyPositioned { panel = it.boundsInRoot().center })
                     Box(
                         Modifier.matchParentSize()
                             .graphicsLayer {
                                 val t = p.value
-                                scaleX = 0.2f + 0.8f * t
-                                scaleY = 0.2f + 0.8f * t
-                                translationX = (fromX - screen.screenWidthDp / 2f).dp.toPx() * (1f - t)
-                                translationY = (fromY - screen.screenHeightDp / 2f).dp.toPx() * (1f - t)
-                                alpha = (t * 2f).coerceIn(0f, 1f)
+                                val end = panel
+                                if (folder == null) {
+                                    alpha = t.coerceIn(0f, 1f)
+                                } else if (end == null) {
+                                    alpha = 0f
+                                } else {
+                                    val w = Metrics.TileW.toPx() * Metrics.FOCUS_SCALE / size.width
+                                    val h = Metrics.TileH.toPx() * Metrics.FOCUS_SCALE / size.height
+                                    scaleX = w + (1f - w) * t
+                                    scaleY = h + (1f - h) * t
+                                    translationX = (fromX.dp.toPx() - end.x) * (1f - t)
+                                    translationY = (fromY.dp.toPx() - end.y) * (1f - t)
+                                }
                             }
                             .background(fill, shape)
                             .then(edge),
@@ -452,12 +466,12 @@ object Folders {
                 Modifier.fillMaxSize().graphicsLayer {
                     val t = progress()
                     val end = center
-                    val small = 96f / 360f
+                    val small = 96f / 360f * Metrics.FOCUS_SCALE
                     scaleX = small + (1f - small) * t
                     scaleY = small + (1f - small) * t
                     if (end != null) {
-                        translationX = (fromX.dp.toPx() + miniX * Metrics.TileW.toPx() - end.x) * (1f - t)
-                        translationY = (fromY.dp.toPx() + miniY * Metrics.TileH.toPx() - end.y) * (1f - t)
+                        translationX = (fromX.dp.toPx() + miniX * Metrics.TileW.toPx() * Metrics.FOCUS_SCALE - end.x) * (1f - t)
+                        translationY = (fromY.dp.toPx() + miniY * Metrics.TileH.toPx() * Metrics.FOCUS_SCALE - end.y) * (1f - t)
                     }
                     alpha = if (end == null) 0f else if (slot < 6) 1f else t.coerceIn(0f, 1f)
                 },
