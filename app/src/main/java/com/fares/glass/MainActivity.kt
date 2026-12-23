@@ -339,6 +339,8 @@ class MainActivity : ComponentActivity() {
             shiftedNow, w?.sunrise?.plus(skew) ?: fallbackRise, w?.sunset?.plus(skew) ?: fallbackSet,
         )
         val rain = w?.isRaining == true
+        // Overcast or fog (partly cloudy keeps the clear picture).
+        val cloudy = w != null && !w.isPlaceholder && (w.code == 3 || w.code == 45 || w.code == 48)
         val desk = DeskSettings.on
         val valley = McSettings.valley && !desk
         // The desk pictures (Glass/desk) can only be read with storage access: ask once.
@@ -354,7 +356,7 @@ class MainActivity : ComponentActivity() {
             else -> "Auto (sky & weather)"
         }
 
-        val key = "$phase-$rain-$desk-$valley-${if (desk) DeskPictures.signature() else 0L}"
+        val key = "$phase-$rain-$cloudy-$desk-$valley-${if (desk) DeskPictures.signature() else 0L}"
         if (!force && key == skyKey) return
         skyKey = key
         raining.value = rain
@@ -368,7 +370,7 @@ class MainActivity : ComponentActivity() {
                         DeskWallpaper.render(phase, rain, DeskPictures.load(this@MainActivity))
                     }
                 } else if (valley) {
-                    McWallpaper.loadValley(this@MainActivity, phase, rain)
+                    McWallpaper.loadValley(this@MainActivity, phase, rain, cloudy)
                 } else {
                     // Auto: the living room, now built from Minecraft blocks with a realism shader.
                     McWallpaper.loadRoom(this@MainActivity, phase, rain)

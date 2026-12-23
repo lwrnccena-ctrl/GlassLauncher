@@ -19,11 +19,12 @@ object McWallpaper {
     fun loadRoom(context: Context, phase: SkyWallpaper.Phase, rain: Boolean): Bitmap =
         decode(context, "mcroom", phase, rain) ?: SkyWallpaper.render(phase, rain)
 
-    fun loadValley(context: Context, phase: SkyWallpaper.Phase, rain: Boolean): Bitmap =
-        decode(context, "mc", phase, rain) ?: SkyWallpaper.render(phase, rain)
+    /** Rain wins over clouds: there is one picture for each, per time of day. */
+    fun loadValley(context: Context, phase: SkyWallpaper.Phase, rain: Boolean, cloudy: Boolean = false): Bitmap =
+        decode(context, "mc", phase, rain, if (cloudy && !rain) "_cloudy" else "") ?: SkyWallpaper.render(phase, rain)
 
-    private fun decode(context: Context, dir: String, phase: SkyWallpaper.Phase, rain: Boolean): Bitmap? {
-        val name = "$dir/" + phase.name.lowercase() + (if (rain) "_rain" else "") + ".jpg"
+    private fun decode(context: Context, dir: String, phase: SkyWallpaper.Phase, rain: Boolean, sky: String = ""): Bitmap? {
+        val name = "$dir/" + phase.name.lowercase() + (if (rain) "_rain" else sky) + ".jpg"
         return try {
             val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
             context.assets.open(name).use { BitmapFactory.decodeStream(it, null, opts) }
