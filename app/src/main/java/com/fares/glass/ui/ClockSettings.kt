@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
  */
 object ClockSettings {
     /** Number of rows under the style tiles (see [cycle] and [rows]). */
-    const val ROWS = 11
+    const val ROWS = 12
 
     /** Clock size: 0 small, 1 medium, 2 large, 3 extra large. */
     var size by mutableIntStateOf(1)
@@ -57,6 +57,10 @@ object ClockSettings {
 
     val brightness: Float get() = listOf(1f, 0.8f, 0.6f, 0.4f)[luminance]
 
+    /** A thin dark outline around every part of the clock. */
+    var outline by mutableStateOf(false)
+        private set
+
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -73,13 +77,14 @@ object ClockSettings {
         drawerAnim = p.getInt("drawerAnim", 0).coerceIn(0, 1)
         shadow = p.getInt("shadow", 2).coerceIn(0, 4)
         luminance = p.getInt("luminance", 0).coerceIn(0, 3)
+        outline = p.getBoolean("outline", false)
     }
 
     private fun save() {
         prefs?.edit()
             ?.putInt("size", size)?.putInt("color", color)?.putInt("font", font)?.putInt("weight", weight)
             ?.putBoolean("showDate", showDate)?.putBoolean("seconds", seconds)?.putInt("hours", hours)?.putInt("drawerAnim", drawerAnim)
-            ?.putInt("shadow", shadow)?.putInt("luminance", luminance)
+            ?.putInt("shadow", shadow)?.putInt("luminance", luminance)?.putBoolean("outline", outline)
             ?.apply()
     }
 
@@ -129,9 +134,10 @@ object ClockSettings {
             7 -> drawerAnim = (drawerAnim + 1) % 2
             8 -> shadow = (shadow + 1) % 5
             9 -> luminance = (luminance + 1) % 4
+            10 -> outline = !outline
             else -> {
                 size = 1; color = 0; font = 0; weight = 2; showDate = true; seconds = false; hours = 0; drawerAnim = 0
-                shadow = 2; luminance = 0
+                shadow = 2; luminance = 0; outline = false
             }
         }
         save()
@@ -149,6 +155,7 @@ object ClockSettings {
         "Drawer animation" to listOf("Stack under", "Fade only")[drawerAnim],
         "Shadow strength" to listOf("Off", "Light", "Normal", "Strong", "Extra strong")[shadow],
         "Luminance" to listOf("100%", "80%", "60%", "40%")[luminance],
+        "Outline" to if (outline) "On" else "Off",
         "Reset clock" to "OK",
     )
 }

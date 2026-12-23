@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Paint as ComposePaint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -77,14 +79,36 @@ object ClockStyle {
 
 private val W = Color.White
 private val Lilac = Color(0xFFD9C8FF)
-private val shade = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 3f), 18f)
 private val LightGlassBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.97f), Color.White.copy(alpha = 0.72f)))
-/** The clock's text shadow at the chosen strength (2 is the usual one). */
-private fun clockShadow(): Shadow = when (ClockSettings.shadow) {
-    1 -> Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 2f), 12f)
-    3 -> Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 4f), 16f)
-    4 -> Shadow(Color.Black, Offset(0f, 6f), 12f)
-    else -> shade
+/**
+ * Shadow and outline for every part of the clock (letters, gradient words, hands, rings, tiles): the content
+ * is drawn again in black, shifted, underneath the real one.
+ */
+private fun Modifier.clockEdges(strength: Int, outline: Boolean): Modifier = drawWithContent {
+    val room = 30.dp.toPx()
+    val area = androidx.compose.ui.geometry.Rect(-room, -room, size.width + room, size.height + room)
+    fun copy(x: Float, y: Float, alpha: Float) {
+        val paint = ComposePaint()
+        paint.colorFilter = ColorFilter.tint(Color.Black.copy(alpha = alpha), BlendMode.SrcIn)
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(area, paint)
+            translate(x, y) { this@drawWithContent.drawContent() }
+            canvas.restore()
+        }
+    }
+    if (strength > 0) {
+        // Several faint copies around the drop point make a soft edge.
+        val alpha = listOf(0f, 0.07f, 0.13f, 0.21f, 0.34f)[strength]
+        val drop = (1f + strength).dp.toPx()
+        val soft = 2.5.dp.toPx()
+        copy(0f, drop, alpha)
+        for (x in listOf(-soft, soft)) for (y in listOf(-soft, soft)) copy(x, drop + y, alpha)
+    }
+    if (outline) {
+        val w = 1.3.dp.toPx()
+        for (x in -1..1) for (y in -1..1) if (x != 0 || y != 0) copy(x * w, y * w, 0.8f)
+    }
+    drawContent()
 }
 
 private val FrostShadow = Shadow(Color.White.copy(alpha = 0.6f), Offset.Zero, 30f)
@@ -117,9 +141,8 @@ private class Th(
         fam: FontFamily = family,
     ): TextStyle {
         var st = TextStyle(color = color, fontSize = sp(size), fontWeight = w, fontFamily = fam)
-        if (shadowOn && ClockSettings.shadow > 0) {
-            st = st.copy(shadow = if (material == 2) FrostShadow else clockShadow())
-        }
+        // Frosted glass keeps its soft glow; the dark shadow is drawn around the whole clock (clockEdges).
+        if (shadowOn && material == 2 && ClockSettings.shadow > 0) st = st.copy(shadow = FrostShadow)
         if (brush != null && color == ink) st = st.copy(brush = brush)
         return st
     }
@@ -176,7 +199,10 @@ internal fun ClockBody(
     // Kept as a finished picture on the GPU. Not for "Blend", which has to mix with the live wallpaper.
     val base = if (th.material == 3) Modifier.blendOverlay() else Modifier.cachedPicture()
     val bright = ClockSettings.brightness
-    Column(if (bright < 1f) Modifier.graphicsLayer { alpha = bright }.then(base) else base, horizontalAlignment = align) {
+    val layered = if (bright < 1f) Modifier.graphicsLayer { alpha = bright }.then(base) else base
+    // Not on "Blend", which mixes with the wallpaper.
+    val edged = if (th.material == 3) layered else layered.clockEdges(ClockSettings.shadow, ClockSettings.outline)
+    Column(edged, horizontalAlignment = align) {
     when (st) {
         ClockStyle.STACKED -> StackedClock(th, time, date)
         ClockStyle.ANALOG -> AnalogClock(th, now, time, date, numerals = false)
