@@ -933,8 +933,6 @@ fun HomeScreen(
     }
 
     fun onKey(event: KeyEvent): Boolean {
-        // Any remote press brings the player controls back.
-        PlayerIdle.poke()
         val e = event.nativeKeyEvent
         activity++
         if (dockHidden && !widgetsOpen) {
@@ -1509,24 +1507,22 @@ fun HomeScreen(
                             val down = screenH - 124.dp
                             IntOffset(
                                 Metrics.RowStart.roundToPx(),
-                                (up + (down - up) * hideSlide - scroll.value.dp).roundToPx(),
+                                (up + (down - up) * (if (DepthSettings.on) hideSlide else 0f) - scroll.value.dp).roundToPx(),
                             )
                         }
                         .layoutSlot(3)
                         .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
                         .graphicsLayer {
                             val p = drawerP()
-                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (1f - hideSlide).coerceIn(0f, 1f)
+                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (DepthSettings.on) (1f - hideSlide).coerceIn(0f, 1f) else 1f)
                         }
                 )
             }
 
-            // After 5 quiet seconds the cover and names grow and move; the controls fade away.
+            // The expanded player goes with the auto-hide dock: dock away = big cover, dock back = small player.
             NowPlayingHero(
-                eligible = !tvWallpaper && !DepthSettings.on && Features.music &&
-                    state.mode != Mode.Control && state.mode != Mode.Menu && LayoutSettings.editing < 0 &&
-                    drawerP() < 0.01f && hideSlide < 0.01f && scroll.value < 1f,
-                bottomLimit = topRowY - DockTop,
+                expanded = dockHidden && !tvWallpaper && !DepthSettings.on && Features.music &&
+                    LayoutSettings.editing < 0 && drawerP() < 0.01f && scroll.value < 1f,
             )
 
             if (DockSettings.dockOn && dockAlpha > 0f) {

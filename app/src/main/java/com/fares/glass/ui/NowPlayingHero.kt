@@ -49,21 +49,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fares.glass.sys.NowPlaying
 import kotlinx.coroutines.delay
 
 object PlayerIdle {
-    var stamp by mutableIntStateOf(0)
-        private set
     /** 0 = normal player, 1 = big cover with faded controls. */
     var progress by mutableFloatStateOf(0f)
     /** Top-left corner of the small cover, in screen pixels. */
     var anchor by mutableStateOf(Offset.Zero)
-
-    fun poke() { stamp++ }
 }
 
 /** The last cover, kept while the player drops it for a moment between two songs. */
@@ -128,7 +123,7 @@ fun HeroBackdrop() {
 }
 
 @Composable
-fun NowPlayingHero(eligible: Boolean, bottomLimit: Dp) {
+fun NowPlayingHero(expanded: Boolean) {
     val cover = rememberCover()
     // "Not playing" for a moment between two songs must not shrink the player.
     var live by remember { mutableStateOf(NowPlaying.active) }
@@ -136,16 +131,8 @@ fun NowPlayingHero(eligible: Boolean, bottomLimit: Dp) {
         if (!NowPlaying.active) delay(2500)
         live = NowPlaying.active
     }
-    val ready = eligible && live
-    var idle by remember { mutableStateOf(false) }
-    LaunchedEffect(PlayerIdle.stamp, ready) {
-        idle = false
-        if (ready) {
-            delay(5000)
-            idle = true
-        }
-    }
-    val p by animateFloatAsState(if (idle && ready) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 110f, visibilityThreshold = 0.001f), label = "hero")
+    // The same spring as the dock, so both move together.
+    val p by animateFloatAsState(if (expanded && live) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 300f, visibilityThreshold = 0.001f), label = "hero")
     LaunchedEffect(p) { PlayerIdle.progress = p }
 
     val config = LocalConfiguration.current
@@ -154,9 +141,9 @@ fun NowPlayingHero(eligible: Boolean, bottomLimit: Dp) {
     )
     if (p <= 0.001f) return
 
-    val top = 56.dp
-    // About half the screen height, but never into the dock.
-    val big = minOf(config.screenHeightDp.dp * 0.5f, bottomLimit - top - 76.dp)
+    // Half the screen height, centred together with the names.
+    val big = config.screenHeightDp.dp * 0.5f
+    val top = (config.screenHeightDp.dp - big - 70.dp) / 2
     var textWidth by remember { mutableIntStateOf(0) }
     fun mix(a: Float, b: Float) = a + (b - a) * p
 
