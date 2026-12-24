@@ -897,7 +897,7 @@ class ControlCenter(
         6 -> 3
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2
-        8 -> 2
+        8 -> 3
         else -> 1
     }
 
@@ -962,7 +962,12 @@ class ControlCenter(
     private fun selectPersonal() {
         if (personalZone == 0) { enterPane(); return }
         when (personalCat) {
-            8 -> if (paneIndex == 0) {
+            8 -> if (paneIndex == 2) {
+                context.startActivity(
+                    android.content.Intent(context, com.fares.glass.FamilyChatActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } else if (paneIndex == 0) {
                 context.startActivity(
                     android.content.Intent(context, com.fares.glass.FontImportActivity::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -2175,6 +2180,7 @@ class ControlCenter(
                                 8 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     SettingRow("Import font file", "OK", paneIndex == 0)
                                     SettingRow("Use default font", "OK", paneIndex == 1)
+                                    SettingRow("Family chat (test)", "OK", paneIndex == 2)
                                 }
                                 else -> AnimationsPane()
                             }

@@ -13,7 +13,7 @@ android {
         minSdk = 25
         targetSdk = 36
         versionCode = 107
-        versionName = "2.12.30"
+        versionName = "2.12.30-chat"
     }
 
     signingConfigs {
