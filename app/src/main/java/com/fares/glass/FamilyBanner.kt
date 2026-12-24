@@ -1,6 +1,11 @@
 package com.fares.glass
 
 import android.content.Context
+import android.content.Intent
+import android.view.KeyEvent
+import java.lang.ref.WeakReference
+import android.widget.FrameLayout
+import android.view.ViewGroup
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -21,16 +26,42 @@ object FamilyBanner {
     private val main = Handler(Looper.getMainLooper())
     private var shown: View? = null
     private val hide = Runnable { remove() }
+    private var launcher = WeakReference<MainActivity>(null)
+
+    private var message = ""
+
+    /** Menu, while a message card is up, opens the reply box. */
+    fun onKey(context: Context, event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_MENU || shown == null) return false
+        if (event.action == KeyEvent.ACTION_UP) {
+            remove()
+            context.startActivity(
+                Intent(context, FamilyReplyActivity::class.java)
+                    .putExtra("message", message)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+        return true
+    }
+
+    fun attach(activity: MainActivity) {
+        launcher = WeakReference(activity)
+    }
 
     fun show(context: Context, name: String, text: String) {
         val c = context.applicationContext
         main.post {
-            // Without the permission, a plain toast is the best there is.
-            if (!Settings.canDrawOverlays(c)) {
+            // On its own screen the launcher draws the card itself: no permission needed.
+            val home = launcher.get()?.takeIf { MainActivity.isForeground && !it.isDestroyed }
+            // The living-room wallpaper already shows messages on its TV.
+            if (home != null && home.isLivingRoom()) return@post
+            // In other apps without the permission, a plain toast is the best there is.
+            if (home == null && !Settings.canDrawOverlays(c)) {
                 Toast.makeText(c, "$name: $text", Toast.LENGTH_LONG).show()
                 return@post
             }
             remove()
+            message = "$name: $text"
             val d = c.resources.displayMetrics.density
             fun px(v: Int) = (v * d).toInt()
             fun line(value: String, size: Float, color: Int, max: Int) = TextView(c).apply {
@@ -40,7 +71,7 @@ object FamilyBanner {
                 maxLines = max
                 ellipsize = TextUtils.TruncateAt.END
             }
-            val card = LinearLayout(c).apply {
+            val card = LinearLayout(home ?: c).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(18), px(12), px(18), px(14))
                 background = GradientDrawable().apply {
@@ -49,22 +80,34 @@ object FamilyBanner {
                 }
                 addView(line(name, 14f, Color.rgb(190, 170, 255), 1))
                 addView(line(text, 17f, Color.WHITE, 3))
+                addView(line("Press Menu to reply", 12f, Color.LTGRAY, 1))
             }
-            @Suppress("DEPRECATION")
-            val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else WindowManager.LayoutParams.TYPE_PHONE
-            // Not focusable or touchable, so the remote keeps working in the app underneath.
-            val params = WindowManager.LayoutParams(
-                px(340), WindowManager.LayoutParams.WRAP_CONTENT, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT,
-            ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                x = px(24)
-                y = px(24)
-            }
+            // Just under the launcher's icon bar.
+            val right = px(40)
+            val top = px(84)
             runCatching {
-                (c.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(card, params)
+                if (home != null) {
+                    home.addContentView(
+                        card,
+                        FrameLayout.LayoutParams(px(340), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                            .apply { setMargins(0, top, right, 0) },
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    else WindowManager.LayoutParams.TYPE_PHONE
+                    // Not focusable or touchable, so the remote keeps working in the app underneath.
+                    val params = WindowManager.LayoutParams(
+                        px(340), WindowManager.LayoutParams.WRAP_CONTENT, type,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                        PixelFormat.TRANSLUCENT,
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.END
+                        x = right
+                        y = top
+                    }
+                    (c.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(card, params)
+                }
                 shown = card
                 card.alpha = 0f
                 card.translationX = px(60).toFloat()
@@ -77,7 +120,12 @@ object FamilyBanner {
     private fun remove() {
         main.removeCallbacks(hide)
         shown?.let { v ->
-            runCatching { (v.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) }
+            runCatching {
+                val parent = v.parent
+                // Inside the launcher it is a normal child view; over other apps it is its own window.
+                if (parent is ViewGroup) parent.removeView(v)
+                else (v.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
+            }
         }
         shown = null
     }

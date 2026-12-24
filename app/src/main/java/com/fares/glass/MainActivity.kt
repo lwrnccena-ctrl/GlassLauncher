@@ -80,6 +80,11 @@ class MainActivity : ComponentActivity() {
         @Volatile var isForeground = false
     }
 
+    fun isLivingRoom() = skyWallpaper.value
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        FamilyBanner.onKey(this, event) || super.dispatchKeyEvent(event)
+
     private lateinit var repo: AppRepository
     private val home = HomeState()
     private val backdrop = Backdrop()
@@ -127,6 +132,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FamilyChat.start(this)
+        FamilyBanner.attach(this)
         // Custom icons: load the icon pack the user picked (if any) before any tile is built.
         CustomIcons.selectPack(
             this,

@@ -112,6 +112,7 @@ class HomeAccessibilityService : AccessibilityService() {
         lastInput = SystemClock.elapsedRealtime()
         saverStarted = false
 
+        if (FamilyBanner.onKey(this, event)) return true
         if (event.keyCode != KeyEvent.KEYCODE_HOME) return false
         if (event.action == KeyEvent.ACTION_UP && event.eventTime - event.downTime < 500) {
             launchGlass(screensaver = false)
