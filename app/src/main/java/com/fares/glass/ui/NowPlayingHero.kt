@@ -1,6 +1,8 @@
 package com.fares.glass.ui
 
+import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.BiasAlignment
@@ -64,6 +66,20 @@ object PlayerIdle {
     /** Where the small cover and names really are; the big ones start and land exactly there. */
     /** True while a song is really playing. A paused player never expands. */
     var live by mutableStateOf(false)
+    /** The "Expand cover art" switch in the Dock settings. */
+    var enabled by mutableStateOf(true)
+        private set
+
+    private fun prefs(c: Context) = c.getSharedPreferences("player_expand", Context.MODE_PRIVATE)
+
+    fun load(c: Context) {
+        enabled = prefs(c).getBoolean("on", true)
+    }
+
+    fun toggle(c: Context) {
+        enabled = !enabled
+        prefs(c).edit().putBoolean("on", enabled).apply()
+    }
     var art: LayoutCoordinates? = null
     var names: LayoutCoordinates? = null
 
@@ -138,9 +154,11 @@ fun HeroBackdrop() {
 fun NowPlayingHero(expanded: Boolean) {
     val cover = rememberCover()
     // "Not playing" for a moment between two songs must not shrink the player.
-    LaunchedEffect(NowPlaying.playing) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { PlayerIdle.load(context) }
+    LaunchedEffect(NowPlaying.playing, PlayerIdle.enabled) {
         if (!NowPlaying.playing) delay(1500)
-        PlayerIdle.live = NowPlaying.playing
+        PlayerIdle.live = NowPlaying.playing && PlayerIdle.enabled
     }
     val target = if (expanded && PlayerIdle.live) 1f else 0f
     LaunchedEffect(target) {

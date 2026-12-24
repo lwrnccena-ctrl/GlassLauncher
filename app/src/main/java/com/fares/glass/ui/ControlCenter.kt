@@ -893,7 +893,7 @@ class ControlCenter(
         1 -> 5 + 1 + packKeys.size
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 6
-        5 -> 15
+        5 -> DockSettings.rows().size + 1
         6 -> 3
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2
@@ -990,7 +990,7 @@ class ControlCenter(
                 4 -> Features.toggleClock()
                 5 -> Features.toggleTvNotices()
             }
-            5 -> DockSettings.cycle(paneIndex)
+            5 -> if (paneIndex == DockSettings.rows().size) PlayerIdle.toggle(context) else DockSettings.cycle(paneIndex)
             6 -> when (paneIndex) {
                 0 -> toggleSimpleMode()
                 1 -> openPicker(ImagePicker.Kind.Background)
@@ -2180,7 +2180,7 @@ class ControlCenter(
                                 8 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     SettingRow("Import font file", "OK", paneIndex == 0)
                                     SettingRow("Use default font", "OK", paneIndex == 1)
-                                    SettingRow("Family chat (test)", "OK", paneIndex == 2)
+                                    SettingRow("Family chat", "OK", paneIndex == 2)
                                 }
                                 else -> AnimationsPane()
                             }
@@ -2553,7 +2553,7 @@ class ControlCenter(
     private fun DockPane() {
         val clear = LocalClear.current
         val density = LocalDensity.current
-        val rows = DockSettings.rows()
+        val rows = DockSettings.rows().map { it.first to it.second } + ("Expand cover art" to if (PlayerIdle.enabled) "On" else "Off")
         val scrollState = rememberScrollState()
         // Keep the selected row in view: it sits about two rows from the top once the list is long enough.
         LaunchedEffect(paneIndex, personalZone) {

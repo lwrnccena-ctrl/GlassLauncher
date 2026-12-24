@@ -25,14 +25,14 @@ import android.widget.Toast
 object FamilyBanner {
     private val main = Handler(Looper.getMainLooper())
     private var shown: View? = null
-    private val hide = Runnable { remove() }
+    private val hide = Runnable { dismiss() }
     private var launcher = WeakReference<MainActivity>(null)
 
     private var message = ""
 
-    /** Menu, while a message card is up, opens the reply box. */
+    /** The red button, while a message card is up, opens the reply box. */
     fun onKey(context: Context, event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_MENU || shown == null) return false
+        if (event.keyCode != KeyEvent.KEYCODE_PROG_RED || shown == null) return false
         if (event.action == KeyEvent.ACTION_UP) {
             remove()
             context.startActivity(
@@ -80,7 +80,7 @@ object FamilyBanner {
                 }
                 addView(line(name, 14f, Color.rgb(190, 170, 255), 1))
                 addView(line(text, 17f, Color.WHITE, 3))
-                addView(line("Press Menu to reply", 12f, Color.LTGRAY, 1))
+                addView(line("Press the red button to reply", 12f, Color.LTGRAY, 1))
             }
             // Just under the launcher's icon bar.
             val right = px(40)
@@ -115,6 +115,14 @@ object FamilyBanner {
                 main.postDelayed(hide, 8_000)
             }
         }
+    }
+
+    /** Slides the card back out to the right, then takes it away. */
+    private fun dismiss() {
+        val v = shown ?: return
+        v.animate().alpha(0f).translationX(v.width * 0.35f).setDuration(300)
+            .withEndAction { if (shown === v) remove() }
+            .start()
     }
 
     private fun remove() {

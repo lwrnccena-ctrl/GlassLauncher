@@ -106,6 +106,11 @@ object FamilyChat {
                 if (text.isEmpty()) continue
                 val name = sender.removePrefix("@").substringBefore(':')
                 prefs(c).edit().putString("room", room).apply()
+                // "!ping" is a quiet check that the TV is listening.
+                if (text.trim().equals("!ping", ignoreCase = true)) {
+                    runCatching { reply(c, "TV is online") }
+                    continue
+                }
                 Notices.post(
                     Notice(
                         id = e.optString("event_id"), pkg = c.packageName, app = "Family chat", title = name,
