@@ -1,6 +1,8 @@
 package com.fares.glass
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.content.Intent
 import android.view.KeyEvent
 import java.lang.ref.WeakReference
@@ -51,6 +53,7 @@ object FamilyBanner {
     fun show(context: Context, name: String, text: String) {
         val c = context.applicationContext
         main.post {
+            chime(c)
             // On its own screen the launcher draws the card itself: no permission needed.
             val home = launcher.get()?.takeIf { MainActivity.isForeground && !it.isDestroyed }
             // The living-room wallpaper already shows messages on its TV.
@@ -113,6 +116,20 @@ object FamilyBanner {
                 card.translationX = px(60).toFloat()
                 card.animate().alpha(1f).translationX(0f).setDuration(350).start()
                 main.postDelayed(hide, 8_000)
+            }
+        }
+    }
+
+    /** Played on the notification volume; also heard on the living-room wallpaper. */
+    private fun chime(c: Context) {
+        runCatching {
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            MediaPlayer.create(c, R.raw.family_chime, attributes, 0)?.apply {
+                setOnCompletionListener { it.release() }
+                start()
             }
         }
     }
