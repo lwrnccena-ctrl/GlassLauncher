@@ -1,0 +1,52 @@
+package com.fares.glass
+
+import android.app.Activity
+import android.os.Bundle
+import android.text.InputType
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class FamilyChatActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(96, 48, 96, 48)
+        }
+        val status = TextView(this).apply {
+            textSize = 18f
+            text = FamilyChat.prefs(context).getString("me", null)?.let { "Signed in as $it" } ?: "Sign in with the TV's account"
+        }
+        fun field(label: String, type: Int) = EditText(this).apply {
+            hint = label
+            inputType = type
+            isSingleLine = true
+            box.addView(this)
+        }
+        box.addView(status)
+        val server = field("Server", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        server.setText("matrix.org")
+        val user = field("Username", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        val password = field("Password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        fun button(label: String, action: () -> Unit) = box.addView(Button(this).apply { text = label; setOnClickListener { action() } })
+        button("Sign in") {
+            status.text = "Signing in..."
+            val s = server.text.toString()
+            val u = user.text.toString()
+            val pw = password.text.toString()
+            Thread {
+                val result = runCatching { FamilyChat.login(applicationContext, s, u, pw) }
+                runOnUiThread {
+                    status.text = result.fold({ "Signed in. New messages will show on the TV." }, { "Could not sign in: ${it.message}" })
+                }
+            }.start()
+        }
+        button("Sign out") {
+            FamilyChat.signOut(this)
+            status.text = "Signed out"
+        }
+        setContentView(box)
+    }
+}

@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FamilyChat.start(this)
         // Custom icons: load the icon pack the user picked (if any) before any tile is built.
         CustomIcons.selectPack(
             this,
