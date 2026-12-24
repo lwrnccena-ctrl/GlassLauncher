@@ -33,6 +33,10 @@ object SideLyrics {
         private set
     private var loaded = false
 
+    /** True while lyric lines are really on screen. */
+    var showing by mutableStateOf(false)
+        private set
+
     fun load(context: Context) {
         if (loaded) return
         loaded = true
@@ -79,7 +83,7 @@ object SideLyrics {
                 area = { w, h ->
                     android.graphics.Rect((w * 0.56f).toInt(), (h * 0.17f).toInt(), (w * 0.95f).toInt(), (h * 0.70f).toInt())
                 },
-                onShowing = { found = it },
+                onShowing = { found = it; showing = it },
             )
         }
     }

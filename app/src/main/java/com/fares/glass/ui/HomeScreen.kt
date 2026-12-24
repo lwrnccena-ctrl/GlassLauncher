@@ -933,6 +933,8 @@ fun HomeScreen(
     }
 
     fun onKey(event: KeyEvent): Boolean {
+        // Any remote press brings the player controls back.
+        PlayerIdle.poke()
         val e = event.nativeKeyEvent
         activity++
         if (dockHidden && !widgetsOpen) {
@@ -1373,7 +1375,10 @@ fun HomeScreen(
                     }
                 }
                 AlbumHero(Features.music && !tvWallpaper && !DepthSettings.on)
-                if (Features.music && !tvWallpaper && !DepthSettings.on) SideLyrics.Panel(backdrop)
+                if (Features.music && !tvWallpaper && !DepthSettings.on) {
+                    HeroBackdrop()
+                    SideLyrics.Panel(backdrop)
+                }
                 backdrop.frosted?.let {
                     Image(
                         it, null, Modifier.fillMaxSize().graphicsLayer { alpha = blur },
@@ -1407,7 +1412,7 @@ fun HomeScreen(
                 // The depth wallpaper is the simple mode: it has its own big clock instead.
                 if (!DepthSettings.on) {
                     Column(
-                        Modifier.graphicsLayer { alpha = (1f - hideSlide).coerceIn(0f, 1f) }
+                        Modifier.graphicsLayer { alpha = (1f - hideSlide).coerceIn(0f, 1f) * (1f - PlayerIdle.progress).coerceIn(0f, 1f) }
                             .padding(start = Metrics.Margin, top = HeaderTop)
                             .then(if (tvWallpaper) Modifier.height(columnHeight) else Modifier)
                             .graphicsLayer {
@@ -1515,6 +1520,14 @@ fun HomeScreen(
                         }
                 )
             }
+
+            // After 5 quiet seconds the cover and names grow and move; the controls fade away.
+            NowPlayingHero(
+                eligible = !tvWallpaper && !DepthSettings.on && Features.music && NowPlaying.active &&
+                    state.mode != Mode.Control && state.mode != Mode.Menu && LayoutSettings.editing < 0 &&
+                    drawerP() < 0.01f && hideSlide < 0.01f && scroll.value < 1f,
+                bottomLimit = topRowY - DockTop,
+            )
 
             if (DockSettings.dockOn && dockAlpha > 0f) {
                 Glass(
