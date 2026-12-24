@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -191,12 +190,12 @@ fun NowPlayingHero(expanded: Boolean) {
                 Column(horizontalAlignment = if (p > 0.5f) Alignment.CenterHorizontally else Alignment.Start) {
                     BasicText(
                         title,
-                        style = TextStyle(color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                        style = txt(Color.White, 26.sp, FontWeight.SemiBold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     BasicText(
                         artist,
-                        style = TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = 20.sp),
+                        style = txt(Color.White.copy(alpha = 0.75f), 20.sp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
