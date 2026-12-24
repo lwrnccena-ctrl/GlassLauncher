@@ -14,13 +14,14 @@ object FamilyChat {
 
     fun prefs(c: Context) = c.getSharedPreferences("family_chat", Context.MODE_PRIVATE)
 
-    private fun call(url: String, token: String?, body: JSONObject? = null): JSONObject {
+    private fun call(url: String, token: String?, body: JSONObject? = null, method: String = "POST"): JSONObject {
         val con = URL(url).openConnection() as HttpURLConnection
         try {
             con.connectTimeout = 15_000
             con.readTimeout = 45_000
             if (token != null) con.setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
+                con.requestMethod = method
                 con.doOutput = true
                 con.setRequestProperty("Content-Type", "application/json")
                 con.outputStream.use { it.write(body.toString().toByteArray()) }
@@ -44,6 +45,16 @@ object FamilyChat {
         prefs(c).edit().clear().putString("base", base).putString("token", r.getString("access_token"))
             .putString("me", r.getString("user_id")).apply()
         start(c)
+    }
+
+    /** Blocking. Answers in the room the latest message came from. */
+    fun reply(c: Context, text: String) {
+        val p = prefs(c)
+        val token = p.getString("token", null) ?: throw IllegalStateException("Sign in first")
+        val room = p.getString("room", null) ?: throw IllegalStateException("Wait for a message from the family first")
+        val url = p.getString("base", "") + "/_matrix/client/v3/rooms/" + URLEncoder.encode(room, "UTF-8") +
+            "/send/m.room.message/tv" + System.currentTimeMillis()
+        call(url, token, JSONObject().put("msgtype", "m.text").put("body", text), "PUT")
     }
 
     fun signOut(c: Context) {
@@ -94,6 +105,7 @@ object FamilyChat {
                 }.take(200)
                 if (text.isEmpty()) continue
                 val name = sender.removePrefix("@").substringBefore(':')
+                prefs(c).edit().putString("room", room).apply()
                 Notices.post(
                     Notice(
                         id = e.optString("event_id"), pkg = c.packageName, app = "Family chat", title = name,

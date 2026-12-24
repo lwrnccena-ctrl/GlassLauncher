@@ -9,6 +9,7 @@ import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class FamilyChatActivity : Activity() {
@@ -29,6 +30,23 @@ class FamilyChatActivity : Activity() {
             box.addView(this)
         }
         box.addView(status)
+        fun send(message: String) {
+            if (message.isBlank()) return
+            status.text = "Sending..."
+            Thread {
+                val result = runCatching { FamilyChat.reply(applicationContext, message.trim()) }
+                runOnUiThread { status.text = result.fold({ "Sent: $message" }, { "Not sent: ${it.message}" }) }
+            }.start()
+        }
+        // Replies come first, so the remote lands on them straight away.
+        if (FamilyChat.prefs(this).getString("token", null) != null) {
+            for (quick in listOf("OK", "Coming!", "Wait 5 minutes", "Call me")) {
+                box.addView(Button(this).apply { text = quick; setOnClickListener { send(quick) } })
+            }
+            val typed = EditText(this).apply { hint = "Type a reply"; isSingleLine = true }
+            box.addView(typed)
+            box.addView(Button(this).apply { text = "Send"; setOnClickListener { send(typed.text.toString()) } })
+        }
         val server = field("Server", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         server.setText("matrix.org")
         val user = field("Username", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
@@ -56,6 +74,6 @@ class FamilyChatActivity : Activity() {
             FamilyChat.signOut(this)
             status.text = "Signed out"
         }
-        setContentView(box)
+        setContentView(ScrollView(this).apply { addView(box) })
     }
 }
