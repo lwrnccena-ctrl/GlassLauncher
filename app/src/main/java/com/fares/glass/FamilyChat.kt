@@ -1,6 +1,7 @@
 package com.fares.glass
 
 import android.content.Context
+import java.io.File
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.fares.glass.sys.Notice
@@ -76,6 +77,22 @@ object FamilyChat {
         }
     }.getOrNull()
 
+    /** Blocking. Saves a shared video or voice message to a file. */
+    fun download(c: Context, mxc: String, into: File) {
+        val p = prefs(c)
+        require(mxc.startsWith("mxc://"))
+        val con = URL(p.getString("base", "") + "/_matrix/client/v1/media/download/" + mxc.removePrefix("mxc://"))
+            .openConnection() as HttpURLConnection
+        try {
+            con.connectTimeout = 15_000
+            con.readTimeout = 60_000
+            con.setRequestProperty("Authorization", "Bearer " + p.getString("token", ""))
+            con.inputStream.use { input -> into.outputStream().use { input.copyTo(it) } }
+        } finally {
+            con.disconnect()
+        }
+    }
+
     fun signOut(c: Context) {
         prefs(c).edit().clear().apply()
     }
@@ -119,8 +136,15 @@ object FamilyChat {
                 if (sender == me) continue
                 val content = e.optJSONObject("content")
                 val isPhoto = content?.optString("msgtype") == "m.image"
+                val kind = content?.optString("msgtype")
+                val playable = kind == "m.video" || kind == "m.audio"
                 val text = when (e.optString("type")) {
-                    "m.room.message" -> if (isPhoto) "Sent a photo" else content?.optString("body").orEmpty()
+                    "m.room.message" -> when (kind) {
+                        "m.image" -> "Sent a photo"
+                        "m.video" -> "Sent a video"
+                        "m.audio" -> "Sent a voice message"
+                        else -> content?.optString("body").orEmpty()
+                    }
                     "m.room.encrypted" -> "Encrypted message. Use a room with encryption off."
                     else -> ""
                 }.take(200)
@@ -138,7 +162,16 @@ object FamilyChat {
                         text = text, icon = null, postedAt = System.currentTimeMillis(), ttlMs = Notices.SYSTEM_TTL_MS,
                     ),
                 )
-                FamilyBanner.show(c, name, text, if (isPhoto) photo(c, content?.optString("url").orEmpty()) else null)
+                // A video's card shows its preview picture, when the phone sent one.
+                val picture = when {
+                    isPhoto -> content?.optString("url")
+                    kind == "m.video" -> content?.optJSONObject("info")?.optString("thumbnail_url")
+                    else -> null
+                }
+                FamilyBanner.show(
+                    c, name, text, picture?.let { photo(c, it) },
+                    media = if (playable) content?.optString("url") else null, voice = kind == "m.audio",
+                )
             }
         }
     }
