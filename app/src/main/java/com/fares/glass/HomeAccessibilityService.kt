@@ -83,6 +83,7 @@ class HomeAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        FamilyChat.start(this)
         lastInput = SystemClock.elapsedRealtime()
         handler.removeCallbacks(idleCheck)
         if (ENABLE_IDLE_SAVER) handler.postDelayed(idleCheck, 5_000L)

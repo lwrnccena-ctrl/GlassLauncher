@@ -1,9 +1,6 @@
 package com.fares.glass
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.widget.Toast
 import com.fares.glass.sys.Notice
 import com.fares.glass.sys.Notices
 import org.json.JSONObject
@@ -14,7 +11,6 @@ import java.net.URLEncoder
 /** A very small Matrix client: it signs in once and shows new room messages as banners. */
 object FamilyChat {
     private var worker: Thread? = null
-    private val main = Handler(Looper.getMainLooper())
 
     fun prefs(c: Context) = c.getSharedPreferences("family_chat", Context.MODE_PRIVATE)
 
@@ -104,7 +100,7 @@ object FamilyChat {
                         text = text, icon = null, postedAt = System.currentTimeMillis(), ttlMs = Notices.SYSTEM_TTL_MS,
                     ),
                 )
-                main.post { Toast.makeText(c, "$name: $text", Toast.LENGTH_LONG).show() }
+                FamilyBanner.show(c, name, text)
             }
         }
     }

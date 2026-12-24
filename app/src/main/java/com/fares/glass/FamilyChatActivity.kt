@@ -1,6 +1,9 @@
 package com.fares.glass
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.os.Bundle
 import android.text.InputType
 import android.widget.Button
@@ -42,6 +45,12 @@ class FamilyChatActivity : Activity() {
                     status.text = result.fold({ "Signed in. New messages will show on the TV." }, { "Could not sign in: ${it.message}" })
                 }
             }.start()
+        }
+        button("Test pop-up") { FamilyBanner.show(this, "Family chat", "This is how a message will look.") }
+        button("Allow pop-up over other apps") {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }.onFailure { status.text = "This TV has no setting for it. Use the adb command." }
         }
         button("Sign out") {
             FamilyChat.signOut(this)
