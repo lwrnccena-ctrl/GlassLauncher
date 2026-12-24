@@ -1,6 +1,13 @@
 package com.fares.glass
 
 import android.app.Activity
+import android.widget.FrameLayout
+import android.view.animation.PathInterpolator
+import android.view.View
+import android.graphics.drawable.ColorDrawable
+import android.animation.ValueAnimator
+import android.animation.AnimatorListenerAdapter
+import android.animation.Animator
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -16,6 +23,11 @@ import android.widget.Toast
 
 /** A small reply box in the top right corner, over whatever is on screen. Back closes it. */
 class FamilyReplyActivity : Activity() {
+    private var close: () -> Unit = { finish() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = close()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val d = resources.displayMetrics.density
@@ -62,12 +74,17 @@ class FamilyReplyActivity : Activity() {
                 val result = runCatching { FamilyChat.reply(app, message) }
                 runOnUiThread {
                     Toast.makeText(app, result.fold({ "Sent" }, { "Not sent: ${it.message}" }), Toast.LENGTH_SHORT).show()
-                    if (result.isSuccess) finish()
+                    if (result.isSuccess) close()
                 }
             }.start()
         }
         typed.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEND) send(); true }
-        box.addView(typed, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
+        // Starts as the plain card; this hint folds away while the reply part unfolds.
+        val hint = line("Press the red button to reply", 12f, Color.LTGRAY)
+        val reply = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(hint)
+        box.addView(reply, LinearLayout.LayoutParams(-1, 0))
+        reply.addView(typed, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
         val button = Button(this).apply {
             text = "Send"
             isAllCaps = false
@@ -75,16 +92,54 @@ class FamilyReplyActivity : Activity() {
             background = focusable(Color.rgb(124, 98, 214))
             setOnClickListener { send() }
         }
-        box.addView(button, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
-        setContentView(box)
-        window.setBackgroundDrawable(GradientDrawable().apply {
+        reply.addView(button, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+        box.background = GradientDrawable().apply {
             setColor(Color.argb(235, 30, 30, 40))
             cornerRadius = 18 * d
-        })
+        }
+        box.clipToOutline = true
+        // The window stays one size and see-through; only the card inside it grows, so nothing jumps.
+        setContentView(FrameLayout(this).apply { addView(box, FrameLayout.LayoutParams(px(340), -2)) })
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.setLayout(px(340), WindowManager.LayoutParams.WRAP_CONTENT)
+        window.setWindowAnimations(0)
+        window.setLayout(px(340), px(300))
         window.setGravity(Gravity.TOP or Gravity.END)
         window.attributes = window.attributes.apply { x = px(40); y = px(84) }
-        typed.requestFocus()
+
+        reply.measure(
+            View.MeasureSpec.makeMeasureSpec(px(340 - 36), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val replyHeight = reply.measuredHeight
+        hint.measure(0, 0)
+        val hintHeight = hint.measuredHeight
+        fun unfold(t: Float) {
+            reply.layoutParams = reply.layoutParams.apply { height = (replyHeight * t).toInt() }
+            reply.alpha = t
+            hint.layoutParams = hint.layoutParams.apply { height = (hintHeight * (1 - t)).toInt() }
+            hint.alpha = 1 - t
+        }
+        fun animate(from: Float, to: Float, after: () -> Unit) = ValueAnimator.ofFloat(from, to).apply {
+            duration = 420
+            interpolator = PathInterpolator(0.32f, 0.72f, 0f, 1f)
+            addUpdateListener { unfold(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = after()
+            })
+            start()
+        }
+        // Closing folds the card back, then slides it away.
+        var closing = false
+        close = {
+            if (!closing) {
+                closing = true
+                animate(1f, 0f) {
+                    box.animate().alpha(0f).translationX(px(120).toFloat()).setDuration(250)
+                        .withEndAction { finish() }.start()
+                }
+            }
+        }
+        animate(0f, 1f) { typed.requestFocus() }
     }
 }
