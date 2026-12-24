@@ -62,6 +62,8 @@ object PlayerIdle {
     /** 0 = normal player, 1 = big cover with faded controls. */
     var progress by mutableFloatStateOf(0f)
     /** Where the small cover and names really are; the big ones start and land exactly there. */
+    /** True while a song is really playing. A paused player never expands. */
+    var live by mutableStateOf(false)
     var art: LayoutCoordinates? = null
     var names: LayoutCoordinates? = null
 
@@ -136,12 +138,11 @@ fun HeroBackdrop() {
 fun NowPlayingHero(expanded: Boolean) {
     val cover = rememberCover()
     // "Not playing" for a moment between two songs must not shrink the player.
-    var live by remember { mutableStateOf(NowPlaying.active) }
-    LaunchedEffect(NowPlaying.active) {
-        if (!NowPlaying.active) delay(2500)
-        live = NowPlaying.active
+    LaunchedEffect(NowPlaying.playing) {
+        if (!NowPlaying.playing) delay(1500)
+        PlayerIdle.live = NowPlaying.playing
     }
-    val target = if (expanded && live) 1f else 0f
+    val target = if (expanded && PlayerIdle.live) 1f else 0f
     LaunchedEffect(target) {
         Animatable(PlayerIdle.progress).animateTo(target, tween(PlayerIdle.DURATION, easing = PlayerIdle.curve)) {
             PlayerIdle.progress = value

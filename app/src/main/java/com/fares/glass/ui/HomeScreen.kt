@@ -1410,7 +1410,7 @@ fun HomeScreen(
                 // The depth wallpaper is the simple mode: it has its own big clock instead.
                 if (!DepthSettings.on) {
                     Column(
-                        Modifier.graphicsLayer { alpha = (1f - hideSlide).coerceIn(0f, 1f) * (1f - PlayerIdle.progress).coerceIn(0f, 1f) }
+                        Modifier.graphicsLayer { alpha = (1f - PlayerIdle.progress).coerceIn(0f, 1f) }
                             .padding(start = Metrics.Margin, top = HeaderTop)
                             .then(if (tvWallpaper) Modifier.height(columnHeight) else Modifier)
                             .graphicsLayer {
@@ -1507,14 +1507,14 @@ fun HomeScreen(
                             val down = screenH - 124.dp
                             IntOffset(
                                 Metrics.RowStart.roundToPx(),
-                                (up + (down - up) * (if (DepthSettings.on) hideSlide else 0f) - scroll.value.dp).roundToPx(),
+                                (up + (down - up) * (if (DepthSettings.on || !PlayerIdle.live) hideSlide else 0f) - scroll.value.dp).roundToPx(),
                             )
                         }
                         .layoutSlot(3)
                         .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
                         .graphicsLayer {
                             val p = drawerP()
-                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (DepthSettings.on) (1f - hideSlide).coerceIn(0f, 1f) else 1f)
+                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (DepthSettings.on || !PlayerIdle.live) (1f - hideSlide).coerceIn(0f, 1f) else 1f)
                         }
                 )
             }
