@@ -897,7 +897,7 @@ class ControlCenter(
         6 -> 3
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2
-        8 -> 3
+        8 -> 2
         else -> 1
     }
 
@@ -920,7 +920,7 @@ class ControlCenter(
     private fun movePersonal(dx: Int, dy: Int) {
         if (personalZone == 0) {
             when {
-                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 8)
+                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 9)
                 dx > 0 -> enterPane()
                 dx < 0 -> Unit // only Back leaves Settings
             }
@@ -962,12 +962,13 @@ class ControlCenter(
     private fun selectPersonal() {
         if (personalZone == 0) { enterPane(); return }
         when (personalCat) {
-            8 -> if (paneIndex == 2) {
+            9 -> {
                 context.startActivity(
                     android.content.Intent(context, com.fares.glass.FamilyChatActivity::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
-            } else if (paneIndex == 0) {
+            }
+            8 -> if (paneIndex == 0) {
                 context.startActivity(
                     android.content.Intent(context, com.fares.glass.FontImportActivity::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -2015,6 +2016,7 @@ class ControlCenter(
                 8 -> {
                     line(27f, 68f, 45f, 22f, 6f); line(45f, 22f, 63f, 68f, 6f); line(35f, 52f, 55f, 52f, 6f)
                 }
+                9 -> { block(18f, 22f, 54f, 38f, 12f, 6f); line(32f, 60f, 27f, 72f, 6f); line(27f, 72f, 45f, 60f, 6f); dot(34f, 41f, 4f); dot(45f, 41f, 4f); dot(56f, 41f, 4f) }
                 10 -> { dot(45f, 45f, 9f); block(20f, 20f, 50f, 50f, 16f, 5f); dot(32f, 32f, 4f); dot(58f, 58f, 4f) }
                 11 -> {
                     dot(45f, 22f, 7f); line(24f, 36f, 66f, 36f, 6f); line(45f, 36f, 45f, 52f, 6f)
@@ -2065,6 +2067,7 @@ class ControlCenter(
             Triple("Simple mode", if (DepthSettings.on) "On" else "Off", WifiBlue),
             Triple("Layout", LayoutSettings.summary(), Green),
             Triple("Font", if (Typo.imported(context).exists()) "Imported" else "Default", Purple),
+            Triple("Family chat", if (com.fares.glass.FamilyChat.prefs(context).contains("token")) "Signed in" else "Off", Green),
         )
         CompositionLocalProvider(LocalClear provides true, LocalSolid provides true) {
             Column(
@@ -2108,8 +2111,7 @@ class ControlCenter(
                             "Arrange the dock, pinned apps and app lock.",
                             "A calmer home screen with fewer extras.",
                             "Move items and show or hide top bar icons.",
-                            "Use your own .ttf or .otf file for the text.",
-                        )
+                            "Use your own .ttf or .otf file for the text.", "Messages from your family on the TV")
                         BasicText(
                             when {
                                 group < 0 -> groupHints[frontRow]
@@ -2180,7 +2182,9 @@ class ControlCenter(
                                 8 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     SettingRow("Import font file", "OK", paneIndex == 0)
                                     SettingRow("Use default font", "OK", paneIndex == 1)
-                                    SettingRow("Family chat", "OK", paneIndex == 2)
+                                }
+                                9 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SettingRow("Sign in and reply", "OK", personalZone == 1)
                                 }
                                 else -> AnimationsPane()
                             }
