@@ -1,6 +1,8 @@
 package com.fares.glass
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.fares.glass.sys.Notice
 import com.fares.glass.sys.Notices
 import org.json.JSONObject
@@ -57,6 +59,23 @@ object FamilyChat {
         call(url, token, JSONObject().put("msgtype", "m.text").put("body", text), "PUT")
     }
 
+    /** A small copy of a shared photo, or null if it can't be fetched. */
+    private fun photo(c: Context, mxc: String): Bitmap? = runCatching {
+        val p = prefs(c)
+        require(mxc.startsWith("mxc://"))
+        val url = p.getString("base", "") + "/_matrix/client/v1/media/thumbnail/" + mxc.removePrefix("mxc://") +
+            "?width=640&height=480&method=scale"
+        val con = URL(url).openConnection() as HttpURLConnection
+        try {
+            con.connectTimeout = 15_000
+            con.readTimeout = 30_000
+            con.setRequestProperty("Authorization", "Bearer " + p.getString("token", ""))
+            con.inputStream.use { BitmapFactory.decodeStream(it) }
+        } finally {
+            con.disconnect()
+        }
+    }.getOrNull()
+
     fun signOut(c: Context) {
         prefs(c).edit().clear().apply()
     }
@@ -98,8 +117,10 @@ object FamilyChat {
                 val e = events.getJSONObject(i)
                 val sender = e.optString("sender")
                 if (sender == me) continue
+                val content = e.optJSONObject("content")
+                val isPhoto = content?.optString("msgtype") == "m.image"
                 val text = when (e.optString("type")) {
-                    "m.room.message" -> e.optJSONObject("content")?.optString("body").orEmpty()
+                    "m.room.message" -> if (isPhoto) "Sent a photo" else content?.optString("body").orEmpty()
                     "m.room.encrypted" -> "Encrypted message. Use a room with encryption off."
                     else -> ""
                 }.take(200)
@@ -117,7 +138,7 @@ object FamilyChat {
                         text = text, icon = null, postedAt = System.currentTimeMillis(), ttlMs = Notices.SYSTEM_TTL_MS,
                     ),
                 )
-                FamilyBanner.show(c, name, text)
+                FamilyBanner.show(c, name, text, if (isPhoto) photo(c, content?.optString("url").orEmpty()) else null)
             }
         }
     }

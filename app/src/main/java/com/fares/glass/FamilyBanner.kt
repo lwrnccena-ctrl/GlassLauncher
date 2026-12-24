@@ -1,6 +1,8 @@
 package com.fares.glass
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.widget.ImageView
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.content.Intent
@@ -50,7 +52,7 @@ object FamilyBanner {
         launcher = WeakReference(activity)
     }
 
-    fun show(context: Context, name: String, text: String) {
+    fun show(context: Context, name: String, text: String, image: Bitmap? = null) {
         val c = context.applicationContext
         main.post {
             chime(c)
@@ -83,6 +85,15 @@ object FamilyBanner {
                 }
                 addView(line(name, 14f, Color.rgb(190, 170, 255), 1))
                 addView(line(text, 17f, Color.WHITE, 3))
+                if (image != null) {
+                    val picture = ImageView(home ?: c).apply {
+                        setImageBitmap(image)
+                        adjustViewBounds = true
+                        maxHeight = px(190)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    addView(picture, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+                }
                 addView(line("Press the red button to reply", 12f, Color.LTGRAY, 1))
             }
             // Just under the launcher's icon bar.
@@ -115,7 +126,7 @@ object FamilyBanner {
                 card.alpha = 0f
                 card.translationX = px(60).toFloat()
                 card.animate().alpha(1f).translationX(0f).setDuration(350).start()
-                main.postDelayed(hide, 8_000)
+                main.postDelayed(hide, if (image != null) 12_000L else 8_000L)
             }
         }
     }
