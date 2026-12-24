@@ -1,10 +1,17 @@
 package com.fares.glass.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -45,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.IntSize
 import com.fares.glass.sys.NowPlaying
 import kotlinx.coroutines.delay
 
@@ -60,28 +66,86 @@ object PlayerIdle {
     fun poke() { stamp++ }
 }
 
-/** A blurred copy of the cover behind the big player, so the sharp cover stands out. */
+/** The last cover, kept while the player drops it for a moment between two songs. */
+@Composable
+private fun rememberCover(): ImageBitmap? {
+    val art = NowPlaying.art
+    // Compare a few pixels: players often resend the same cover as a new picture.
+    val look = remember(art) {
+        art?.asAndroidBitmap()?.let { b ->
+            (1..4).flatMap { x -> (1..4).map { y -> b.getPixel(b.width * x / 5, b.height * y / 5) } }
+        }
+    }
+    var cover by remember { mutableStateOf(art) }
+    LaunchedEffect(look) { if (art != null) cover = art }
+    return cover
+}
+
+/** A tiny, box-blurred copy of the cover: stretched over the screen it is very soft and costs almost nothing. */
+private fun softCopy(art: ImageBitmap): ImageBitmap {
+    val source = art.asAndroidBitmap()
+    val cropH = (source.width * 9 / 16).coerceIn(1, source.height)
+    val wide = Bitmap.createBitmap(source, 0, (source.height - cropH) / 2, source.width, cropH)
+    val w = 96
+    val h = 54
+    val small = Bitmap.createScaledBitmap(wide, w, h, true).copy(Bitmap.Config.ARGB_8888, false)
+    var pixels = IntArray(w * h)
+    small.getPixels(pixels, 0, w, 0, 0, w, h)
+    repeat(3) {
+        for (horizontal in listOf(true, false)) {
+            val from = pixels
+            pixels = IntArray(w * h) { i ->
+                var r = 0
+                var g = 0
+                var b = 0
+                for (d in -5..5) {
+                    val x = if (horizontal) (i % w + d).coerceIn(0, w - 1) else i % w
+                    val y = if (horizontal) i / w else (i / w + d).coerceIn(0, h - 1)
+                    val c = from[y * w + x]
+                    r += c shr 16 and 255
+                    g += c shr 8 and 255
+                    b += c and 255
+                }
+                (255 shl 24) or (r / 11 shl 16) or (g / 11 shl 8) or (b / 11)
+            }
+        }
+    }
+    return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** While the player is expanded, the whole background is a soft blur of the cover. */
 @Composable
 fun HeroBackdrop() {
-    val art = NowPlaying.art ?: return
-    val soft = remember(art) { Bitmap.createScaledBitmap(art.asAndroidBitmap(), 24, 24, true).asImageBitmap() }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = PlayerIdle.progress.coerceIn(0f, 1f) }) {
-        drawImage(soft, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Medium)
-        drawRect(Color.Black.copy(alpha = 0.4f))
+    val cover = rememberCover() ?: return
+    val soft = remember(cover) { softCopy(cover) }
+    if (PlayerIdle.progress <= 0.001f) return
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = PlayerIdle.progress.coerceIn(0f, 1f) }) {
+        Crossfade(soft, animationSpec = tween(1800), label = "heroBackdrop") {
+            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium)
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
     }
 }
 
 @Composable
 fun NowPlayingHero(eligible: Boolean, bottomLimit: Dp) {
+    val cover = rememberCover()
+    // "Not playing" for a moment between two songs must not shrink the player.
+    var live by remember { mutableStateOf(NowPlaying.active) }
+    LaunchedEffect(NowPlaying.active) {
+        if (!NowPlaying.active) delay(2500)
+        live = NowPlaying.active
+    }
+    val ready = eligible && live
     var idle by remember { mutableStateOf(false) }
-    LaunchedEffect(PlayerIdle.stamp, eligible) {
+    LaunchedEffect(PlayerIdle.stamp, ready) {
         idle = false
-        if (eligible) {
+        if (ready) {
             delay(5000)
             idle = true
         }
     }
-    val p by animateFloatAsState(if (idle && eligible) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 110f, visibilityThreshold = 0.001f), label = "hero")
+    val p by animateFloatAsState(if (idle && ready) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 110f, visibilityThreshold = 0.001f), label = "hero")
     LaunchedEffect(p) { PlayerIdle.progress = p }
 
     val config = LocalConfiguration.current
@@ -112,7 +176,7 @@ fun NowPlayingHero(eligible: Boolean, bottomLimit: Dp) {
                 }
                 .background(Color.White.copy(alpha = 0.15f)),
         ) {
-            NowPlaying.art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            cover?.let { SceneWipe(it, false, Modifier.fillMaxSize(), fromRight = true) }
         }
         Column(
             Modifier
@@ -128,16 +192,28 @@ fun NowPlayingHero(eligible: Boolean, bottomLimit: Dp) {
                 },
             horizontalAlignment = if (p > 0.5f) Alignment.CenterHorizontally else Alignment.Start,
         ) {
-            BasicText(
-                NowPlaying.title.ifBlank { "Now playing" },
-                style = TextStyle(color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            BasicText(
-                NowPlaying.artist,
-                style = TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = 20.sp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            // A new song: the old names slide up and out while the new ones rise in.
+            AnimatedContent(
+                NowPlaying.title.ifBlank { "Now playing" } to NowPlaying.artist,
+                transitionSpec = {
+                    (slideInVertically(tween(500, delayMillis = 150)) { it / 2 } + fadeIn(tween(500, delayMillis = 150))) togetherWith
+                        (slideOutVertically(tween(300)) { -it / 2 } + fadeOut(tween(250)))
+                },
+                label = "heroNames",
+            ) { (title, artist) ->
+                Column(horizontalAlignment = if (p > 0.5f) Alignment.CenterHorizontally else Alignment.Start) {
+                    BasicText(
+                        title,
+                        style = TextStyle(color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    BasicText(
+                        artist,
+                        style = TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = 20.sp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

@@ -68,7 +68,8 @@ object SideLyrics {
         Box(Modifier.fillMaxSize()) {
             Canvas(
                 Modifier.fillMaxSize().graphicsLayer {
-                    this.alpha = alpha
+                    // The expanded player brings its own blurred cover.
+                    this.alpha = alpha * (1f - PlayerIdle.progress).coerceIn(0f, 1f)
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
             ) {

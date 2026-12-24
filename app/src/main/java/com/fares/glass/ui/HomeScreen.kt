@@ -1388,7 +1388,7 @@ fun HomeScreen(
             }
             Crossfade(ambience, animationSpec = tween(600), label = "topShelf") { img ->
                 if (img != null) {
-                    Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+                    Image(img, null, Modifier.fillMaxSize().graphicsLayer { alpha = (1f - PlayerIdle.progress).coerceIn(0f, 1f) }, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
                 }
             }
             Box(
@@ -1523,7 +1523,7 @@ fun HomeScreen(
 
             // After 5 quiet seconds the cover and names grow and move; the controls fade away.
             NowPlayingHero(
-                eligible = !tvWallpaper && !DepthSettings.on && Features.music && NowPlaying.active &&
+                eligible = !tvWallpaper && !DepthSettings.on && Features.music &&
                     state.mode != Mode.Control && state.mode != Mode.Menu && LayoutSettings.editing < 0 &&
                     drawerP() < 0.01f && hideSlide < 0.01f && scroll.value < 1f,
                 bottomLimit = topRowY - DockTop,
