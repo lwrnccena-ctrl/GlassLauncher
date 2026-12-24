@@ -1,7 +1,6 @@
 package com.fares.glass.ui
 
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -223,19 +222,19 @@ fun BarePlayer(focus: Int, modifier: Modifier = Modifier) {
     Column(modifier.width(384.dp).softGlow { card }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val art = NowPlaying.art
-            Box(Modifier.size(48.dp).onGloballyPositioned { PlayerIdle.anchor = it.positionInRoot() }
+            Box(Modifier.size(48.dp).onGloballyPositioned { PlayerIdle.art = it }
                 .graphicsLayer { alpha = if (PlayerIdle.progress > 0.001f) 0f else 1f }.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.15f))) {
                 if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).graphicsLayer { alpha = if (PlayerIdle.progress > 0.001f) 0f else 1f }) {
+            Column(Modifier.weight(1f).onGloballyPositioned { PlayerIdle.names = it }.graphicsLayer { alpha = if (PlayerIdle.progress > 0.001f) 0f else 1f }) {
                 BasicText(
                     NowPlaying.title.ifBlank { "Now playing" }, style = txt(Color.White, 15.sp, FontWeight.SemiBold),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 BasicText(NowPlaying.artist, style = txt(soft, 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.graphicsLayer { alpha = (1f - PlayerIdle.progress * 2f).coerceIn(0f, 1f) }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.graphicsLayer { alpha = (1f - PlayerIdle.progress * 4f).coerceIn(0f, 1f) }, verticalAlignment = Alignment.CenterVertically) {
             MediaButton(Icons.Rounded.SkipPrevious, 24.dp, focus == 0)
             MediaButton(if (NowPlaying.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 28.dp, focus == 1)
             MediaButton(Icons.Rounded.SkipNext, 24.dp, focus == 2)
@@ -250,7 +249,7 @@ fun BarePlayer(focus: Int, modifier: Modifier = Modifier) {
             // The line runs the full width, ending flush with the next button.
             val pos = NowPlaying.position(now)
             val fraction = (pos.toFloat() / NowPlaying.durationMs).coerceIn(0f, 1f)
-            Column(Modifier.graphicsLayer { alpha = (1f - PlayerIdle.progress * 2f).coerceIn(0f, 1f) }) {
+            Column(Modifier.graphicsLayer { alpha = (1f - PlayerIdle.progress * 4f).coerceIn(0f, 1f) }) {
             Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(2.dp))) {
                 Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(Color.White, RoundedCornerShape(2.dp)))
             }

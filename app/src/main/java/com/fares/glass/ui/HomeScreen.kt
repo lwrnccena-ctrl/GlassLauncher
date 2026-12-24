@@ -489,7 +489,7 @@ fun HomeScreen(
         dockHidden = true
     }
     val hideSlide by animateFloatAsState(
-        if (dockHidden) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 300f), label = "dockHide",
+        if (dockHidden) 1f else 0f, androidx.compose.animation.core.tween(PlayerIdle.DURATION, easing = PlayerIdle.curve), label = "dockHide",
     )
 
     val focused = apps.getOrNull(state.focus)

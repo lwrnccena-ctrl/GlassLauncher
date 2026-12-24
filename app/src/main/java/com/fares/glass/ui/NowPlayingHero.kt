@@ -1,6 +1,13 @@
 package com.fares.glass.ui
 
 import android.graphics.Bitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -10,7 +17,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -45,7 +51,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,8 +61,13 @@ import kotlinx.coroutines.delay
 object PlayerIdle {
     /** 0 = normal player, 1 = big cover with faded controls. */
     var progress by mutableFloatStateOf(0f)
-    /** Top-left corner of the small cover, in screen pixels. */
-    var anchor by mutableStateOf(Offset.Zero)
+    /** Where the small cover and names really are; the big ones start and land exactly there. */
+    var art: LayoutCoordinates? = null
+    var names: LayoutCoordinates? = null
+
+    /** One curve for the dock and the player: quick start, long soft landing. */
+    val curve = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+    const val DURATION = 750
 }
 
 /** The last cover, kept while the player drops it for a moment between two songs. */
@@ -112,7 +122,8 @@ private fun softCopy(art: ImageBitmap): ImageBitmap {
 fun HeroBackdrop() {
     val cover = rememberCover() ?: return
     val soft = remember(cover) { softCopy(cover) }
-    if (PlayerIdle.progress <= 0.001f) return
+    val visible by remember { derivedStateOf { PlayerIdle.progress > 0.001f } }
+    if (!visible) return
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = PlayerIdle.progress.coerceIn(0f, 1f) }) {
         Crossfade(soft, animationSpec = tween(1800), label = "heroBackdrop") {
             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium)
@@ -130,34 +141,46 @@ fun NowPlayingHero(expanded: Boolean) {
         if (!NowPlaying.active) delay(2500)
         live = NowPlaying.active
     }
-    // The same spring as the dock, so both move together.
-    val p by animateFloatAsState(if (expanded && live) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 300f, visibilityThreshold = 0.001f), label = "hero")
-    LaunchedEffect(p) { PlayerIdle.progress = p }
+    val target = if (expanded && live) 1f else 0f
+    LaunchedEffect(target) {
+        Animatable(PlayerIdle.progress).animateTo(target, tween(PlayerIdle.DURATION, easing = PlayerIdle.curve)) {
+            PlayerIdle.progress = value
+        }
+    }
 
-    val config = LocalConfiguration.current
     val center by animateFloatAsState(
-        if (SideLyrics.on && SideLyrics.showing) 0.28f else 0.5f, tween(600), label = "heroSide",
+        if (SideLyrics.on && SideLyrics.showing) 0.28f else 0.5f, tween(PlayerIdle.DURATION, easing = PlayerIdle.curve), label = "heroSide",
     )
-    if (p <= 0.001f) return
+    val visible by remember { derivedStateOf { PlayerIdle.progress > 0.001f } }
+    if (!visible) return
 
-    // Half the screen height, centred together with the names.
-    val big = config.screenHeightDp.dp * 0.5f
-    val top = (config.screenHeightDp.dp - big - 70.dp) / 2
     var textWidth by remember { mutableIntStateOf(0) }
-    fun mix(a: Float, b: Float) = a + (b - a) * p
+    var origin by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    Box(Modifier.fillMaxSize()) {
+    // Where a part of the small player sits, measured inside this layer (not the whole window).
+    fun spot(part: LayoutCoordinates?): Offset {
+        val here = origin
+        return if (here != null && part != null && here.isAttached && part.isAttached) here.localPositionOf(part, Offset.Zero) else Offset.Zero
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it }) {
+        // Half the screen height, centred together with the names.
+        val big = maxHeight * 0.5f
+        val top = (maxHeight - big - 70.dp) / 2
+        val width = constraints.maxWidth.toFloat()
         Box(
             Modifier
                 .size(big)
                 .graphicsLayer {
-                    val scale = mix(48.dp.toPx() / big.toPx(), 1f)
+                    val p = PlayerIdle.progress
+                    val scale = mix(48.dp.toPx() / big.toPx(), 1f, p)
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
                     scaleY = scale
-                    translationX = mix(PlayerIdle.anchor.x, config.screenWidthDp.dp.toPx() * center - big.toPx() / 2)
-                    translationY = mix(PlayerIdle.anchor.y, top.toPx())
-                    shape = RoundedCornerShape(14.dp.toPx() / scale.coerceAtLeast(0.5f))
+                    val from = spot(PlayerIdle.art)
+                    translationX = mix(from.x, width * center - big.toPx() / 2, p)
+                    translationY = mix(from.y, top.toPx(), p)
+                    shape = RoundedCornerShape(mix(10.dp.toPx(), 14.dp.toPx(), p) / scale)
                     clip = true
                 }
                 .background(Color.White.copy(alpha = 0.15f)),
@@ -169,14 +192,16 @@ fun NowPlayingHero(expanded: Boolean) {
                 .widthIn(max = 380.dp)
                 .onSizeChanged { textWidth = it.width }
                 .graphicsLayer {
-                    val scale = mix(15f / 26f, 1f)
+                    val p = PlayerIdle.progress
+                    val scale = mix(15f / 26f, 1f, p)
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
                     scaleY = scale
-                    translationX = mix(PlayerIdle.anchor.x + 60.dp.toPx(), config.screenWidthDp.dp.toPx() * center - textWidth / 2f)
-                    translationY = mix(PlayerIdle.anchor.y + 4.dp.toPx(), (top + big + 14.dp).toPx())
+                    val from = spot(PlayerIdle.names)
+                    translationX = mix(from.x, width * center - textWidth / 2f, p)
+                    translationY = mix(from.y, (top + big + 14.dp).toPx(), p)
                 },
-            horizontalAlignment = if (p > 0.5f) Alignment.CenterHorizontally else Alignment.Start,
+            horizontalAlignment = BiasAlignment.Horizontal(PlayerIdle.progress - 1f),
         ) {
             // A new song: the old names slide up and out while the new ones rise in.
             AnimatedContent(
@@ -187,7 +212,7 @@ fun NowPlayingHero(expanded: Boolean) {
                 },
                 label = "heroNames",
             ) { (title, artist) ->
-                Column(horizontalAlignment = if (p > 0.5f) Alignment.CenterHorizontally else Alignment.Start) {
+                Column(horizontalAlignment = BiasAlignment.Horizontal(PlayerIdle.progress - 1f)) {
                     BasicText(
                         title,
                         style = txt(Color.White, 26.sp, FontWeight.SemiBold),
@@ -203,6 +228,8 @@ fun NowPlayingHero(expanded: Boolean) {
         }
     }
 }
+
+private fun mix(a: Float, b: Float, p: Float) = a + (b - a) * p
 
 private const val BUBBLE = "M8 6H40A6 6 0 0 1 46 12V32A6 6 0 0 1 40 38H24L14 46V38H8A6 6 0 0 1 2 32V12A6 6 0 0 1 8 6Z"
 private const val QUOTES = "M14 18a4.5 4.5 0 1 1 8.5 2c-1 4-3.5 7-7 9l-1.5-2c2.5-1.5 4-3 4.5-5a4.5 4.5 0 0 1-4.5-4Z" +
