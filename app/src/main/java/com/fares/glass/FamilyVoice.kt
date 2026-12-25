@@ -53,6 +53,15 @@ object FamilyVoice {
         }.start()
     }
 
+    fun isPlaying(mxc: String) = current == mxc
+
+    /** How far this message has played, 0 to 1. */
+    fun progress(mxc: String): Float {
+        val p = player ?: return 0f
+        if (current != mxc || p.duration <= 0) return 0f
+        return (p.currentPosition.toFloat() / p.duration).coerceIn(0f, 1f)
+    }
+
     fun stop() {
         player?.release()
         player = null

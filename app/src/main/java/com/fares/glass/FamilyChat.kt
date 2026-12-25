@@ -94,7 +94,20 @@ object FamilyChat {
     }
 
     /** One line of the conversation. mine = sent from this TV's account; voice = a voice message's address. */
-    class Message(val id: String, val name: String, val text: String, val mine: Boolean, val voice: String?)
+    class Message(val id: String, val name: String, val text: String, val mine: Boolean, val voice: Voice?)
+
+    /** A voice message: its address, length, loudness bars (if the phone sent them) and when it was sent. */
+    class Voice(val url: String, val durationMs: Long, val wave: IntArray?, val sentAt: Long)
+
+    private fun voiceOf(event: JSONObject): Voice? {
+        val content = event.optJSONObject("content") ?: return null
+        if (content.optString("msgtype") != "m.audio") return null
+        val url = content.optString("url").ifBlank { return null }
+        val audio = content.optJSONObject("org.matrix.msc1767.audio")
+        val bars = audio?.optJSONArray("waveform")?.let { a -> IntArray(a.length()) { a.optInt(it) } }
+        val length = content.optJSONObject("info")?.optLong("duration") ?: 0L
+        return Voice(url, if (length > 0) length else audio?.optLong("duration") ?: 0L, bars, event.optLong("origin_server_ts"))
+    }
 
     /** Set while the reply box is on screen: new messages go into it, not onto another card. */
     @Volatile var live: ((Message) -> Unit)? = null
@@ -121,8 +134,7 @@ object FamilyChat {
             if (text.isBlank() || text.trim().equals("!ping", ignoreCase = true)) continue
             val sender = e.optString("sender")
             val mine = sender == p.getString("me", "")
-            val voice = if (content.optString("msgtype") == "m.audio") content.optString("url").ifBlank { null } else null
-            found.add(Message(e.optString("event_id"), sender.removePrefix("@").substringBefore(':'), text.take(200), mine, voice))
+            found.add(Message(e.optString("event_id"), sender.removePrefix("@").substringBefore(':'), text.take(200), mine, voiceOf(e)))
             if (found.size == 8) break
         }
         return found.reversed()
@@ -194,8 +206,7 @@ object FamilyChat {
                 val open = live
                 // history() and the reply box follow one room, the latest one.
                 if (open != null) {
-                    val voice = if (kind == "m.audio") content?.optString("url")?.ifBlank { null } else null
-                    open(Message(e.optString("event_id"), name, text, false, voice))
+                    open(Message(e.optString("event_id"), name, text, false, voiceOf(e)))
                     FamilyBanner.chime(c)
                     continue
                 }
@@ -213,7 +224,7 @@ object FamilyChat {
                 }
                 FamilyBanner.show(
                     c, name, text, picture?.let { photo(c, it) },
-                    media = if (playable) content?.optString("url") else null, voice = kind == "m.audio",
+                    media = if (playable) content?.optString("url") else null, audio = voiceOf(e),
                 )
             }
         }

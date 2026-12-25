@@ -99,7 +99,15 @@ class FamilyReplyActivity : Activity() {
         // The newest message; it folds away when the conversation (which includes it) opens.
         val latest = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         latest.addView(line(message.substringBefore(": "), 14f, Color.rgb(190, 170, 255), 1))
-        latest.addView(line(message.substringAfter(": "), 17f, Color.WHITE, 3))
+        val spoken = FamilyBanner.audio
+        if (spoken != null) {
+            val player = FamilyVoiceView(this, spoken).apply {
+                setOnClickListener { FamilyVoice.toggle(applicationContext, spoken.url) {} }
+            }
+            latest.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+        } else {
+            latest.addView(line(message.substringAfter(": "), 17f, Color.WHITE, 3))
+        }
         box.addView(latest, LinearLayout.LayoutParams(-1, -2))
         FamilyBanner.picture?.let { image ->
             val view = ImageView(this).apply {
@@ -200,19 +208,16 @@ class FamilyReplyActivity : Activity() {
             val side = if (m.mine) Gravity.END else Gravity.START
             val color = if (m.mine) Color.rgb(124, 98, 214) else Color.argb(45, 255, 255, 255)
             if (!m.mine) talk.addView(line(m.name, 12f, Color.rgb(190, 170, 255), 1))
-            val bubble = line(m.text, 15f, Color.WHITE, 4).apply {
-                maxWidth = px(240)
-                setPadding(px(12), px(7), px(12), px(7))
-                background = shape(color, 16)
-            }
-            m.voice?.let { mxc ->
-                bubble.text = "\u25B6  Voice message"
-                bubble.background = focusable(color)
-                bubble.isFocusable = true
-                bubble.setOnClickListener {
-                    FamilyVoice.toggle(app, mxc) { playing ->
-                        bubble.text = if (playing) "\u25A0  Stop" else "\u25B6  Voice message"
-                    }
+            val voice = m.voice
+            val bubble: View = if (voice != null) {
+                FamilyVoiceView(this@FamilyReplyActivity, voice).apply {
+                    setOnClickListener { FamilyVoice.toggle(app, voice.url) {} }
+                }
+            } else {
+                line(m.text, 15f, Color.WHITE, 4).apply {
+                    maxWidth = px(240)
+                    setPadding(px(12), px(7), px(12), px(7))
+                    background = shape(color, 16)
                 }
             }
             talk.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; bottomMargin = px(6) })

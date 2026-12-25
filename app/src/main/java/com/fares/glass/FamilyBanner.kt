@@ -38,6 +38,10 @@ object FamilyBanner {
     var picture: Bitmap? = null
         private set
 
+    /** The voice message on the card, so the reply box can show the same one. */
+    var audio: FamilyChat.Voice? = null
+        private set
+
     /** The reply box is on screen: the card underneath or above it can go. */
     fun handOff() = remove()
     /** A video or voice message waiting for the red button. */
@@ -79,7 +83,7 @@ object FamilyBanner {
         launcher = WeakReference(activity)
     }
 
-    fun show(context: Context, name: String, text: String, image: Bitmap? = null, media: String? = null, voice: Boolean = false) {
+    fun show(context: Context, name: String, text: String, image: Bitmap? = null, media: String? = null, audio: FamilyChat.Voice? = null) {
         val c = context.applicationContext
         main.post {
             chime(c)
@@ -96,10 +100,11 @@ object FamilyBanner {
             remove()
             message = "$name: $text"
             picture = image
-            voiceUrl = if (voice) media else null
-            playable = media?.takeUnless { voice }?.let {
+            this.audio = audio
+            voiceUrl = audio?.url
+            playable = media?.takeIf { audio == null }?.let {
                 Intent(c, FamilyPlayerActivity::class.java)
-                    .putExtra("name", name).putExtra("media", it).putExtra("voice", voice)
+                    .putExtra("name", name).putExtra("media", it)
             }
             val d = c.resources.displayMetrics.density
             fun px(v: Int) = (v * d).toInt()
@@ -118,7 +123,11 @@ object FamilyBanner {
                     cornerRadius = 18 * d
                 }
                 addView(line(name, 14f, Color.rgb(190, 170, 255), 1))
-                addView(line(text, 17f, Color.WHITE, 3))
+                if (audio != null) {
+                    addView(FamilyVoiceView(home ?: c, audio), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+                } else {
+                    addView(line(text, 17f, Color.WHITE, 3))
+                }
                 if (image != null) {
                     val picture = ImageView(home ?: c).apply {
                         setImageBitmap(image)
