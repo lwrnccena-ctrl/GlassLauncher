@@ -93,15 +93,18 @@ object FamilyChat {
         }
     }
 
-    /** Blocking. The latest messages of the family room, oldest first, as name to text. */
-    fun history(c: Context): List<Pair<String, String>> {
+    /** One line of the conversation. mine = sent from this TV's account; voice = a voice message's address. */
+    class Message(val name: String, val text: String, val mine: Boolean, val voice: String?)
+
+    /** Blocking. The latest messages of the family room, oldest first. */
+    fun history(c: Context): List<Message> {
         val p = prefs(c)
         val token = p.getString("token", null) ?: throw IllegalStateException("Sign in first")
         val room = p.getString("room", null) ?: throw IllegalStateException("No messages yet")
         val url = p.getString("base", "") + "/_matrix/client/v3/rooms/" + URLEncoder.encode(room, "UTF-8") +
             "/messages?dir=b&limit=40"
         val events = call(url, token).getJSONArray("chunk")
-        val found = ArrayList<Pair<String, String>>()
+        val found = ArrayList<Message>()
         for (i in 0 until events.length()) {
             val e = events.getJSONObject(i)
             if (e.optString("type") != "m.room.message") continue
@@ -114,8 +117,9 @@ object FamilyChat {
             }
             if (text.isBlank() || text.trim().equals("!ping", ignoreCase = true)) continue
             val sender = e.optString("sender")
-            val name = if (sender == p.getString("me", "")) "TV" else sender.removePrefix("@").substringBefore(':')
-            found.add(name to text.take(200))
+            val mine = sender == p.getString("me", "")
+            val voice = if (content.optString("msgtype") == "m.audio") content.optString("url").ifBlank { null } else null
+            found.add(Message(sender.removePrefix("@").substringBefore(':'), text.take(200), mine, voice))
             if (found.size == 8) break
         }
         return found.reversed()

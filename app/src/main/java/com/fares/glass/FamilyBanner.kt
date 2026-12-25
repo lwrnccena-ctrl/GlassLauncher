@@ -41,11 +41,27 @@ object FamilyBanner {
     fun handOff() = remove()
     /** A video or voice message waiting for the red button. */
     private var playable: Intent? = null
+    /** A voice message waiting for the red button: it plays on the card itself. */
+    private var voiceUrl: String? = null
+    private var hint: TextView? = null
 
     /** The red button, while a message card is up, opens the reply box. */
     fun onKey(context: Context, event: KeyEvent): Boolean {
         if (event.keyCode != KeyEvent.KEYCODE_PROG_RED || shown == null) return false
         if (event.action == KeyEvent.ACTION_UP) {
+            val voice = voiceUrl
+            if (voice != null) {
+                // First press plays it here; the next press opens the reply box.
+                voiceUrl = null
+                main.removeCallbacks(hide)
+                FamilyVoice.toggle(context.applicationContext, voice) { playing ->
+                    hint?.text = if (playing) "Playing. Press the red button to reply" else "Press the red button to reply"
+                    main.removeCallbacks(hide)
+                    if (!playing) main.postDelayed(hide, 8_000L)
+                }
+                return true
+            }
+            FamilyVoice.stop()
             // The card stays until the reply box has drawn over it. The video player just replaces it.
             main.removeCallbacks(hide)
             main.postDelayed(hide, 2_000)
@@ -75,10 +91,12 @@ object FamilyBanner {
                 Toast.makeText(c, "$name: $text", Toast.LENGTH_LONG).show()
                 return@post
             }
+            FamilyVoice.stop()
             remove()
             message = "$name: $text"
             picture = image
-            playable = media?.let {
+            voiceUrl = if (voice) media else null
+            playable = media?.takeUnless { voice }?.let {
                 Intent(c, FamilyPlayerActivity::class.java)
                     .putExtra("name", name).putExtra("media", it).putExtra("voice", voice)
             }
@@ -109,7 +127,9 @@ object FamilyBanner {
                     }
                     addView(picture, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
                 }
-                addView(line(if (media != null) "Press the red button to play" else "Press the red button to reply", 12f, Color.LTGRAY, 1))
+                val tip = line(if (media != null) "Press the red button to play" else "Press the red button to reply", 12f, Color.LTGRAY, 1)
+                hint = tip
+                addView(tip)
             }
             // Just under the launcher's icon bar.
             val right = px(40)
@@ -179,5 +199,6 @@ object FamilyBanner {
             }
         }
         shown = null
+        hint = null
     }
 }

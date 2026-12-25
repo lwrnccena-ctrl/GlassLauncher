@@ -41,6 +41,11 @@ class FamilyReplyActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = close()
 
+    override fun onDestroy() {
+        FamilyVoice.stop()
+        super.onDestroy()
+    }
+
     override fun finish() {
         super.finish()
         @Suppress("DEPRECATION")
@@ -161,7 +166,7 @@ class FamilyReplyActivity : Activity() {
                     scroll.alpha = t
                     latest.layoutParams = latest.layoutParams.apply { height = Math.round(latestHeight * (1 - t)) }
                     latest.alpha = 1 - t
-                    scroll.fullScroll(View.FOCUS_DOWN)
+                    scroll.scrollTo(0, talk.height)
                 }
                 start()
             }
@@ -183,9 +188,30 @@ class FamilyReplyActivity : Activity() {
                             more.text = "Couldn't load. Try again"
                         } else {
                             talk.removeAllViews()
-                            for ((name, text) in list) {
-                                talk.addView(line(name, 12f, Color.rgb(190, 170, 255), 1))
-                                talk.addView(line(text, 15f, Color.WHITE, 4), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+                            for (m in list) {
+                                // Others on the left with their name, this TV's messages on the right.
+                                val side = if (m.mine) Gravity.END else Gravity.START
+                                val color = if (m.mine) Color.rgb(124, 98, 214) else Color.argb(45, 255, 255, 255)
+                                if (!m.mine) talk.addView(line(m.name, 12f, Color.rgb(190, 170, 255), 1))
+                                val bubble = line(m.text, 15f, Color.WHITE, 4).apply {
+                                    maxWidth = px(240)
+                                    setPadding(px(12), px(7), px(12), px(7))
+                                    background = shape(color, 16)
+                                }
+                                m.voice?.let { mxc ->
+                                    bubble.text = "\u25B6  Voice message"
+                                    bubble.background = focusable(color)
+                                    bubble.isFocusable = true
+                                    bubble.setOnClickListener {
+                                        FamilyVoice.toggle(app, mxc) { playing ->
+                                            bubble.text = if (playing) "\u25A0  Stop" else "\u25B6  Voice message"
+                                        }
+                                    }
+                                }
+                                talk.addView(
+                                    bubble,
+                                    LinearLayout.LayoutParams(-2, -2).apply { gravity = side; bottomMargin = px(6) },
+                                )
                             }
                             // Measure first, so it opens to the right height.
                             talk.measure(
