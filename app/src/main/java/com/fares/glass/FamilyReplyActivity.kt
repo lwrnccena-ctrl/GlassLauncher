@@ -9,6 +9,8 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.view.KeyEvent
+import android.widget.ScrollView
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -27,6 +29,14 @@ import android.widget.Toast
 /** The message card, unfolded into a reply box. It starts as an exact copy of the card. */
 class FamilyReplyActivity : Activity() {
     private var close: () -> Unit = { finish() }
+
+    private var toggle: () -> Unit = {}
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_PROG_RED || event.repeatCount > 0) return super.onKeyDown(keyCode, event)
+        toggle()
+        return true
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = close()
@@ -69,8 +79,11 @@ class FamilyReplyActivity : Activity() {
             background = shape(Color.argb(235, 30, 30, 40), 18)
             clipToOutline = true
         }
-        box.addView(line(message.substringBefore(": "), 14f, Color.rgb(190, 170, 255), 1))
-        box.addView(line(message.substringAfter(": "), 17f, Color.WHITE, 3))
+        // The newest message; it folds away when the conversation (which includes it) opens.
+        val latest = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        latest.addView(line(message.substringBefore(": "), 14f, Color.rgb(190, 170, 255), 1))
+        latest.addView(line(message.substringAfter(": "), 17f, Color.WHITE, 3))
+        box.addView(latest, LinearLayout.LayoutParams(-1, -2))
         FamilyBanner.picture?.let { image ->
             val view = ImageView(this).apply {
                 setImageBitmap(image)
@@ -78,7 +91,7 @@ class FamilyReplyActivity : Activity() {
                 maxHeight = px(190)
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            box.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            latest.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
         }
         val tip = line("Press the red button to reply", 12f, Color.LTGRAY, 1)
         val reply = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -118,6 +131,76 @@ class FamilyReplyActivity : Activity() {
         reply.addView(typed, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
         reply.addView(button, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
 
+        val talk = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(talk) }
+        box.addView(scroll, 0, LinearLayout.LayoutParams(-1, 0))
+        val more = Button(this).apply {
+            text = "Show conversation"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = focusable(Color.argb(40, 255, 255, 255))
+        }
+        reply.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+        var open = false
+        var loading = false
+        var latestHeight = 0
+        var mover: ValueAnimator? = null
+        fun slide(to: Boolean) {
+            open = to
+            more.text = if (to) "Hide conversation" else "Show conversation"
+            if (to && latestHeight == 0) latestHeight = latest.height
+            val tall = minOf(talk.height.takeIf { it > 0 } ?: px(200), px(200))
+            val start = scroll.layoutParams.height.toFloat() / tall
+            mover?.cancel()
+            mover = ValueAnimator.ofFloat(start.coerceIn(0f, 1f), if (to) 1f else 0f).apply {
+                duration = 480
+                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+                addUpdateListener {
+                    val t = it.animatedValue as Float
+                    scroll.layoutParams = scroll.layoutParams.apply { height = Math.round(tall * t) }
+                    scroll.alpha = t
+                    latest.layoutParams = latest.layoutParams.apply { height = Math.round(latestHeight * (1 - t)) }
+                    latest.alpha = 1 - t
+                    scroll.fullScroll(View.FOCUS_DOWN)
+                }
+                start()
+            }
+        }
+        toggle = {
+            if (open) {
+                slide(false)
+            } else if (!loading) {
+                loading = true
+                more.text = "Loading..."
+                val app = applicationContext
+                Thread {
+                    val result = runCatching { FamilyChat.history(app) }
+                    runOnUiThread {
+                        loading = false
+                        if (isDestroyed) return@runOnUiThread
+                        val list = result.getOrNull()
+                        if (list == null) {
+                            more.text = "Couldn't load. Try again"
+                        } else {
+                            talk.removeAllViews()
+                            for ((name, text) in list) {
+                                talk.addView(line(name, 12f, Color.rgb(190, 170, 255), 1))
+                                talk.addView(line(text, 15f, Color.WHITE, 4), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+                            }
+                            // Measure first, so it opens to the right height.
+                            talk.measure(
+                                View.MeasureSpec.makeMeasureSpec(px(304), View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                            )
+                            talk.layout(0, 0, talk.measuredWidth, talk.measuredHeight)
+                            slide(true)
+                        }
+                    }
+                }.start()
+            }
+        }
+        more.setOnClickListener { toggle() }
+
         // One fixed, see-through window; only the card grows inside it, and the keyboard never shifts it.
         setContentView(FrameLayout(this).apply { addView(box, FrameLayout.LayoutParams(px(340), -2)) })
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -126,7 +209,7 @@ class FamilyReplyActivity : Activity() {
         window.setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN,
         )
-        window.setLayout(px(340), px(440))
+        window.setLayout(px(340), px(450))
         window.setGravity(Gravity.TOP or Gravity.END)
         window.attributes = window.attributes.apply { x = px(40); y = px(84) }
 

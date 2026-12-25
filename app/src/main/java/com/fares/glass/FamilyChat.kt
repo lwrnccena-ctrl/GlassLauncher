@@ -93,6 +93,34 @@ object FamilyChat {
         }
     }
 
+    /** Blocking. The latest messages of the family room, oldest first, as name to text. */
+    fun history(c: Context): List<Pair<String, String>> {
+        val p = prefs(c)
+        val token = p.getString("token", null) ?: throw IllegalStateException("Sign in first")
+        val room = p.getString("room", null) ?: throw IllegalStateException("No messages yet")
+        val url = p.getString("base", "") + "/_matrix/client/v3/rooms/" + URLEncoder.encode(room, "UTF-8") +
+            "/messages?dir=b&limit=40"
+        val events = call(url, token).getJSONArray("chunk")
+        val found = ArrayList<Pair<String, String>>()
+        for (i in 0 until events.length()) {
+            val e = events.getJSONObject(i)
+            if (e.optString("type") != "m.room.message") continue
+            val content = e.optJSONObject("content") ?: continue
+            val text = when (content.optString("msgtype")) {
+                "m.image" -> "Photo"
+                "m.video" -> "Video"
+                "m.audio" -> "Voice message"
+                else -> content.optString("body")
+            }
+            if (text.isBlank() || text.trim().equals("!ping", ignoreCase = true)) continue
+            val sender = e.optString("sender")
+            val name = if (sender == p.getString("me", "")) "TV" else sender.removePrefix("@").substringBefore(':')
+            found.add(name to text.take(200))
+            if (found.size == 8) break
+        }
+        return found.reversed()
+    }
+
     fun signOut(c: Context) {
         prefs(c).edit().clear().apply()
     }
