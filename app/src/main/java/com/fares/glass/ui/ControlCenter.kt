@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -1584,7 +1585,11 @@ class ControlCenter(
             AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
                 if (e.repeatCount == 0) {
                     when (page) {
-                        CcPage.Main -> selectMain()
+                        CcPage.Main -> when {
+                            CcRail.onRail -> Unit
+                            CcRail.tab == 0 -> selectMain()
+                            CcRail.press(context) -> close()
+                        }
                         CcPage.GlassSettings -> selectGlass()
                         CcPage.Personalization -> if (group == 0) selectPersonal() else selectGroup()
                         else -> selectDetail()
@@ -1604,7 +1609,30 @@ class ControlCenter(
             AndroidKey.KEYCODE_MENU -> if (e.repeatCount == 0) close()
             else -> if (dx != 0 || dy != 0) {
                 when (page) {
-                    CcPage.Main -> moveMain(dx, dy)
+                    CcPage.Main -> when {
+                        CcRail.onRail -> {
+                            if (dy != 0) {
+                                CcRail.tab = (CcRail.tab + dy).coerceIn(0, 2)
+                                CcRail.focus = if (CcRail.tab == 1) 1 else 0
+                                if (CcRail.tab == 1) CcRail.readVolume(context)
+                            }
+                            if (dx < 0) {
+                                CcRail.onRail = false
+                                if (CcRail.tab == 0) index = CcRail.saved
+                            }
+                        }
+                        CcRail.tab == 0 -> {
+                            // Right with nowhere further to go steps onto the side rail.
+                            val before = index
+                            moveMain(dx, dy)
+                            if (dx > 0 && index == before) {
+                                CcRail.saved = before
+                                index = -1
+                                CcRail.onRail = true
+                            }
+                        }
+                        else -> CcRail.movePage(context, dx, dy)
+                    }
                     CcPage.GlassSettings -> moveGlass(dx, dy)
                     CcPage.Personalization -> if (group == 0) movePersonal(dx, dy) else moveGroup(dx, dy)
                     else -> if (dx < 0) leaveDetail() else if (dy != 0) moveDetail(dy)
@@ -1652,7 +1680,7 @@ class ControlCenter(
                     },
                     label = "ccPage",
                 ) { p ->
-                    val pageW = if (p == CcPage.Personalization) PersonalWidth else PanelWidth
+                    val pageW = if (p == CcPage.Personalization) PersonalWidth else if (p == CcPage.Main) PanelWidth + 44.dp else PanelWidth
                     val pageH = if (p == CcPage.Personalization) PersonalHeight else PanelHeight
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
                         Box(
@@ -1662,7 +1690,24 @@ class ControlCenter(
                                 .onGloballyPositioned { host.coords = it },
                         ) {
                             when (p) {
-                                CcPage.Main -> MainPage(host, reveal)
+                                CcPage.Main -> {
+                                    DisposableEffect(Unit) {
+                                        onDispose {
+                                            if (CcRail.onRail && CcRail.tab == 0) index = CcRail.saved
+                                            CcRail.reset()
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            when (CcRail.tab) {
+                                                1 -> CcMusicPage()
+                                                2 -> CcOutputPage()
+                                                else -> MainPage(host, reveal)
+                                            }
+                                        }
+                                        CcSideRail()
+                                    }
+                                }
                                 CcPage.GlassSettings -> GlassSettingsPage()
                                 CcPage.Personalization -> Unit // drawn full screen by SettingsScreen
                                 CcPage.Wifi, CcPage.Bluetooth, CcPage.Adb -> DetailPage(p)
