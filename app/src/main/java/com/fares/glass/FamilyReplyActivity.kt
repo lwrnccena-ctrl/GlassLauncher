@@ -41,6 +41,18 @@ class FamilyReplyActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = close()
 
+    private var receive: (FamilyChat.Message) -> Unit = {}
+
+    override fun onStart() {
+        super.onStart()
+        FamilyChat.live = { receive(it) }
+    }
+
+    override fun onStop() {
+        FamilyChat.live = null
+        super.onStop()
+    }
+
     override fun onDestroy() {
         FamilyVoice.stop()
         super.onDestroy()
@@ -113,6 +125,7 @@ class FamilyReplyActivity : Activity() {
             background = focusable(Color.argb(40, 255, 255, 255))
             setPadding(px(16), px(8), px(16), px(8))
         }
+        var sent: (String, String) -> Unit = { _, _ -> }
         fun send() {
             val text = typed.text.toString().trim()
             if (text.isEmpty()) return
@@ -121,7 +134,10 @@ class FamilyReplyActivity : Activity() {
                 val result = runCatching { FamilyChat.reply(app, text) }
                 runOnUiThread {
                     Toast.makeText(app, result.fold({ "Sent" }, { "Not sent: ${it.message}" }), Toast.LENGTH_SHORT).show()
-                    if (result.isSuccess) close()
+                    result.onSuccess { id ->
+                        typed.setText("")
+                        sent(id, text)
+                    }
                 }
             }.start()
         }
@@ -154,7 +170,11 @@ class FamilyReplyActivity : Activity() {
             open = to
             more.text = if (to) "Hide conversation" else "Show conversation"
             if (to && latestHeight == 0) latestHeight = latest.height
-            val tall = minOf(talk.height.takeIf { it > 0 } ?: px(200), px(200))
+            talk.measure(
+                View.MeasureSpec.makeMeasureSpec(px(304), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            val tall = minOf(talk.measuredHeight.takeIf { it > 0 } ?: px(200), px(200))
             val start = scroll.layoutParams.height.toFloat() / tall
             mover?.cancel()
             mover = ValueAnimator.ofFloat(start.coerceIn(0f, 1f), if (to) 1f else 0f).apply {
@@ -169,6 +189,40 @@ class FamilyReplyActivity : Activity() {
                     scroll.scrollTo(0, talk.height)
                 }
                 start()
+            }
+        }
+        val seen = HashSet<String>()
+        val waiting = ArrayList<FamilyChat.Message>()
+        fun add(m: FamilyChat.Message) {
+            if (!seen.add(m.id)) return
+            val app = applicationContext
+            // Others on the left with their name, this TV's messages on the right.
+            val side = if (m.mine) Gravity.END else Gravity.START
+            val color = if (m.mine) Color.rgb(124, 98, 214) else Color.argb(45, 255, 255, 255)
+            if (!m.mine) talk.addView(line(m.name, 12f, Color.rgb(190, 170, 255), 1))
+            val bubble = line(m.text, 15f, Color.WHITE, 4).apply {
+                maxWidth = px(240)
+                setPadding(px(12), px(7), px(12), px(7))
+                background = shape(color, 16)
+            }
+            m.voice?.let { mxc ->
+                bubble.text = "\u25B6  Voice message"
+                bubble.background = focusable(color)
+                bubble.isFocusable = true
+                bubble.setOnClickListener {
+                    FamilyVoice.toggle(app, mxc) { playing ->
+                        bubble.text = if (playing) "\u25A0  Stop" else "\u25B6  Voice message"
+                    }
+                }
+            }
+            talk.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; bottomMargin = px(6) })
+        }
+        /** Grows the open conversation to fit a new bubble and shows the bottom. */
+        fun follow() {
+            talk.post {
+                if (!open || mover?.isRunning == true) return@post
+                scroll.layoutParams = scroll.layoutParams.apply { height = minOf(talk.height, px(200)) }
+                scroll.post { scroll.scrollTo(0, talk.height) }
             }
         }
         toggle = {
@@ -188,31 +242,11 @@ class FamilyReplyActivity : Activity() {
                             more.text = "Couldn't load. Try again"
                         } else {
                             talk.removeAllViews()
-                            for (m in list) {
-                                // Others on the left with their name, this TV's messages on the right.
-                                val side = if (m.mine) Gravity.END else Gravity.START
-                                val color = if (m.mine) Color.rgb(124, 98, 214) else Color.argb(45, 255, 255, 255)
-                                if (!m.mine) talk.addView(line(m.name, 12f, Color.rgb(190, 170, 255), 1))
-                                val bubble = line(m.text, 15f, Color.WHITE, 4).apply {
-                                    maxWidth = px(240)
-                                    setPadding(px(12), px(7), px(12), px(7))
-                                    background = shape(color, 16)
-                                }
-                                m.voice?.let { mxc ->
-                                    bubble.text = "\u25B6  Voice message"
-                                    bubble.background = focusable(color)
-                                    bubble.isFocusable = true
-                                    bubble.setOnClickListener {
-                                        FamilyVoice.toggle(app, mxc) { playing ->
-                                            bubble.text = if (playing) "\u25A0  Stop" else "\u25B6  Voice message"
-                                        }
-                                    }
-                                }
-                                talk.addView(
-                                    bubble,
-                                    LinearLayout.LayoutParams(-2, -2).apply { gravity = side; bottomMargin = px(6) },
-                                )
-                            }
+                            seen.clear()
+                            list.forEach(::add)
+                            // Ones that arrived while this was loading.
+                            waiting.forEach(::add)
+                            waiting.clear()
                             // Measure first, so it opens to the right height.
                             talk.measure(
                                 View.MeasureSpec.makeMeasureSpec(px(304), View.MeasureSpec.EXACTLY),
@@ -226,6 +260,18 @@ class FamilyReplyActivity : Activity() {
             }
         }
         more.setOnClickListener { toggle() }
+
+        fun arrived(m: FamilyChat.Message) {
+            when {
+                open -> { add(m); follow() }
+                else -> {
+                    waiting.add(m)
+                    if (!loading) toggle()
+                }
+            }
+        }
+        sent = { id, text -> arrived(FamilyChat.Message(id, "TV", text, true, null)) }
+        receive = { m -> runOnUiThread { if (!isDestroyed) arrived(m) } }
 
         // One fixed, see-through window; only the card grows inside it, and the keyboard never shifts it.
         setContentView(FrameLayout(this).apply { addView(box, FrameLayout.LayoutParams(px(340), -2)) })

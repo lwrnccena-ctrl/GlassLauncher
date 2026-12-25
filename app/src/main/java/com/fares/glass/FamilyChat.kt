@@ -51,13 +51,13 @@ object FamilyChat {
     }
 
     /** Blocking. Answers in the room the latest message came from. */
-    fun reply(c: Context, text: String) {
+    fun reply(c: Context, text: String): String {
         val p = prefs(c)
         val token = p.getString("token", null) ?: throw IllegalStateException("Sign in first")
         val room = p.getString("room", null) ?: throw IllegalStateException("Wait for a message from the family first")
         val url = p.getString("base", "") + "/_matrix/client/v3/rooms/" + URLEncoder.encode(room, "UTF-8") +
             "/send/m.room.message/tv" + System.currentTimeMillis()
-        call(url, token, JSONObject().put("msgtype", "m.text").put("body", text), "PUT")
+        return call(url, token, JSONObject().put("msgtype", "m.text").put("body", text), "PUT").optString("event_id")
     }
 
     /** A small copy of a shared photo, or null if it can't be fetched. */
@@ -94,7 +94,10 @@ object FamilyChat {
     }
 
     /** One line of the conversation. mine = sent from this TV's account; voice = a voice message's address. */
-    class Message(val name: String, val text: String, val mine: Boolean, val voice: String?)
+    class Message(val id: String, val name: String, val text: String, val mine: Boolean, val voice: String?)
+
+    /** Set while the reply box is on screen: new messages go into it, not onto another card. */
+    @Volatile var live: ((Message) -> Unit)? = null
 
     /** Blocking. The latest messages of the family room, oldest first. */
     fun history(c: Context): List<Message> {
@@ -119,7 +122,7 @@ object FamilyChat {
             val sender = e.optString("sender")
             val mine = sender == p.getString("me", "")
             val voice = if (content.optString("msgtype") == "m.audio") content.optString("url").ifBlank { null } else null
-            found.add(Message(sender.removePrefix("@").substringBefore(':'), text.take(200), mine, voice))
+            found.add(Message(e.optString("event_id"), sender.removePrefix("@").substringBefore(':'), text.take(200), mine, voice))
             if (found.size == 8) break
         }
         return found.reversed()
@@ -186,6 +189,14 @@ object FamilyChat {
                 // "!ping" is a quiet check that the TV is listening.
                 if (text.trim().equals("!ping", ignoreCase = true)) {
                     runCatching { reply(c, "TV is online") }
+                    continue
+                }
+                val open = live
+                // history() and the reply box follow one room, the latest one.
+                if (open != null) {
+                    val voice = if (kind == "m.audio") content?.optString("url")?.ifBlank { null } else null
+                    open(Message(e.optString("event_id"), name, text, false, voice))
+                    FamilyBanner.chime(c)
                     continue
                 }
                 Notices.post(

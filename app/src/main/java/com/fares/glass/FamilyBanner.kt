@@ -167,7 +167,7 @@ object FamilyBanner {
     }
 
     /** Played on the notification volume; also heard on the living-room wallpaper. */
-    private fun chime(c: Context) {
+    fun chime(c: Context) {
         runCatching {
             val attributes = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
