@@ -10,6 +10,11 @@ import android.os.SystemClock
 import androidx.compose.ui.platform.LocalDensity
 import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fares.glass.sys.NowPlaying
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /** Control Center side pages: 0 the tiles, 1 the music player, 2 sound output. */
 object CcRail {
@@ -127,20 +133,60 @@ private fun Bar(value: Float, height: Dp, modifier: Modifier) {
     }
 }
 
+/** The iOS-like spring for page changes. Motion style "off" jumps straight there. */
+@Composable
+private fun ccScroll(): State<Float> = animateFloatAsState(
+    CcRail.tab.toFloat(),
+    if (DockSettings.anim == 0) snap() else spring(dampingRatio = 0.82f, stiffness = 180f),
+    label = "ccScroll",
+)
+
+/**
+ * The three side pages stacked vertically. Changing page scrolls them like the iOS Control Center:
+ * the new page glides in from below (or above) while the old one shrinks and fades away.
+ * The tiles page stays composed, so it does not have to be rebuilt on the way back.
+ */
+@Composable
+fun CcPager(page: @Composable (Int) -> Unit) {
+    val pos = ccScroll()
+    Box(Modifier.fillMaxSize()) {
+        for (i in 0..2) key(i) {
+            val near by remember { derivedStateOf { abs(i - pos.value) < 1f } }
+            if (i == 0 || i == CcRail.tab || near) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val d = i - pos.value
+                        val away = abs(d).coerceAtMost(1f)
+                        translationY = d * (size.height + 24.dp.toPx())
+                        scaleX = 1f - 0.08f * away
+                        scaleY = 1f - 0.08f * away
+                        alpha = 1f - away
+                    },
+                ) { page(i) }
+            }
+        }
+    }
+}
+
 /** The thin strip of page icons on the right edge. */
 @Composable
 fun CcSideRail() {
-    Column(
+    val pos = ccScroll()
+    Box(
         Modifier.width(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        listOf(Icons.Rounded.Favorite, Icons.Rounded.MusicNote, Icons.Rounded.SettingsInputAntenna).forEachIndexed { i, icon ->
-            val here = CcRail.tab == i
-            Box(
-                Modifier.size(30.dp).background(if (here && CcRail.onRail) Color.White.copy(alpha = 0.3f) else Color.Transparent, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Symbol(icon, 18.dp, if (here) Color.White else Color.White.copy(alpha = 0.4f)) }
+        // One highlight that glides between the icons (30 dp icon + 14 dp gap).
+        if (CcRail.onRail) Box(
+            Modifier.size(30.dp).graphicsLayer { translationY = pos.value * 44.dp.toPx() }
+                .background(Color.White.copy(alpha = 0.3f), CircleShape),
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            listOf(Icons.Rounded.Favorite, Icons.Rounded.MusicNote, Icons.Rounded.SettingsInputAntenna).forEachIndexed { i, icon ->
+                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                    Symbol(icon, 18.dp, if (CcRail.tab == i) Color.White else Color.White.copy(alpha = 0.4f))
+                }
+            }
         }
     }
 }
@@ -232,19 +278,38 @@ fun CcOutputPage() {
             rows = CcRail.outputs(context)
         }
     }
+    val list = rememberLazyListState()
+    // Keep the selected device near the middle, gliding there.
+    LaunchedEffect(CcRail.focus, rows.size) {
+        if (CcRail.tab == 2) list.animateScrollToItem((CcRail.focus - 3).coerceAtLeast(0))
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText("Sound output", style = txt(Color.White, 22.sp, FontWeight.Bold))
-        rows.take(8).forEachIndexed { i, row ->
-            val on = !CcRail.onRail && CcRail.focus == i
-            val fg = if (on) Color.Black else Color.White
-            Row(
-                Modifier.fillMaxWidth().height(52.dp).background(if (on) Color.White else Glass, RoundedCornerShape(26.dp))
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Symbol(if (row.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.Bluetooth, 20.dp, fg)
-                BasicText(row.name, Modifier.weight(1f).padding(horizontal = 12.dp), style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (row.inUse) Symbol(Icons.Rounded.Check, 20.dp, fg)
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            state = list,
+            contentPadding = PaddingValues(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(rows) { i, row ->
+                val on = !CcRail.onRail && CcRail.focus == i
+                val fg = if (on) Color.Black else Color.White
+                val f by animateFloatAsState(
+                    if (on) 1f else 0f,
+                    if (DockSettings.anim == 0) snap() else spring(dampingRatio = 0.6f, stiffness = 300f),
+                    label = "ccOutput",
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp).height(52.dp)
+                        .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
+                        .background(if (on) Color.White else Glass, RoundedCornerShape(26.dp))
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Symbol(if (row.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.Bluetooth, 20.dp, fg)
+                    BasicText(row.name, Modifier.weight(1f).padding(horizontal = 12.dp), style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (row.inUse) Symbol(Icons.Rounded.Check, 20.dp, fg)
+                }
             }
         }
     }

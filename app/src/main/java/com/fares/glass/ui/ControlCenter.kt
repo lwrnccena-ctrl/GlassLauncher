@@ -1699,10 +1699,12 @@ class ControlCenter(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                                            when (CcRail.tab) {
-                                                1 -> CcMusicPage()
-                                                2 -> CcOutputPage()
-                                                else -> MainPage(host, reveal)
+                                            CcPager { tab ->
+                                                when (tab) {
+                                                    1 -> CcMusicPage()
+                                                    2 -> CcOutputPage()
+                                                    else -> MainPage(host, reveal)
+                                                }
                                             }
                                         }
                                         CcSideRail()
