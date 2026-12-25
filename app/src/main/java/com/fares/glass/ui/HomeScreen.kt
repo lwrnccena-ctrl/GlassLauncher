@@ -1776,7 +1776,7 @@ fun HomeScreen(
         // Recent apps: a stack of cards like the iPhone app switcher (hold Back on the home screen).
         val recentsAnim = animateFloatAsState(
             if (Recents.open) 1f else 0f,
-            if (DockSettings.anim == 0) snap() else tween(if (Recents.hidden) 0 else 300, easing = FastOutSlowInEasing),
+            if (DockSettings.anim == 0) snap() else tween(if (Recents.hidden) 0 else 420, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f)),
             label = "recents",
         )
         val recentsShown by remember { derivedStateOf { recentsAnim.value > 0.001f } }
@@ -1796,12 +1796,12 @@ fun HomeScreen(
                     Recents.closing = null
                     val left = Recents.list.count { pkg -> apps.any { it.pkg == pkg } }
                     recentIndex = recentIndex.coerceAtMost((left - 1).coerceAtLeast(0))
-                    try {
-                        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
-                            .killBackgroundProcesses(entry.pkg)
-                    } catch (ex: Exception) {
-                        // The app keeps running in the background; it is only removed from the list.
-                    }
+                    // Off the UI thread, so the other cards glide without a hitch.
+                    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                    Thread {
+                        // If this fails the app keeps running; it is only removed from the list.
+                        runCatching { manager.killBackgroundProcesses(entry.pkg) }
+                    }.start()
                 },
             ) { entry ->
                 AppTile(

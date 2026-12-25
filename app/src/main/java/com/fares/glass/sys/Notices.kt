@@ -51,10 +51,14 @@ object Notices {
     /** Everything that arrived, newest first, for the list beside Control Center. */
     val log = mutableStateListOf<Notice>()
 
+    private const val LOG_TTL_MS = 5 * 60_000L
+
     fun post(n: Notice, onTv: Boolean = true) {
         main.post {
             log.removeAll { it.id == n.id }
             log.add(0, n)
+            // Leaves the list by itself after five minutes. An update to the same id starts over.
+            main.postDelayed({ log.removeAll { it === n } }, LOG_TTL_MS)
             while (log.size > 20) log.removeAt(log.size - 1)
             if (!onTv) return@post
             items.removeAll { it.id == n.id }

@@ -3,6 +3,7 @@ package com.fares.glass.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -70,7 +71,7 @@ private val StackS = floatArrayOf(1f, 1f, 1f, 0.92f, 0.86f, 0.82f)
 private val StackA = floatArrayOf(1f, 1f, 1f, 1f, 1f, 0f)
 private val StackName = floatArrayOf(1f, 1f, 1f, 0f, 0f, 0f)
 
-private val Glide = spring<Float>(dampingRatio = 0.9f, stiffness = 320f)
+private val Glide = spring<Float>(dampingRatio = 1f, stiffness = 220f)
 
 private fun pose(values: FloatArray, d: Float): Float {
     if (d <= StackD.first()) return values.first()
@@ -174,7 +175,7 @@ private fun SwitcherCard(
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(closing) {
         if (closing) {
-            lift.animateTo(1f, tween(if (DockSettings.anim == 0) 0 else 220))
+            lift.animateTo(1f, tween(if (DockSettings.anim == 0) 0 else 320, easing = FastOutSlowInEasing))
             gone()
         }
     }
@@ -208,17 +209,18 @@ private fun SwitcherCard(
                     val enter = progress()
                     val t = if (opened) open() else 0f
                     val others = if (opened) 0f else open()
-                    val rest = pose(StackS, d) * (1.12f - 0.12f * enter)
+                    val rest = pose(StackS, d)
                     val full = screenW.toPx() / cardW.toPx()
                     val scale = rest + (full - rest) * t
                     // The pivot is the middle of the picture, so scaling never shifts it.
                     transformOrigin = TransformOrigin(0.5f, (LabelH.toPx() + cardH.toPx() / 2f) / size.height)
                     scaleX = scale
                     scaleY = scale
-                    translationX = pose(StackX, d) * screenW.toPx() * (0.6f + 0.4f * enter) * (1f - t)
+                    // The whole stack slides in from the left edge to the middle.
+                    translationX = (pose(StackX, d) - (1f - enter)) * screenW.toPx() * (1f - t)
                     translationY = screenH.toPx() * 0.018f * (1f - t) - LabelH.toPx() / 2f -
                         lift.value * screenH.toPx()
-                    alpha = (pose(StackA, d) * enter * (1f - others) * (1f - lift.value)).coerceIn(0f, 1f)
+                    alpha = (pose(StackA, d) * (enter * 2.5f).coerceAtMost(1f) * (1f - others) * (1f - lift.value)).coerceIn(0f, 1f)
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
         ) {

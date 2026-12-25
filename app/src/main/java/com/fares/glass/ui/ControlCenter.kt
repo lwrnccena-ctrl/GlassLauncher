@@ -1,5 +1,12 @@
 package com.fares.glass.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
+import com.fares.glass.sys.Notices
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.scaleOut
@@ -462,6 +469,20 @@ class ControlCenter(
 
     var page by mutableStateOf(CcPage.Main)
     var index by mutableIntStateOf(0)
+    /** The selected card in the notification list (the number of cards = "Clear all"), or -1. */
+    private var logIndex by mutableIntStateOf(-1)
+    private var beforeLog = 0
+
+    private fun leaveLog() {
+        if (logIndex < 0) return
+        logIndex = -1
+        index = beforeLog
+    }
+
+    private fun clearFromLog() {
+        if (logIndex >= Notices.log.size) Notices.log.clear() else Notices.log.removeAt(logIndex)
+        if (Notices.log.isEmpty()) leaveLog() else logIndex = logIndex.coerceAtMost(Notices.log.size - 1)
+    }
     /** Selected button of the now playing tile: 0 = previous, 1 = play/pause, 2 = next. */
     var mediaSub by mutableIntStateOf(1)
     /**
@@ -687,6 +708,7 @@ class ControlCenter(
     }
 
     fun close() {
+        leaveLog()
         fromSettings = false
         wifi.stop()
         bt.stop()
@@ -1586,6 +1608,7 @@ class ControlCenter(
                 if (e.repeatCount == 0) {
                     when (page) {
                         CcPage.Main -> when {
+                            logIndex >= 0 -> clearFromLog()
                             CcRail.onRail -> Unit
                             CcRail.tab == 0 -> selectMain()
                             CcRail.press(context) -> close()
@@ -1610,6 +1633,10 @@ class ControlCenter(
             else -> if (dx != 0 || dy != 0) {
                 when (page) {
                     CcPage.Main -> when {
+                        logIndex >= 0 -> {
+                            if (dx > 0) leaveLog()
+                            else if (dy != 0) logIndex = (logIndex + dy).coerceIn(0, Notices.log.size)
+                        }
                         CcRail.onRail -> {
                             if (dy != 0) {
                                 CcRail.tab = (CcRail.tab + dy).coerceIn(0, 2)
@@ -1625,6 +1652,15 @@ class ControlCenter(
                             // Right with nowhere further to go steps onto the side rail.
                             val before = index
                             moveMain(dx, dy)
+                            // Left with nowhere further to go steps into the notification list.
+                            if (dx < 0 && (index == before || index == CcMediaTile)) {
+                                index = before
+                                if (Notices.log.isNotEmpty()) {
+                                    beforeLog = before
+                                    index = -1
+                                    logIndex = 0
+                                }
+                            }
                             if (dx > 0 && index == before) {
                                 CcRail.saved = before
                                 index = -1
@@ -1670,10 +1706,17 @@ class ControlCenter(
                     },
             ) {
                 if (page == CcPage.Main) {
-                    CcNotificationLog(
-                        reveal.progress,
-                        Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = PanelWidth + 52.dp)
-                            .width(184.dp).height(PanelHeight - 16.dp),
+                    var panelTop by remember { mutableFloatStateOf(0f) }
+                    Box(Modifier.fillMaxSize().onGloballyPositioned { panelTop = it.boundsInRoot().top })
+                    // Its first card starts level with the Wi-Fi tile.
+                    val wifiTop = with(LocalDensity.current) {
+                        if (row1Top < 0f) 60.dp else (row1Top - panelTop).coerceAtLeast(0f).toDp()
+                    }
+                    NotificationLog(
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(top = (wifiTop - 6.dp).coerceAtLeast(0.dp), end = PanelWidth + 46.dp)
+                            .width(196.dp).height(PanelHeight - 80.dp)
+                            .revealFromCorner(host, reveal, 2),
                     )
                 }
                 AnimatedContent(
@@ -1859,6 +1902,73 @@ class ControlCenter(
     }
 
     @Composable
+    /** Notifications from the last five minutes, newest first. OK clears the selected one. */
+    @Composable
+    private fun NotificationLog(modifier: Modifier) {
+        val clear = LocalClear.current
+        val list = rememberLazyListState()
+        val size = Notices.log.size
+        val newest = Notices.log.firstOrNull()
+        // Cards also leave by themselves: keep the selection on one that exists.
+        LaunchedEffect(size) {
+            if (size == 0) leaveLog() else if (logIndex > size) logIndex = size
+        }
+        LaunchedEffect(logIndex, newest) {
+            if (size > 0) list.animateScrollToItem((logIndex - 2).coerceAtLeast(0))
+        }
+        LazyColumn(
+            modifier,
+            state = list,
+            contentPadding = PaddingValues(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(Notices.log, key = { _, n -> n.id }) { i, n ->
+                val f = focusAmount(logIndex == i)
+                val fg = lerp(White, Ink, f)
+                val shape = RoundedCornerShape(26.dp)
+                Column(
+                    Modifier.animateItem()
+                        .fillMaxWidth()
+                        .graphicsLayer { scaleX = 1f + 0.05f * f; scaleY = 1f + 0.05f * f }
+                        .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
+                        .glassEdge(clear, f, shape)
+                        .pointerInput(n) { detectTapGestures { Notices.log.remove(n) } }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        n.icon?.let {
+                            Image(it, null, Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        BasicText(
+                            n.app, Modifier.weight(1f), style = txt(fg.copy(alpha = 0.65f), 11.sp).shade(f < 0.5f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (n.title.isNotEmpty()) {
+                        BasicText(n.title, style = txt(fg, 13.sp, FontWeight.SemiBold).shade(f < 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (n.text.isNotEmpty()) {
+                        BasicText(n.text, style = txt(fg.copy(alpha = 0.85f), 12.sp).shade(f < 0.5f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (size > 0) item(key = "clearAll") {
+                val f = focusAmount(logIndex == size)
+                val shape = RoundedCornerShape(26.dp)
+                Box(
+                    Modifier.animateItem()
+                        .fillMaxWidth()
+                        .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
+                        .glassEdge(clear, f, shape)
+                        .pointerInput(Unit) { detectTapGestures { Notices.log.clear() } }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) { BasicText("Clear all", style = txt(lerp(White, Ink, f), 12.sp, FontWeight.SemiBold)) }
+            }
+        }
+    }
+
     private fun focusAmount(focused: Boolean) =
         animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = 650f), label = "focus").value
 
