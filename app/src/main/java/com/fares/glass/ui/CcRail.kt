@@ -168,24 +168,22 @@ fun CcPager(page: @Composable (Int) -> Unit) {
     }
 }
 
-/** The thin strip of page icons on the right edge. */
+/** The page icons on the right edge. The selected one turns white when the remote is on it. */
 @Composable
 fun CcSideRail() {
-    val pos = ccScroll()
-    Box(
-        Modifier.width(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).padding(vertical = 8.dp),
-        contentAlignment = Alignment.TopCenter,
+    Column(
+        Modifier.width(36.dp).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // One highlight that glides between the icons (30 dp icon + 14 dp gap).
-        if (CcRail.onRail) Box(
-            Modifier.size(30.dp).graphicsLayer { translationY = pos.value * 44.dp.toPx() }
-                .background(Color.White.copy(alpha = 0.3f), CircleShape),
-        )
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            listOf(Icons.Rounded.Favorite, Icons.Rounded.MusicNote, Icons.Rounded.SettingsInputAntenna).forEachIndexed { i, icon ->
-                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                    Symbol(icon, 18.dp, if (CcRail.tab == i) Color.White else Color.White.copy(alpha = 0.4f))
-                }
+        listOf(Icons.Rounded.Favorite, Icons.Rounded.MusicNote, Icons.Rounded.SettingsInputAntenna).forEachIndexed { i, icon ->
+            val alpha = when {
+                CcRail.tab != i -> 0.4f
+                CcRail.onRail -> 1f
+                else -> 0.65f // the open page, while the remote is elsewhere
+            }
+            Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                Symbol(icon, 18.dp, Color.White.copy(alpha = alpha))
             }
         }
     }
