@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
@@ -31,6 +32,16 @@ class FamilyReplyActivity : Activity() {
     private var close: () -> Unit = { finish() }
 
     private var toggle: () -> Unit = {}
+    /** Up and Down between the voice messages and the reply box. */
+    private var navigate: (Int) -> Boolean = { false }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (navigate(code)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode != KeyEvent.KEYCODE_PROG_RED || event.repeatCount > 0) return super.onKeyDown(keyCode, event)
@@ -161,7 +172,11 @@ class FamilyReplyActivity : Activity() {
         reply.addView(button, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
 
         val talk = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(talk) }
+        val scroll = ScrollView(this).apply {
+            addView(talk)
+            // Only the voice messages inside take the remote, never the list itself.
+            isFocusable = false
+        }
         box.addView(scroll, 0, LinearLayout.LayoutParams(-1, 0))
         val more = Button(this).apply {
             text = "Show conversation"
@@ -174,8 +189,30 @@ class FamilyReplyActivity : Activity() {
         var loading = false
         var latestHeight = 0
         var mover: ValueAnimator? = null
+        // OK on the reply field brings the keyboard back.
+        typed.setOnClickListener { getSystemService(InputMethodManager::class.java).showSoftInput(typed, 0) }
+        navigate = navigate@{ code ->
+            val focused = currentFocus
+            val players = (0 until talk.childCount).map { talk.getChildAt(it) }.filter { it.isFocusable }
+            val at = players.indexOf(focused)
+            val up = code == KeyEvent.KEYCODE_DPAD_UP
+            val next: View? = when {
+                !open || players.isEmpty() -> null
+                at >= 0 && up -> players.getOrNull(at - 1) ?: focused
+                at >= 0 -> players.getOrNull(at + 1) ?: typed
+                focused === typed && up -> players.last()
+                else -> null
+            }
+            if (next == null) return@navigate false
+            next.requestFocus()
+            true
+        }
         fun slide(to: Boolean) {
             open = to
+            // The folded away message must not catch the remote.
+            latest.descendantFocusability =
+                if (to) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            if (to && latest.hasFocus()) typed.requestFocus()
             more.text = if (to) "Hide conversation" else "Show conversation"
             if (to && latestHeight == 0) latestHeight = latest.height
             talk.measure(
