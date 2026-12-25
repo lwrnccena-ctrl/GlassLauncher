@@ -33,6 +33,12 @@ object FamilyBanner {
     private var launcher = WeakReference<MainActivity>(null)
 
     private var message = ""
+    /** The photo on the card, so the reply box can show the same one. */
+    var picture: Bitmap? = null
+        private set
+
+    /** The reply box is on screen: the card underneath or above it can go. */
+    fun handOff() = remove()
     /** A video or voice message waiting for the red button. */
     private var playable: Intent? = null
 
@@ -40,10 +46,13 @@ object FamilyBanner {
     fun onKey(context: Context, event: KeyEvent): Boolean {
         if (event.keyCode != KeyEvent.KEYCODE_PROG_RED || shown == null) return false
         if (event.action == KeyEvent.ACTION_UP) {
-            remove()
+            // The card stays until the reply box has drawn over it. The video player just replaces it.
+            main.removeCallbacks(hide)
+            main.postDelayed(hide, 2_000)
+            if (playable != null) remove()
             context.startActivity(
                 (playable ?: Intent(context, FamilyReplyActivity::class.java).putExtra("message", message))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
             )
         }
         return true
@@ -68,6 +77,7 @@ object FamilyBanner {
             }
             remove()
             message = "$name: $text"
+            picture = image
             playable = media?.let {
                 Intent(c, FamilyPlayerActivity::class.java)
                     .putExtra("name", name).putExtra("media", it).putExtra("voice", voice)
