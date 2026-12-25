@@ -1,89 +1,43 @@
 package com.fares.glass.ui
 
-import android.content.Context
-import android.media.AudioManager
-import android.os.Build
-import android.provider.Settings
-import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
+/** A setting with ordered steps, shown as a slider: [at] runs from 0 (left) to [count] - 1 (right). */
+class Level(val at: Int, private val count: Int, private val inverted: Boolean = false, private val cycle: () -> Unit) {
+    val fraction: Float get() = at.toFloat() / (count - 1)
 
-/** Screen brightness and volume for the Control Center sliders (both 0..100). */
-class Levels(private val context: Context) {
-
-    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-
-    var volume by mutableIntStateOf(50)
-        private set
-    var brightness by mutableIntStateOf(50)
-        private set
-
-    private var volumeBeforeMute = -1
-
-    /** Changing the brightness needs the "modify system settings" permission (see the notes about ADB). */
-    val canSetBrightness: Boolean
-        get() = Build.VERSION.SDK_INT < 23 || Settings.System.canWrite(context)
-
-    private fun maxVolume() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-
-    private fun readVolume() {
-        volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxVolume()
+    /** One step left (-1) or right (+1). False at either end, so Left can leave the page. */
+    fun move(direction: Int): Boolean {
+        if (at + direction !in 0 until count) return false
+        // The settings only know how to go forward, so going back is a lap minus one.
+        val forward = (direction > 0) != inverted
+        repeat(if (forward) 1 else count - 1) { cycle() }
+        return true
     }
+}
 
-    /** Reads the current values (called when the Control Center opens). */
-    fun refresh() {
-        readVolume()
-        val raw = try {
-            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
-        } catch (e: Exception) {
-            128
-        }
-        brightness = (raw * 100 / 255).coerceIn(1, 100)
+/** Row numbers follow ClockSettings.rows(). */
+fun clockLevel(row: Int): Level? {
+    fun level(at: Int, count: Int, inverted: Boolean = false) = Level(at, count, inverted) { ClockSettings.cycle(row) }
+    return when (row) {
+        0 -> level(ClockSettings.size, 4)
+        3 -> level(ClockSettings.weight, 3)
+        8 -> level(ClockSettings.shadow, 5)
+        // Stored as 100% first; the slider gets brighter to the right.
+        9 -> level(3 - ClockSettings.luminance, 4, inverted = true)
+        else -> null
     }
+}
 
-    /** dir = -1 or +1: about 5% per press. */
-    fun adjustBrightness(dir: Int) {
-        val next = (brightness + dir * 5).coerceIn(1, 100)
-        brightness = next
-        if (!canSetBrightness) return
-        try {
-            val cr = context.contentResolver
-            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (next * 255 / 100).coerceIn(1, 255))
-        } catch (e: Exception) {
-            Log.w("Glass", "Can't set the brightness", e)
-        }
-    }
-
-    /** dir = -1 or +1: about 5% per press. */
-    fun adjustVolume(dir: Int) {
-        val max = maxVolume()
-        val step = (max / 20).coerceAtLeast(1)
-        val next = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + dir * step).coerceIn(0, max)
-        try {
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
-        } catch (e: Exception) {
-            Log.w("Glass", "Can't set the volume", e)
-        }
-        readVolume()
-    }
-
-    /** OK on the volume slider: mute, or back to the volume before. */
-    fun toggleMute() {
-        val max = maxVolume()
-        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        try {
-            if (current > 0) {
-                volumeBeforeMute = current
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-            } else {
-                val back = if (volumeBeforeMute > 0) volumeBeforeMute else max / 2
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC, back.coerceIn(1, max), 0)
-            }
-        } catch (e: Exception) {
-            Log.w("Glass", "Can't change the volume", e)
-        }
-        readVolume()
+/** Row numbers follow DockSettings.rows(). */
+fun dockLevel(row: Int): Level? {
+    fun level(at: Int, count: Int) = Level(at, count) { DockSettings.cycle(row) }
+    return when (row) {
+        1 -> level(DockSettings.dockSize, 3)
+        2 -> level(DockSettings.dockHeight, 3)
+        3 -> level(DockSettings.glass, 3)
+        4 -> level(DockSettings.autoHide, 3)
+        5 -> level(DockSettings.iconSize, 3)
+        8 -> level(DockSettings.zoom, 3)
+        9 -> level(DockSettings.appsInDock - DockSettings.MIN_APPS, DockSettings.MAX_APPS - DockSettings.MIN_APPS + 1)
+        else -> null
     }
 }
