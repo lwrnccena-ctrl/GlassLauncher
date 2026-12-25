@@ -21,6 +21,7 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -134,12 +135,19 @@ object FamilyBanner {
             // Just under the launcher's icon bar.
             val right = px(40)
             val top = px(84)
+            // The card sits in a larger see-through box, so it can drop in and lift away without being cut off.
+            val holder = FrameLayout(home ?: c).apply {
+                clipChildren = false
+                clipToPadding = false
+                setPadding(px(24), top, right, px(24))
+                addView(card, FrameLayout.LayoutParams(px(340), FrameLayout.LayoutParams.WRAP_CONTENT))
+            }
+            val wide = px(24) + px(340) + right
             runCatching {
                 if (home != null) {
                     home.addContentView(
-                        card,
-                        FrameLayout.LayoutParams(px(340), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
-                            .apply { setMargins(0, top, right, 0) },
+                        holder,
+                        FrameLayout.LayoutParams(wide, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END),
                     )
                 } else {
                     @Suppress("DEPRECATION")
@@ -147,20 +155,22 @@ object FamilyBanner {
                     else WindowManager.LayoutParams.TYPE_PHONE
                     // Not focusable or touchable, so the remote keeps working in the app underneath.
                     val params = WindowManager.LayoutParams(
-                        px(340), WindowManager.LayoutParams.WRAP_CONTENT, type,
+                        wide, WindowManager.LayoutParams.WRAP_CONTENT, type,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                         PixelFormat.TRANSLUCENT,
-                    ).apply {
-                        gravity = Gravity.TOP or Gravity.END
-                        x = right
-                        y = top
-                    }
-                    (c.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(card, params)
+                    ).apply { gravity = Gravity.TOP or Gravity.END }
+                    (c.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(holder, params)
                 }
                 shown = card
                 card.alpha = 0f
-                card.translationX = px(60).toFloat()
-                card.animate().alpha(1f).translationX(0f).setDuration(350).start()
+                card.pivotX = px(340).toFloat()
+                card.pivotY = 0f
+                card.translationY = -px(80).toFloat()
+                card.scaleX = 0.6f
+                card.scaleY = 0.6f
+                // Drops in with a small bounce.
+                card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                    .setInterpolator(PathInterpolator(0.22f, 1.25f, 0.36f, 1f)).setDuration(600).start()
                 main.postDelayed(hide, if (media != null) 20_000L else if (image != null) 12_000L else 8_000L)
             }
         }
@@ -183,14 +193,15 @@ object FamilyBanner {
     /** Slides the card back out to the right, then takes it away. */
     private fun dismiss() {
         val v = shown ?: return
-        v.animate().alpha(0f).translationX(v.width * 0.35f).setDuration(300)
+        v.animate().alpha(0f).translationY(-v.resources.displayMetrics.density * 80).scaleX(0.7f).scaleY(0.7f)
+            .setInterpolator(PathInterpolator(0.5f, 0f, 0.75f, 0f)).setDuration(320)
             .withEndAction { if (shown === v) remove() }
             .start()
     }
 
     private fun remove() {
         main.removeCallbacks(hide)
-        shown?.let { v ->
+        (shown?.parent as? View)?.let { v ->
             runCatching {
                 val parent = v.parent
                 // Inside the launcher it is a normal child view; over other apps it is its own window.

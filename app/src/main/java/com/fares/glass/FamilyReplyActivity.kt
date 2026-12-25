@@ -178,14 +178,14 @@ class FamilyReplyActivity : Activity() {
             val start = scroll.layoutParams.height.toFloat() / tall
             mover?.cancel()
             mover = ValueAnimator.ofFloat(start.coerceIn(0f, 1f), if (to) 1f else 0f).apply {
-                duration = 480
-                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+                duration = if (to) 620 else 380
+                interpolator = if (to) PathInterpolator(0.22f, 1.25f, 0.36f, 1f) else PathInterpolator(0.32f, 0.72f, 0f, 1f)
                 addUpdateListener {
                     val t = it.animatedValue as Float
-                    scroll.layoutParams = scroll.layoutParams.apply { height = Math.round(tall * t) }
-                    scroll.alpha = t
-                    latest.layoutParams = latest.layoutParams.apply { height = Math.round(latestHeight * (1 - t)) }
-                    latest.alpha = 1 - t
+                    scroll.layoutParams = scroll.layoutParams.apply { height = Math.round(tall * t).coerceAtLeast(0) }
+                    scroll.alpha = ((t - 0.2f) / 0.6f).coerceIn(0f, 1f)
+                    latest.layoutParams = latest.layoutParams.apply { height = Math.round(latestHeight * (1 - t)).coerceAtLeast(0) }
+                    latest.alpha = (1 - t * 3f).coerceIn(0f, 1f)
                     scroll.scrollTo(0, talk.height)
                 }
                 start()
@@ -274,16 +274,24 @@ class FamilyReplyActivity : Activity() {
         receive = { m -> runOnUiThread { if (!isDestroyed) arrived(m) } }
 
         // One fixed, see-through window; only the card grows inside it, and the keyboard never shifts it.
-        setContentView(FrameLayout(this).apply { addView(box, FrameLayout.LayoutParams(px(340), -2)) })
+        box.pivotX = px(340).toFloat()
+        box.pivotY = 0f
+        setContentView(FrameLayout(this).apply {
+            clipChildren = false
+            addView(
+                box,
+                FrameLayout.LayoutParams(px(340), -2, Gravity.TOP or Gravity.END).apply { topMargin = px(84); rightMargin = px(40) },
+            )
+        })
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setWindowAnimations(0)
         window.setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN,
         )
-        window.setLayout(px(340), px(450))
+        window.setLayout(px(404), px(534))
         window.setGravity(Gravity.TOP or Gravity.END)
-        window.attributes = window.attributes.apply { x = px(40); y = px(84) }
+        window.attributes = window.attributes.apply { x = 0; y = 0 }
 
         val width = View.MeasureSpec.makeMeasureSpec(px(304), View.MeasureSpec.EXACTLY)
         val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -294,18 +302,18 @@ class FamilyReplyActivity : Activity() {
         var shown = 0f
         fun unfold(t: Float) {
             shown = t
-            reply.layoutParams = reply.layoutParams.apply { height = Math.round(replyHeight * t) }
-            tip.layoutParams = tip.layoutParams.apply { height = Math.round(hintHeight * (1 - t)) }
+            reply.layoutParams = reply.layoutParams.apply { height = Math.round(replyHeight * t).coerceAtLeast(0) }
+            tip.layoutParams = tip.layoutParams.apply { height = Math.round(hintHeight * (1 - t)).coerceAtLeast(0) }
             tip.alpha = (1 - t * 2.5f).coerceIn(0f, 1f)
             // The new controls fade in a little behind the growing card.
             val appear = ((t - 0.25f) / 0.75f).coerceIn(0f, 1f)
             reply.alpha = appear
             reply.translationY = -px(10) * (1 - appear)
         }
-        fun run(from: Float, to: Float, time: Long, step: (Float) -> Unit, after: () -> Unit) =
+        fun run(from: Float, to: Float, time: Long, ease: android.animation.TimeInterpolator, step: (Float) -> Unit, after: () -> Unit) =
             ValueAnimator.ofFloat(from, to).apply {
                 duration = time
-                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+                interpolator = ease
                 addUpdateListener { step(it.animatedValue as Float) }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) = after()
@@ -318,11 +326,15 @@ class FamilyReplyActivity : Activity() {
                 closing = true
                 getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(box.windowToken, 0)
                 val from = shown
-                // Folding and sliding away overlap, so it reads as one movement.
-                run(0f, 1f, 520, { t ->
-                    unfold(from * (1 - (t * 1.4f).coerceAtMost(1f)))
-                    val leave = ((t - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                    box.translationX = px(140) * leave
+                if (open) slide(false)
+                // Folds back into the small card, then lifts away.
+                run(0f, 1f, 640, android.view.animation.LinearInterpolator(), { t ->
+                    val fold = (t / 0.55f).coerceAtMost(1f)
+                    unfold(from * (1 - fold) * (1 - fold))
+                    val leave = ((t - 0.5f) / 0.5f).coerceIn(0f, 1f).let { it * it * it }
+                    box.translationY = -px(80) * leave
+                    box.scaleX = 1 - 0.3f * leave
+                    box.scaleY = 1 - 0.3f * leave
                     box.alpha = 1 - leave
                 }) { finish() }
             }
@@ -332,7 +344,7 @@ class FamilyReplyActivity : Activity() {
         box.postDelayed({
             FamilyBanner.handOff()
             if (!closing) {
-                run(0f, 1f, 560, ::unfold) {
+                run(0f, 1f, 620, PathInterpolator(0.22f, 1.25f, 0.36f, 1f), ::unfold) {
                     if (!closing && typed.requestFocus()) {
                         getSystemService(InputMethodManager::class.java).showSoftInput(typed, 0)
                     }
