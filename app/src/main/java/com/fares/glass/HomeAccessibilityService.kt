@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import com.fares.glass.sys.GlassAccessibilityService
 
 /** Set to true to bring the idle screensaver back. */
 private const val ENABLE_IDLE_SAVER = false
@@ -113,6 +114,12 @@ class HomeAccessibilityService : AccessibilityService() {
         saverStarted = false
 
         if (FamilyBanner.onKey(this, event)) return true
+        // Keep a picture of the app exactly as it looks when it is left.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (event.keyCode == KeyEvent.KEYCODE_HOME || event.keyCode == KeyEvent.KEYCODE_BACK)
+        ) {
+            GlassAccessibilityService.captureNow()
+        }
         if (event.keyCode != KeyEvent.KEYCODE_HOME) return false
         if (event.action == KeyEvent.ACTION_UP && event.eventTime - event.downTime < 500) {
             launchGlass(screensaver = false)

@@ -21,6 +21,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.snapshotFlow
+import com.fares.glass.sys.Screenshots
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -306,8 +309,16 @@ fun HomeScreen(
         if (apps.isNotEmpty() && state.focus > apps.lastIndex) state.focus = apps.lastIndex
     }
 
-    // Recent apps: a cascade of cards, opened with a double press of Home or by holding Back.
+    // Recent apps: the app switcher, opened by holding Back.
     var recentIndex by remember { mutableIntStateOf(0) }
+    // When Back was first pressed here, so a Back still held from an app doesn't open the switcher.
+    val backDownHere = remember { longArrayOf(-1L) }
+    // The newest pictures are read ahead of time, so the switcher opens without a stutter.
+    LaunchedEffect(Unit) {
+        snapshotFlow { Screenshots.version to Recents.list }.collect { (_, list) ->
+            list.take(4).forEach { Screenshots.load(it) }
+        }
+    }
     val recentApps = Recents.list.mapNotNull { pkg -> apps.firstOrNull { it.pkg == pkg } }
     LaunchedEffect(Recents.open) {
         if (Recents.open) {
@@ -356,7 +367,7 @@ fun HomeScreen(
     var frozen by remember { mutableStateOf<ImageBitmap?>(null) }
     val blurWanted = Recents.open || state.mode == Mode.Control || widgetsOpen || state.mode == Mode.Menu
     val frozenAlpha by animateFloatAsState(
-        if (blurWanted && frozen != null) 1f else 0f, tween(300), label = "frozen",
+        if (blurWanted && frozen != null) 1f else 0f, tween(if (Recents.hidden) 0 else 300), label = "frozen",
     )
     LaunchedEffect(blurWanted) {
         if (Build.VERSION.SDK_INT >= 31) return@LaunchedEffect
@@ -375,7 +386,7 @@ fun HomeScreen(
             frozen = null
         }
     }
-    val recentsMix by animateFloatAsState(if (Recents.open) 1f else 0f, tween(350), label = "recentsMix")
+    val recentsMix by animateFloatAsState(if (Recents.open) 1f else 0f, tween(if (Recents.hidden) 0 else 350), label = "recentsMix")
     // Long-press menu: everything is blurred except the selected app and the menu (they are drawn after the scene).
     val menuMix by animateFloatAsState(if (state.mode == Mode.Menu) 1f else 0f, tween(260), label = "menuMix")
 
@@ -798,29 +809,18 @@ fun HomeScreen(
         }
     }
 
-    /** Keys while the stack of recent apps is showing. */
+    /** Keys while the recent apps screen is showing. Older apps are to the left, newer to the right. */
     fun recentsKey(e: AndroidKey): Boolean {
         val down = e.action == AndroidKey.ACTION_DOWN
         val first = down && e.repeatCount == 0
-        // While an app is opening (its card is growing to full screen) the keys do nothing.
-        if (RecentsMotion.opening != null) return true
+        val last = (recentApps.size - 1).coerceAtLeast(0)
+        // While a card is opening or flying away, the keys do nothing.
+        if (RecentsMotion.opening != null || Recents.closing != null) return true
         when (e.keyCode) {
-            AndroidKey.KEYCODE_DPAD_LEFT -> if (down) recentIndex = (recentIndex - 1).coerceAtLeast(0)
-            AndroidKey.KEYCODE_DPAD_RIGHT ->
-                if (down) recentIndex = (recentIndex + 1).coerceAtMost((recentApps.size - 1).coerceAtLeast(0))
-            // Up closes the app, as swiping a card up does on Apple devices.
-            AndroidKey.KEYCODE_DPAD_UP -> if (first) {
-                recentApps.getOrNull(recentIndex)?.let { entry ->
-                    Recents.remove(entry.pkg)
-                    try {
-                        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
-                            .killBackgroundProcesses(entry.pkg)
-                    } catch (ex: Exception) {
-                        // The app keeps running in the background; it is only removed from the list.
-                    }
-                    recentIndex = recentIndex.coerceAtMost((recentApps.size - 2).coerceAtLeast(0))
-                }
-            }
+            AndroidKey.KEYCODE_DPAD_LEFT -> if (down) recentIndex = (recentIndex + 1).coerceAtMost(last)
+            AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) recentIndex = (recentIndex - 1).coerceAtLeast(0)
+            // Up closes the app, as swiping a card up does on an iPhone.
+            AndroidKey.KEYCODE_DPAD_UP -> if (first) Recents.closing = recentApps.getOrNull(recentIndex)?.pkg
             AndroidKey.KEYCODE_DPAD_DOWN, AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_MENU,
             AndroidKey.KEYCODE_APP_SWITCH -> if (first) Recents.open = false
             AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
@@ -836,13 +836,18 @@ fun HomeScreen(
                     val h = dm.heightPixels
                     launchApp(entry, Rect(w / 2 - w / 8, h / 2 - h / 8, w / 2 + w / 8, h / 2 + h / 8))
                 } else {
-                    // The card grows to full screen (RecentCards3D), then the app starts with no system
-                    // animation of its own (an empty Rect). The stack stays open until we come back.
+                    // The card grows to full screen, then the app starts with no system animation (empty Rect).
                     scope.launch {
+                        var ticket = 0
                         RecentsMotion.openThen(entry.pkg) {
-                            onLaunch(entry, Rect())
-                            recentIndex = 0
+                            // Home pressed while the card was growing: don't open the app.
+                            if (Recents.open) {
+                                ticket = Recents.beginLaunch()
+                                onLaunch(entry, Rect())
+                            }
                         }
+                        delay(5000)
+                        Recents.giveUp(ticket)
                     }
                 }
             }
@@ -1074,8 +1079,9 @@ fun HomeScreen(
             AndroidKey.KEYCODE_DPAD_DOWN -> if (down) move(0, 1)
             AndroidKey.KEYCODE_BACK -> if (down) {
                 if (e.repeatCount == 0) {
+                    backDownHere[0] = e.downTime
                     back()
-                } else if (state.mode == Mode.Browse && e.eventTime - e.downTime > 700) {
+                } else if (state.mode == Mode.Browse && e.downTime == backDownHere[0] && e.eventTime - e.downTime > 700) {
                     // Holding Back on the home screen opens the recent apps.
                     Recents.open = true
                 }
@@ -1767,12 +1773,36 @@ fun HomeScreen(
             }
         }
 
-        // Recent apps: a cascade of cards (double press of Home, or hold Back).
-        val recentsAlpha by animateFloatAsState(if (Recents.open) 1f else 0f, tween(220), label = "recents")
-        if (recentsAlpha > 0.01f) {
-            RecentCards3D(
-                items = recentApps, selected = recentIndex, alpha = recentsAlpha, itemKey = { it.pkg },
-                label = { it.label },
+        // Recent apps: a stack of cards like the iPhone app switcher (hold Back on the home screen).
+        val recentsAnim = animateFloatAsState(
+            if (Recents.open) 1f else 0f,
+            if (DockSettings.anim == 0) snap() else tween(if (Recents.hidden) 0 else 300, easing = FastOutSlowInEasing),
+            label = "recents",
+        )
+        val recentsShown by remember { derivedStateOf { recentsAnim.value > 0.001f } }
+        LaunchedEffect(Recents.hidden) {
+            if (Recents.hidden) {
+                delay(600)
+                Recents.settle()
+            }
+        }
+        if (!Recents.hidden && (Recents.open || recentsShown)) {
+            RecentsSwitcher(
+                items = recentApps,
+                selected = recentIndex,
+                progress = { recentsAnim.value },
+                onClosed = { entry ->
+                    Recents.remove(entry.pkg)
+                    Recents.closing = null
+                    val left = Recents.list.count { pkg -> apps.any { it.pkg == pkg } }
+                    recentIndex = recentIndex.coerceAtMost((left - 1).coerceAtLeast(0))
+                    try {
+                        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+                            .killBackgroundProcesses(entry.pkg)
+                    } catch (ex: Exception) {
+                        // The app keeps running in the background; it is only removed from the list.
+                    }
+                },
             ) { entry ->
                 AppTile(
                     entry = entry,
@@ -1780,7 +1810,7 @@ fun HomeScreen(
                     focused = false,
                     pressed = false,
                     jiggling = false,
-                    showLabel = true,
+                    showLabel = false,
                     nudge = state.nudge,
                     backdrop = backdrop,
                     modifier = Modifier,

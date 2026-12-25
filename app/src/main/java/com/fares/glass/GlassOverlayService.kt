@@ -98,6 +98,9 @@ class GlassOverlayService : AccessibilityService() {
 
         /** Called by the launcher when it comes to the front (for example Home pressed). */
         fun dismiss() { instance?.dismissOverlay() }
+
+        /** True while the Control Center overlay is on screen. */
+        val isShowing: Boolean get() = instance?.visible == true
     }
 
     private lateinit var wm: WindowManager

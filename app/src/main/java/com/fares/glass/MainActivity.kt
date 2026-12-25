@@ -20,7 +20,6 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -120,7 +119,6 @@ class MainActivity : ComponentActivity() {
     private var zoneId = "Asia/Manila"
     private var skyKey = ""
     // When Home was last pressed: two presses close together open the recent apps.
-    private var lastHomeAt = 0L
 
     private val packages = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -265,6 +263,7 @@ class MainActivity : ComponentActivity() {
         isForeground = true
         // Tells the recent apps / home screen that we are back: the opened card shrinks back and the
         // home screen zooms in.
+        Recents.closeAfterLaunch()
         RecentsMotion.onResume()
         // Closes the overlay over other apps when the launcher comes back (for example Home pressed).
         GlassOverlayService.dismiss()
@@ -281,19 +280,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra("name")?.let(repo::setName)
+        // Home always lands on the home screen, never on the recent apps.
+        // (Glass's Home button override sends the "screensaver" extra instead of the Home category.)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            // A second press of Home shortly after the first opens the recent apps. Presses closer than
-            // 150 ms are ignored, in case the TV delivers one press twice.
-            val now = SystemClock.elapsedRealtime()
-            val gap = now - lastHomeAt
-            if (gap in 150L..900L && !Recents.open) {
-                Recents.open = true
-            } else if (gap >= 150L) {
-                Recents.open = false
-                home.goHome()
-            }
-            if (gap >= 150L) lastHomeAt = now
+            Recents.open = false
+            home.goHome()
+        } else if (intent.hasExtra("screensaver")) {
+            Recents.open = false
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // The app opened from the recent apps now covers the screen.
+        Recents.closeAfterLaunch()
     }
 
     override fun onDestroy() {
