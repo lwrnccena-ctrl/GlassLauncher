@@ -927,6 +927,11 @@ class ControlCenter(
             return
         }
         if (personalCat == 2) { moveClockPane(dx, dy); return }
+        // Dock sliders take Left and Right; at the left end, Left goes back to the categories.
+        if (personalCat == 5 && dx != 0) {
+            val level = dockLevel(paneIndex)
+            if (level != null && level.move(dx)) return
+        }
         val n = paneCount()
         val cols = paneCols()
         val col = paneIndex % cols
@@ -951,8 +956,8 @@ class ControlCenter(
             }
         } else {
             when {
-                dx < 0 -> personalZone = 0
-                dx > 0 -> ClockSettings.cycle(paneIndex - styles)
+                dx < 0 -> if (clockLevel(paneIndex - styles)?.move(-1) != true) personalZone = 0
+                dx > 0 -> clockLevel(paneIndex - styles).let { if (it != null) it.move(1) else ClockSettings.cycle(paneIndex - styles) }
                 dy > 0 -> if (paneIndex + 1 < styles + ClockSettings.ROWS) paneIndex += 1
                 dy < 0 -> paneIndex = if (paneIndex - 1 >= styles) paneIndex - 1 else styles - 1
             }
@@ -2453,7 +2458,7 @@ class ControlCenter(
                 }
             }
             ClockSettings.rows().forEachIndexed { i, r ->
-                SettingRow(r.first, r.second, personalZone == 1 && paneIndex == ClockStyle.COUNT + i)
+                SettingRow(r.first, r.second, personalZone == 1 && paneIndex == ClockStyle.COUNT + i, clockLevel(i)?.fraction)
             }
             BasicText(
                 "OK or Right changes a setting. Big clocks shrink to fit next to the TV.",
@@ -2573,10 +2578,10 @@ class ControlCenter(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 rows.forEachIndexed { i, r ->
-                    SettingRow(r.first, r.second, personalZone == 1 && paneIndex == i)
+                    SettingRow(r.first, r.second, personalZone == 1 && paneIndex == i, dockLevel(i)?.fraction)
                 }
                 BasicText(
-                    "OK changes a setting. Pin and lock apps from the long-press menu.",
+                    "Left and Right move a slider, OK changes a setting. Pin and lock apps from the long-press menu.",
                     Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                     style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
                 )
@@ -2640,7 +2645,7 @@ class ControlCenter(
     }
 
     @Composable
-    private fun SettingRow(title: String, value: String, focused: Boolean) {
+    private fun SettingRow(title: String, value: String, focused: Boolean, level: Float? = null) {
         val clear = LocalClear.current
         val f = focusAmount(focused)
         val fg = lerp(White, Ink, f)
@@ -2659,6 +2664,12 @@ class ControlCenter(
                 title, Modifier.weight(1f),
                 style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            if (level != null) {
+                // The same ink as the text, so it stays clear on the white selected row.
+                Box(Modifier.padding(end = 10.dp).width(84.dp).height(5.dp).background(fg.copy(alpha = 0.22f), RoundedCornerShape(3.dp))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0f, 1f)).background(fg, RoundedCornerShape(3.dp)))
+                }
+            }
             BasicText(value, style = txt(fg.copy(alpha = 0.7f), 13.sp, FontWeight.Medium), maxLines = 1)
         }
     }
