@@ -48,8 +48,15 @@ object Notices {
 
     private val main = Handler(Looper.getMainLooper())
 
-    fun post(n: Notice) {
+    /** Everything that arrived, newest first, for the list beside Control Center. */
+    val log = mutableStateListOf<Notice>()
+
+    fun post(n: Notice, onTv: Boolean = true) {
         main.post {
+            log.removeAll { it.id == n.id }
+            log.add(0, n)
+            while (log.size > 20) log.removeAt(log.size - 1)
+            if (!onTv) return@post
             items.removeAll { it.id == n.id }
             items.add(0, n)
             while (items.size > 6) items.removeAt(items.size - 1)
@@ -66,7 +73,6 @@ object Notices {
     }
 
     fun fromSystem(context: Context, sbn: StatusBarNotification) {
-        if (!Features.tvNotices) return
         if (sbn.packageName == context.packageName) return
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
@@ -95,6 +101,7 @@ object Notices {
                 postedAt = System.currentTimeMillis(),
                 ttlMs = SYSTEM_TTL_MS,
             ),
+            onTv = Features.tvNotices,
         )
     }
 

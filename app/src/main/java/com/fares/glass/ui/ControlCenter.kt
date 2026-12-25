@@ -1669,6 +1669,13 @@ class ControlCenter(
                         alpha = fade.coerceIn(0f, 1f)
                     },
             ) {
+                if (page == CcPage.Main) {
+                    CcNotificationLog(
+                        reveal.progress,
+                        Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = PanelWidth + 52.dp)
+                            .width(184.dp).height(PanelHeight - 16.dp),
+                    )
+                }
                 AnimatedContent(
                     page,
                     modifier = Modifier.fillMaxSize(),
