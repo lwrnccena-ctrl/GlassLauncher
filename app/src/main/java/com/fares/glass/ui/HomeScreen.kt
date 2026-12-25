@@ -1409,6 +1409,7 @@ fun HomeScreen(
                 // the verse of the moment under the date, and (sky wallpaper) the now playing card under the verse.
                 // The depth wallpaper is the simple mode: it has its own big clock instead.
                 if (!DepthSettings.on) {
+                    ClockMesh.Follow(backdrop)
                     Column(
                         Modifier.graphicsLayer { alpha = (1f - PlayerIdle.progress).coerceIn(0f, 1f) }
                             .padding(start = Metrics.Margin, top = HeaderTop)

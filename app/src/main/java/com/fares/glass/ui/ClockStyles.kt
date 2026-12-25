@@ -96,14 +96,7 @@ private fun Modifier.clockEdges(strength: Int, outline: Boolean): Modifier = dra
             canvas.restore()
         }
     }
-    if (strength > 0) {
-        // Several faint copies around the drop point make a soft edge.
-        val alpha = listOf(0f, 0.07f, 0.13f, 0.21f, 0.34f)[strength]
-        val drop = (1f + strength).dp.toPx()
-        val soft = 2.5.dp.toPx()
-        copy(0f, drop, alpha)
-        for (x in listOf(-soft, soft)) for (y in listOf(-soft, soft)) copy(x, drop + y, alpha)
-    }
+    if (strength > 0) with(ClockMesh) { drawMesh(strength) }
     if (outline) {
         val w = 1.3.dp.toPx()
         for (x in -1..1) for (y in -1..1) if (x != 0 || y != 0) copy(x * w, y * w, 0.8f)
