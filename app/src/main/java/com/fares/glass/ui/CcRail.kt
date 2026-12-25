@@ -7,6 +7,7 @@ import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.SystemClock
+import androidx.compose.ui.platform.LocalDensity
 import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -57,8 +58,12 @@ object CcRail {
     /** Keys inside the music and output pages. Right at the edge goes to the rail. */
     fun movePage(c: Context, dx: Int, dy: Int) {
         if (tab == 1) {
-            if (focus == 3) {
+            if (focus == 4) {
+                if (dy < 0) focus = 3
+                if (dx > 0) onRail = true
+            } else if (focus == 3) {
                 if (dy < 0) focus = 1
+                if (dy > 0) focus = 4
                 if (dx != 0) {
                     audio(c).adjustStreamVolume(AudioManager.STREAM_MUSIC, if (dx > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
                     readVolume(c)
@@ -82,6 +87,7 @@ object CcRail {
                 0 -> NowPlaying.previous()
                 1 -> NowPlaying.togglePlayPause()
                 2 -> NowPlaying.next()
+                4 -> { tab = 2; focus = 0 }
             }
             return false
         }
@@ -145,10 +151,10 @@ private fun clock(ms: Long): String {
 }
 
 @Composable
-private fun Control(icon: ImageVector, size: Dp, focused: Boolean) {
+private fun Control(icon: ImageVector, area: Dp, size: Dp, focused: Boolean) {
     val f by animateFloatAsState(if (focused) 1f else 0f, label = "ccControl")
     Box(
-        Modifier.size(64.dp).graphicsLayer { scaleX = 1f + 0.08f * f; scaleY = 1f + 0.08f * f }
+        Modifier.size(area).graphicsLayer { scaleX = 1f + 0.08f * f; scaleY = 1f + 0.08f * f }
             .background(Color.White.copy(alpha = 0.22f * f), CircleShape),
         contentAlignment = Alignment.Center,
     ) { Symbol(icon, size) }
@@ -168,45 +174,50 @@ fun CcMusicPage() {
     val length = NowPlaying.durationMs
     val at = NowPlaying.position(now)
     val focus = if (CcRail.onRail) -1 else CcRail.focus
-    val card = RoundedCornerShape(44.dp)
-    Column(
-        Modifier.fillMaxSize().clip(card).background(Glass).border(1.dp, Color.White.copy(alpha = 0.45f), card)
-            .padding(horizontal = 26.dp, vertical = 22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(248.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-            val art = NowPlaying.art
-            if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Symbol(Icons.Rounded.MusicNote, 72.dp, Dim)
-        }
-        Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+    // Every number below is a pixel position measured on the reference card, which is 570 x 1016.
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val k = minOf(maxWidth.value / 570f, maxHeight.value / 1016f)
+        fun u(px: Int) = (px * k).dp
+        val density = LocalDensity.current
+        fun font(px: Int) = with(density) { u(px).toSp() }
+        fun spot(x: Int, y: Int) = Modifier.offset(u(x), u(y))
+        val card = RoundedCornerShape(u(72))
+        Box(Modifier.size(u(570), u(1016)).clip(card).background(Glass).border(1.dp, Color.White.copy(alpha = 0.6f), card)) {
+            Box(spot(43, 42).size(u(485)).clip(RoundedCornerShape(u(18))).background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+                val art = NowPlaying.art
+                if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Symbol(Icons.Rounded.MusicNote, u(140), Dim)
+            }
+            Column(spot(43, 565).width(u(420))) {
                 BasicText(
                     if (NowPlaying.active) NowPlaying.title else "Not playing",
-                    style = txt(Color.White, 16.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = txt(Color.White, font(28), FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                BasicText(NowPlaying.artist, style = txt(Dim, 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(NowPlaying.artist, style = txt(Dim, font(27)), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Symbol(Icons.Rounded.GraphicEq, 20.dp, Dim)
-        }
-        Spacer(Modifier.height(16.dp))
-        Bar(if (length > 0) at.toFloat() / length else 0f, 7.dp, Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            BasicText(clock(at), Modifier.weight(1f), style = txt(Dim, 11.sp))
-            BasicText("\u2212" + clock(length - at), style = txt(Dim, 11.sp))
-        }
-        Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Control(Icons.Rounded.FastRewind, 42.dp, focus == 0)
-            Control(if (NowPlaying.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 52.dp, focus == 1)
-            Control(Icons.Rounded.FastForward, 42.dp, focus == 2)
-        }
-        Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Symbol(Icons.Rounded.VolumeMute, 16.dp, Dim)
-            Bar(CcRail.volume, if (focus == 3) 12.dp else 7.dp, Modifier.weight(1f).padding(horizontal = 10.dp))
-            Symbol(Icons.Rounded.VolumeUp, 18.dp, Dim)
+            Box(spot(470, 580)) { Symbol(Icons.Rounded.GraphicEq, u(44), Dim) }
+            Bar(if (length > 0) at.toFloat() / length else 0f, u(13), spot(43, 665).width(u(485)))
+            Row(spot(43, 694).width(u(485))) {
+                BasicText(clock(at), Modifier.weight(1f), style = txt(Dim, font(20)))
+                BasicText("\u2212" + clock(length - at), style = txt(Dim, font(20)))
+            }
+            Box(spot(120, 724)) { Control(Icons.Rounded.FastRewind, u(100), u(82), focus == 0) }
+            Box(spot(235, 724)) { Control(if (NowPlaying.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, u(100), u(100), focus == 1) }
+            Box(spot(350, 724)) { Control(Icons.Rounded.FastForward, u(100), u(82), focus == 2) }
+            Box(spot(40, 863)) { Symbol(Icons.Rounded.VolumeMute, u(30), Dim) }
+            val thick = if (focus == 3) 22 else 13
+            Bar(CcRail.volume, u(thick), spot(87, 878 - thick / 2).width(u(381)))
+            Box(spot(491, 860)) { Symbol(Icons.Rounded.VolumeUp, u(36), Dim) }
+            // Sits where the reference has AirPlay; it opens the sound output page.
+            val on = focus == 4
+            Row(
+                spot(211, 917).size(u(148), u(57)).clip(CircleShape).background(if (on) Color.White else Color.White.copy(alpha = 0.14f)),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Symbol(Icons.Rounded.SpeakerGroup, u(28), if (on) Color.Black else Color.White)
+                BasicText(" Output", style = txt(if (on) Color.Black else Color.White, font(23), FontWeight.Medium))
+            }
         }
     }
 }
