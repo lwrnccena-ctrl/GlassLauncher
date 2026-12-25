@@ -1499,15 +1499,20 @@ fun HomeScreen(
             // Playback controls: above the dock's top-left corner, sliding down when the dock hides.
             if (!tvWallpaper && Features.music && NowPlaying.active) {
                 val screenH = LocalConfiguration.current.screenHeightDp.dp
+                // Cover art switch off: cover and singer glide to the corner when the dock hides.
+                val rest = if (!DepthSettings.on && !PlayerIdle.enabled && PlayerIdle.live) hideSlide else 0f
+                androidx.compose.runtime.SideEffect { PlayerIdle.rest = rest }
                 BarePlayer(
                     mediaFocus,
                     Modifier
                         .offset {
                             val up = topRowY - DockTop - 108.dp
                             val down = screenH - 124.dp
+                            val corner = screenH - 80.dp
+                            val y = up + (down - up) * (if (DepthSettings.on || !PlayerIdle.live) hideSlide else 0f)
                             IntOffset(
-                                Metrics.RowStart.roundToPx(),
-                                (up + (down - up) * (if (DepthSettings.on || !PlayerIdle.live) hideSlide else 0f) - scroll.value.dp).roundToPx(),
+                                (Metrics.RowStart + (40.dp - Metrics.RowStart) * rest).roundToPx(),
+                                (y + (corner - y) * rest - scroll.value.dp).roundToPx(),
                             )
                         }
                         .layoutSlot(3)

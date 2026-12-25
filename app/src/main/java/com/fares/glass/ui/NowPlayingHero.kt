@@ -66,6 +66,8 @@ object PlayerIdle {
     /** Where the small cover and names really are; the big ones start and land exactly there. */
     /** True while a song is really playing. A paused player never expands. */
     var live by mutableStateOf(false)
+    /** With expanding switched off: 0 = above the dock, 1 = resting in the bottom left corner. */
+    var rest by mutableFloatStateOf(0f)
     /** The "Expand cover art" switch in the Dock settings. */
     var enabled by mutableStateOf(true)
         private set
@@ -158,9 +160,9 @@ fun NowPlayingHero(expanded: Boolean) {
     LaunchedEffect(Unit) { PlayerIdle.load(context) }
     LaunchedEffect(NowPlaying.playing, PlayerIdle.enabled) {
         if (!NowPlaying.playing) delay(1500)
-        PlayerIdle.live = NowPlaying.playing && PlayerIdle.enabled
+        PlayerIdle.live = NowPlaying.playing
     }
-    val target = if (expanded && PlayerIdle.live) 1f else 0f
+    val target = if (expanded && PlayerIdle.live && PlayerIdle.enabled) 1f else 0f
     LaunchedEffect(target) {
         Animatable(PlayerIdle.progress).animateTo(target, tween(PlayerIdle.DURATION, easing = PlayerIdle.curve)) {
             PlayerIdle.progress = value
