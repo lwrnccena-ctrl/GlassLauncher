@@ -89,7 +89,15 @@ object NowPlaying {
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if (bmp !== lastBitmap) {
             lastBitmap = bmp
-            art = bmp?.asImageBitmap()
+            // Some apps send huge covers: 640 px is plenty for the cards.
+            art = bmp?.let { full ->
+                val big = maxOf(full.width, full.height)
+                if (big <= 640) full else runCatching {
+                    android.graphics.Bitmap.createScaledBitmap(
+                        full, (full.width * 640 / big).coerceAtLeast(1), (full.height * 640 / big).coerceAtLeast(1), true,
+                    )
+                }.getOrDefault(full)
+            }?.asImageBitmap()
         }
         val pos = state?.position ?: 0L
         basePos = if (pos < 0) 0L else pos
