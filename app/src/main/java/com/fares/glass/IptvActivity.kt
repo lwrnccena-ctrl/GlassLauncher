@@ -74,6 +74,7 @@ class IptvActivity : Activity(), Player.Listener {
         root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(panel, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        root.setOnClickListener { toggleMenu() }
         show(emptyList())
         load()
     }
@@ -172,6 +173,7 @@ class IptvActivity : Activity(), Player.Listener {
             val focus = onTabs && i == group
             v.setTextColor(if (focus) Color.BLACK else Color.WHITE)
             v.background = round(if (focus) Color.WHITE else if (i == group) 0x66FFFFFF else 0x33000000)
+            v.setOnClickListener { if (i == groups.size) askUrl() else { onTabs = false; selectGroup(i) } }
             tabs.addView(v, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
         }
         title.text = channels.getOrNull(pick)?.name ?: "Add your playlist"
@@ -190,6 +192,7 @@ class IptvActivity : Activity(), Player.Listener {
             box.addView(img, FrameLayout.LayoutParams(-1, -1))
             logo(ch.logo, img, label)
             val w = if (focus) 184 else 160
+            box.setOnClickListener { pick = i; onTabs = false; panel.visibility = View.GONE; if (i != current) play(i) }
             cards.addView(box, LinearLayout.LayoutParams(dp(w), dp(w * 9 / 16 + 8)).apply { rightMargin = dp(16) })
         }
     }
@@ -322,5 +325,35 @@ class IptvActivity : Activity(), Player.Listener {
     private fun toast(msg: String) {
         note?.cancel()
         note = Toast.makeText(this, msg, Toast.LENGTH_SHORT).also { it.show() }
+    }
+
+    private fun toggleMenu() {
+        if (panel.visibility == View.VISIBLE) {
+            if (current >= 0) panel.visibility = View.GONE
+        } else {
+            pick = maxOf(current, 0)
+            onTabs = false
+            panel.visibility = View.VISIBLE
+            render()
+        }
+    }
+
+    private var downX = 0f
+
+    // Swipe left or right to move through the channels
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.action == android.view.MotionEvent.ACTION_DOWN) downX = ev.x
+        val dx = ev.x - downX
+        if (ev.action == android.view.MotionEvent.ACTION_UP && panel.visibility == View.VISIBLE &&
+            kotlin.math.abs(dx) > dp(60) && channels.isNotEmpty()) {
+            ev.action = android.view.MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(ev)
+            val step = maxOf(1, (kotlin.math.abs(dx) / dp(120)).toInt())
+            pick = (pick + if (dx < 0) step else -step).coerceIn(0, channels.size - 1)
+            onTabs = false
+            render()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }

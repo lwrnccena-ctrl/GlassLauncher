@@ -235,6 +235,6 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-        <activity android:name=".IptvActivity" android:label="Live TV" android:banner="@drawable/banner_iptv" android:icon="@drawable/banner_iptv" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.fares.glass.iptv" android:enableOnBackInvokedCallback="false" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+        <activity android:name=".IptvActivity" android:screenOrientation="sensorLandscape" android:label="Live TV" android:banner="@drawable/banner_iptv" android:icon="@drawable/banner_iptv" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.fares.glass.iptv" android:enableOnBackInvokedCallback="false" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
     </application>
 </manifest>
