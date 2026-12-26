@@ -1975,83 +1975,54 @@ class ControlCenter(
         }
     }
 
+    /** Right side of Software Update, inside Settings. */
     @Composable
-    private fun UpdatePage(reveal: CcReveal) {
+    private fun UpdatePane() {
         val update = com.fares.glass.UpdateChecker
         val release = update.release
         val progress = update.progress
         val downloading = progress >= 0
-        // The button slims down into the progress bar, and grows back when it is done.
-        val height by animateDpAsState(if (downloading) 14.dp else 50.dp, tween(350), label = "updateBar")
         val filled by animateFloatAsState(progress.coerceAtLeast(0) / 100f, tween(200), label = "updateFill")
-        Column(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = reveal.progress().coerceIn(0f, 1f) }
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF2C2C2E), Color(0xFF161618))))
-                .padding(horizontal = 40.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BasicText("Software Update", style = txt(White, 28.sp, FontWeight.SemiBold))
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                Column(
-                    Modifier.weight(1f).fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        Modifier.size(134.dp).background(Color(0xFF3A3A3E), RoundedCornerShape(32.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) { BasicText("\u2193", style = txt(White.copy(alpha = 0.85f), 72.sp)) }
-                    Spacer(Modifier.height(16.dp))
-                    if (release != null) {
-                        BasicText("Version ${release.version}", style = txt(White, 18.sp, FontWeight.SemiBold))
-                        if (release.apkSize > 0) {
-                            BasicText("%.1f MB".format(release.apkSize / 1048576.0), style = txt(White.copy(alpha = 0.65f), 13.sp))
+        val shape = RoundedCornerShape(14.dp)
+        Column(Modifier.fillMaxSize().padding(8.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f)) {
+                if (release == null) {
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        BasicText(update.message.substringBefore(" ("), style = txt(White, 22.sp, FontWeight.SemiBold))
+                        if (update.message.endsWith(")")) {
+                            Spacer(Modifier.height(8.dp))
+                            BasicText("Version " + update.message.substringAfter("(").removeSuffix(")"), style = txt(White.copy(alpha = 0.65f), 14.sp))
                         }
                     }
-                    // With a new version on screen, only its number and size are needed.
-                    if (release == null) BasicText(update.message, style = txt(White.copy(alpha = 0.65f), 13.sp))
-                }
-                Column(Modifier.weight(1.2f).fillMaxHeight()) {
-                    if (release != null && release.notes.isNotEmpty()) {
-                        Column(
-                            Modifier.fillMaxWidth().background(Color(0xFF3A3A3C), RoundedCornerShape(14.dp)).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            BasicText("What\u2019s new", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.SemiBold))
-                            release.notes.forEach {
-                                BasicText("\u2022  $it", style = txt(White, 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    // The button sits at the bottom of the page.
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(if (downloading) 50.dp else 14.dp))
-                            .background(if (downloading) Color(0xFF55555A) else Color(0xFFF4F4F4))
-                            .pointerInput(Unit) { detectTapGestures { update.action(context) } },
-                        contentAlignment = Alignment.CenterStart,
+                } else if (release.notes.isNotEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().background(White.copy(alpha = 0.1f), shape).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        if (downloading) {
-                            Box(Modifier.fillMaxWidth(filled).fillMaxHeight().background(White))
-                        } else {
-                            val label = when {
-                                update.checking -> "Checking\u2026"
-                                update.failed -> "Download failed. Try again"
-                                update.file != null -> "Install now"
-                                release != null -> "Download and install"
-                                else -> "Check again"
-                            }
-                            BasicText(label, Modifier.align(Alignment.Center), style = txt(Ink, 15.sp, FontWeight.SemiBold))
+                        BasicText("Changelogs", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.SemiBold))
+                        release.notes.forEach {
+                            BasicText("\u2022  $it", style = txt(White, 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (downloading) {
-                        Spacer(Modifier.height(8.dp))
-                        BasicText("Downloading\u2026 $progress%", style = txt(White.copy(alpha = 0.75f), 13.sp))
-                    }
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            // Same size and shape in every state: a clear outline that fills with the download.
+            Box(
+                Modifier.fillMaxWidth().height(50.dp).clip(shape).border(2.dp, White, shape)
+                    .pointerInput(Unit) { detectTapGestures { update.action(context) } },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (downloading) Box(Modifier.fillMaxWidth(filled).fillMaxHeight().background(White.copy(alpha = 0.28f)))
+                val label = when {
+                    downloading -> "Downloading $progress%"
+                    update.checking -> "Checking\u2026"
+                    update.failed -> "Download failed. Try again"
+                    update.file != null -> "Install now"
+                    release != null -> "Download and install"
+                    else -> "Check again"
+                }
+                BasicText(label, Modifier.align(Alignment.Center), style = txt(White, 15.sp, FontWeight.SemiBold))
             }
         }
     }
@@ -2249,6 +2220,10 @@ class ControlCenter(
                 else androidx.compose.ui.graphics.drawscope.Fill,
             )
             when (i) {
+                30 -> {
+                    line(45f, 20f, 45f, 54f, 6f); line(31f, 41f, 45f, 55f, 6f); line(45f, 55f, 59f, 41f, 6f)
+                    line(25f, 62f, 25f, 69f, 6f); line(25f, 69f, 65f, 69f, 6f); line(65f, 69f, 65f, 62f, 6f)
+                }
                 0 -> {
                     block(19f, 23f, 52f, 44f, 8f, 5f); dot(34f, 37f, 5f)
                     line(27f, 60f, 40f, 49f); line(40f, 49f, 49f, 56f); line(49f, 56f, 57f, 47f); line(57f, 47f, 65f, 60f)
@@ -2326,10 +2301,6 @@ class ControlCenter(
             Triple("Font", if (Typo.imported(context).exists()) "Imported" else "Default", Purple),
             Triple("Family chat", if (com.fares.glass.FamilyChat.prefs(context).contains("token")) "Signed in" else "Off", Green),
         )
-        if (updatePage) {
-            UpdatePage(reveal)
-            return
-        }
         CompositionLocalProvider(LocalClear provides true, LocalSolid provides true) {
             Column(
                 Modifier
@@ -2341,6 +2312,7 @@ class ControlCenter(
             ) {
                 BasicText(
                     when {
+                        updatePage -> "Software Update"
                         group < 0 -> "Settings"
                         group == 0 && personalZone == 1 -> cats[personalCat].first
                         else -> groupNames[group]
@@ -2356,6 +2328,7 @@ class ControlCenter(
                     ) {
                         PremiumIcon(
                             when {
+                                updatePage -> 30
                                 group < 0 -> 10 + frontRow
                                 group == 0 -> personalCat
                                 else -> 10 + group
@@ -2375,6 +2348,9 @@ class ControlCenter(
                             "Use your own .ttf or .otf file for the text.", "Messages from your family on the TV")
                         BasicText(
                             when {
+                                updatePage -> com.fares.glass.UpdateChecker.release?.let {
+                                    "Version ${it.version}" + if (it.apkSize > 0) "\n%.1f MB".format(it.apkSize / 1048576.0) else ""
+                                } ?: ""
                                 group < 0 -> groupHints[frontRow]
                                 group == 0 -> about[personalCat]
                                 else -> groupHints[group]
@@ -2385,18 +2361,20 @@ class ControlCenter(
                     }
                     // The list morphs into the next page; the icon on the left morphs with it.
                     androidx.compose.animation.AnimatedContent(
-                        group,
+                        if (updatePage) 6 else group,
                         Modifier.weight(1.2f).fillMaxHeight(),
                         transitionSpec = {
-                            val from = if (targetState < 0) 1.08f else 0.86f
-                            val to = if (targetState < 0) 0.86f else 1.08f
+                            val from = if (targetState < 0 || initialState == 6) 1.08f else 0.86f
+                            val to = if (targetState < 0 || initialState == 6) 0.86f else 1.08f
                             (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(360), initialScale = from)) togetherWith
                                 (fadeOut(tween(160)) + scaleOut(tween(300), targetScale = to))
                         },
                         label = "settingsPage",
                     ) { g ->
                     Box(Modifier.fillMaxSize()) {
-                        if (g != 0) {
+                        if (g == 6) {
+                            UpdatePane()
+                        } else if (g != 0) {
                             val scroll = rememberScrollState()
                             val selected = if (g < 0) frontRow else groupRow
                             LaunchedEffect(selected, scroll.maxValue) {
