@@ -67,11 +67,44 @@ object MediaRows {
         load(c)
     }
 
+    /** Per app: entries it shares, and how many of those it marks hidden. Null if the list can't be read. */
+    private fun counts(c: Context, uri: Uri): Map<String, Pair<Int, Int>>? = runCatching {
+        val found = HashMap<String, Pair<Int, Int>>()
+        c.contentResolver.query(uri, null, null, null, null)!!.use { q ->
+            val pkg = q.getColumnIndex("package_name")
+            val shown = q.getColumnIndex("browsable")
+            while (q.moveToNext()) {
+                val key = keyOf(q.getString(pkg).orEmpty().lowercase()) ?: continue
+                val old = found[key] ?: (0 to 0)
+                val hidden = if (shown >= 0 && q.getString(shown) == "0") 1 else 0
+                found[key] = (old.first + 1) to (old.second + hidden)
+            }
+        }
+        found
+    }.getOrNull()
+
     fun chooseApps(c: Context) {
+        val app = c.applicationContext
+        io.execute {
+            val watch = counts(app, TvContract.WatchNextPrograms.CONTENT_URI)
+            val picks = if (Build.VERSION.SDK_INT >= 26) counts(app, TvContract.PreviewPrograms.CONTENT_URI) else null
+            val allowed = app.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
+            android.os.Handler(android.os.Looper.getMainLooper()).post { showApps(c, watch, picks, allowed) }
+        }
+    }
+
+    private fun showApps(c: Context, watch: Map<String, Pair<Int, Int>>?, picks: Map<String, Pair<Int, Int>>?, allowed: Boolean) {
+        fun show(map: Map<String, Pair<Int, Int>>?, key: String): String {
+            val (total, hidden) = if (map == null) return "?" else map[key] ?: (0 to 0)
+            return if (hidden > 0) "$total ($hidden hidden)" else "$total"
+        }
+        val labels = apps.map { (key, name) ->
+            if (key == "iptv") name else "$name\nContinue: ${show(watch, key)}  \u00b7  Recommended: ${show(picks, key)}"
+        }
         val on = BooleanArray(apps.size) { apps[it].first !in off }
         android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Watch apps")
-            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), on) { _, i, value -> on[i] = value }
+            .setTitle(if (allowed) "Watch apps" else "Watch apps (TV listings access is off)")
+            .setMultiChoiceItems(labels.toTypedArray(), on) { _, i, value -> on[i] = value }
             .setPositiveButton("Save") { _, _ ->
                 prefs(c).edit().putStringSet("off", apps.indices.filter { !on[it] }.map { apps[it].first }.toSet()).apply()
                 load(c)
@@ -122,7 +155,7 @@ object MediaRows {
         val found = ArrayList<Pair<Long, Card>>()
         c.contentResolver.query(uri, null, null, null, null)?.use { q ->
             fun text(name: String) = q.getColumnIndex(name).let { if (it < 0 || q.isNull(it)) null else q.getString(it) }
-            while (q.moveToNext() && found.size < 200) {
+            while (q.moveToNext() && found.size < 2000) {
                 val pkg = text("package_name").orEmpty().lowercase()
                 val key = keyOf(pkg) ?: continue
                 if (key in skipped || text("browsable") == "0") continue
