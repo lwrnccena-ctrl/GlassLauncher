@@ -1,6 +1,12 @@
-# Glass 2.16.0
+# Glass 2.17.0
 
 ## New in this version
+- New Live TV look: channel title, LIVE and quality badges, rounded category pills and a see-through channel list over the video.
+- Favorite channels: hold OK on a channel.
+- Up and Down browse channels, Left and Right switch categories.
+- The Live TV menu hides by itself after a few seconds.
+
+## New in 2.16
 - Live TV can load more than one M3U playlist.
 - A channel already in an earlier playlist is not added again from a later one.
 - With Favorites row on, your pinned apps fill the first two rows.
