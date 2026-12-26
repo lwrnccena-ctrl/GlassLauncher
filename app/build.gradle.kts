@@ -12,8 +12,8 @@ android {
         // Fire TV Stick 4K (1st gen): Fire OS 6 = Android 7.1 (API 25).
         minSdk = 25
         targetSdk = 36
-        versionCode = 138
-        versionName = "2.12.61"
+        versionCode = 140
+        versionName = "2.12.63"
     }
 
     signingConfigs {
@@ -73,6 +73,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.media3:media3-exoplayer:1.4.1") 
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
 
     // ADB tiles (published on JitPack, not Maven Central)
     implementation("com.github.MuntashirAkon:libadb-android:3.1.0")

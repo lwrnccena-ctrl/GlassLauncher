@@ -102,6 +102,7 @@ class AppRepository(context: Context) {
                 byPkg[ai.packageName] = AppEntry(ai.packageName, ai.name, ri.loadLabel(pm).toString().trim(), tv)
             }
         }
+        byPkg[app.packageName] = AppEntry(app.packageName, "com.fares.glass.IptvActivity", "Live TV", true)
         return byPkg.values.toList()
     }
 
