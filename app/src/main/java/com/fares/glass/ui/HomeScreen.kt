@@ -1567,10 +1567,11 @@ fun HomeScreen(
             val visibleRows = (row - 2)..(row + 3)
             // In the same layer as the apps, so folders, menus and panels draw (and blur) over the rows.
             // Kept composed on the first row too (just invisible), so entering the drawer builds nothing.
+            val folderFade = animateFloatAsState(if (Folders.busy) 0f else 1f, tween(280), label = "folderFade")
             if (!widgetsOpen) {
                 MediaRows.Panel(Modifier
                     .offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) }
-                    .graphicsLayer { alpha = if (Folders.busy) 0f else if (MediaRows.row >= 0) 1f else lowerRows })
+                    .graphicsLayer { alpha = folderFade.value * (if (MediaRows.row >= 0) 1f else lowerRows) })
             }
             apps.forEachIndexed { i, entry ->
                 if (i / Metrics.COLS in visibleRows) key(entry.pkg) {
