@@ -405,12 +405,12 @@ fun HomeScreen(
 
     val row = state.row
     val mediaContext = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(row) { MediaRows.load(mediaContext) }
+    androidx.compose.runtime.LaunchedEffect(row) { if (row == 0) MediaRows.load(mediaContext) }
     // Continue watching and Recommended sit under the last app row and share the grid's scroll.
     val mediaTop = (topRowY + Metrics.Pitch * ((apps.size + Metrics.COLS - 1) / Metrics.COLS)).value
     val gridTarget = if (row == 0) 0f else (topRowY + Metrics.Pitch * row - Metrics.GridRowY).value
     val scrollTarget = if (MediaRows.row < 0) gridTarget
-        else maxOf(gridTarget, mediaTop + 175f * (MediaRows.row + 1) - (screenHeightDp - 12f))
+        else maxOf(gridTarget, mediaTop + (Metrics.TileH.value + 76f) * (MediaRows.row + 1) - (screenHeightDp - 12f))
     val scroll = animateFloatAsState(scrollTarget, spring(dampingRatio = 1f, stiffness = 210f), label = "scroll")
     // 0 = home screen, 1 = the app drawer (grid) has scrolled up one row. The clock block and the top bar follow the
     // grid's own spring with it, so they sink under the apps (and rise again) instead of fading on their own timer.
@@ -1288,8 +1288,11 @@ fun HomeScreen(
             .focusable()
             .onPreviewKeyEvent(::onKey),
     ) {
-        if (state.mode == Mode.Browse && !widgetsOpen && (row > 0 || MediaRows.row >= 0)) {
-            MediaRows.Panel(Modifier.zIndex(50f).offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) })
+        // Kept composed on the first row too (just invisible), so entering the drawer builds nothing.
+        if (state.mode == Mode.Browse && !widgetsOpen) {
+            MediaRows.Panel(Modifier.zIndex(50f)
+                .offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) }
+                .graphicsLayer { alpha = if (MediaRows.row >= 0) 1f else lowerRows })
         }
         // The video wallpaper (res/raw/wallpaper_video.mp4) sits BEHIND the scene. A video cannot be drawn
         // reliably inside the recorded / blurred scene layer, so it is not part of it. It loops, is muted,

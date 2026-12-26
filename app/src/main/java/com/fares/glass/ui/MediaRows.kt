@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -212,12 +213,14 @@ object MediaRows {
     @Composable
     fun Panel(modifier: Modifier) {
         val c = androidx.compose.ui.platform.LocalContext.current
-        Column(modifier.fillMaxWidth().padding(horizontal = 40.dp)) {
+        Column(modifier.fillMaxWidth().padding(start = Metrics.RowStart)) {
             rows.forEachIndexed { r, (name, cards) ->
                 BasicText(name, style = label(16))
                 val scroll = rememberLazyListState()
-                LaunchedEffect(row, col) { if (row == r) scroll.animateScrollToItem((col - 2).coerceAtLeast(0)) }
-                LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                LaunchedEffect(row, col) { if (row == r) scroll.animateScrollToItem((col - Metrics.COLS + 1).coerceAtLeast(0)) }
+                LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
+                    // Exactly as wide as the app grid: first column to last column.
+                    modifier = Modifier.padding(vertical = 8.dp).width(Metrics.TileW * Metrics.COLS + Metrics.Gap * (Metrics.COLS - 1))) {
                     itemsIndexed(cards) { i, card -> Tile(c, card, r == row && i == col) }
                 }
             }
@@ -237,8 +240,9 @@ object MediaRows {
                 }.getOrNull()?.also { art.put(path, it) }
             }
         }
-        Column(Modifier.width(176.dp)) {
-            Box(Modifier.size(176.dp, 99.dp).clip(shape).background(Color(0xFF2E3035)).border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)) {
+        // Each card is drawn once into its own cached layer; scrolling only moves that picture.
+        Column(Modifier.width(Metrics.TileW).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }) {
+            Box(Modifier.size(Metrics.TileW, Metrics.TileH).clip(shape).background(Color(0xFF2E3035)).border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)) {
                 image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 if (card.progress > 0f) Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth(card.progress).height(4.dp).background(Color.White))
             }
