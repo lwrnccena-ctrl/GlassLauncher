@@ -245,7 +245,7 @@ object MediaRows {
     }
 
     /** White with a soft shadow, readable straight on the wallpaper. */
-    private fun label(size: Int) = TextStyle(Color.White, size.sp,
+    private fun label(size: Int) = TextStyle(Color.White, size.sp, fontFamily = Typo.family,
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 6f))
 
     @Composable
@@ -253,7 +253,7 @@ object MediaRows {
         val c = androidx.compose.ui.platform.LocalContext.current
         Column(modifier.fillMaxWidth().padding(start = Metrics.RowStart)) {
             rows.forEachIndexed { r, (name, cards) ->
-                BasicText(name, style = label(16))
+                BasicText(name, style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 val scroll = rememberLazyListState()
                 LaunchedEffect(row, col) { if (row == r) scroll.animateScrollToItem((col - Metrics.COLS + 1).coerceAtLeast(0)) }
                 LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),

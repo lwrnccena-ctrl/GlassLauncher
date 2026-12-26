@@ -410,7 +410,7 @@ fun HomeScreen(
     val mediaTop = (topRowY + Metrics.Pitch * ((apps.size + Metrics.COLS - 1) / Metrics.COLS)).value
     val gridTarget = if (row == 0) 0f else (topRowY + Metrics.Pitch * row - Metrics.GridRowY).value
     val scrollTarget = if (MediaRows.row < 0) gridTarget
-        else maxOf(gridTarget, mediaTop + (Metrics.TileH.value + 76f) * (MediaRows.row + 1) - (screenHeightDp - 12f))
+        else maxOf(gridTarget, mediaTop + (Metrics.TileH.value + 84f) * (MediaRows.row + 1) - (screenHeightDp - 12f))
     val scroll = animateFloatAsState(scrollTarget, spring(dampingRatio = 1f, stiffness = 210f), label = "scroll")
     // 0 = home screen, 1 = the app drawer (grid) has scrolled up one row. The clock block and the top bar follow the
     // grid's own spring with it, so they sink under the apps (and rise again) instead of fading on their own timer.
