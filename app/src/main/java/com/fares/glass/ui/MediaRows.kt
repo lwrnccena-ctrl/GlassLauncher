@@ -227,21 +227,37 @@ object MediaRows {
         }
     }
 
+    /** Decodes a poster at card size (not its full size) and sends it to the GPU before it is first drawn. */
+    private fun small(bytes: ByteArray, w: Int, h: Int): ImageBitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
+        val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val scale = maxOf(w.toFloat() / full.width, h.toFloat() / full.height).coerceAtMost(1f)
+        val fit = android.graphics.Bitmap.createScaledBitmap(full, (full.width * scale).toInt().coerceAtLeast(1), (full.height * scale).toInt().coerceAtLeast(1), true)
+        fit.prepareToDraw()
+        return fit.asImageBitmap()
+    }
+
     @Composable
     private fun Tile(c: Context, card: Card, focused: Boolean) {
         val shape = RoundedCornerShape(12.dp)
+        val density = c.resources.displayMetrics.density
+        val widthPx = (Metrics.TileW.value * density).toInt()
+        val heightPx = (Metrics.TileH.value * density).toInt()
         val image by produceState(card.art?.let { art.get(it) }, card.art) {
             val path = card.art ?: return@produceState
             if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val uri = Uri.parse(path)
                     val stream = if (uri.scheme?.startsWith("http") == true) java.net.URL(path).openStream() else c.contentResolver.openInputStream(uri)
-                    stream?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap() }
+                    stream?.use { small(it.readBytes(), widthPx, heightPx) }
                 }.getOrNull()?.also { art.put(path, it) }
             }
         }
-        // Each card is drawn once into its own cached layer; scrolling only moves that picture.
-        Column(Modifier.width(Metrics.TileW).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }) {
+        // Each card keeps its own drawing commands; scrolling only moves the layer.
+        Column(Modifier.width(Metrics.TileW).graphicsLayer {}) {
             Box(Modifier.size(Metrics.TileW, Metrics.TileH).clip(shape).background(Color(0xFF2E3035)).border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)) {
                 image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 if (card.progress > 0f) Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth(card.progress).height(4.dp).background(Color.White))
