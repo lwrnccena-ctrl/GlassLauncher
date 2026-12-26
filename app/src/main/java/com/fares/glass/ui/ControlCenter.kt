@@ -778,6 +778,7 @@ class ControlCenter(
                 SetRow("Wi-Fi", "") { subPage { open(CcPage.Wifi) } },
                 SetRow("Bluetooth", "") { subPage { open(CcPage.Bluetooth) } },
                 SetRow("Miracast", "") { openMiracast() },
+                SetRow("Live TV (IPTV)", if (repo.iptvOn) "On" else "Off") { repo.setIptv(!repo.iptvOn) },
             )
             3 -> listOf(
                 SetRow("Brightness", if (levels.canSetBrightness) "Left / Right" else "No access", { levels.adjustBrightness(it) }) {},

@@ -3,16 +3,22 @@ package com.fares.glass
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.util.LruCache
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.concurrent.Executors
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.View
-import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ListView
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
@@ -26,14 +32,24 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-private class Channel(val name: String, val url: String)
+private class Channel(val name: String, val url: String, val group: String, val logo: String)
 
 class IptvActivity : Activity(), Player.Listener {
     private val prefs by lazy { getSharedPreferences("iptv", Context.MODE_PRIVATE) }
     private val cache by lazy { File(filesDir, "iptv.m3u") }
     private lateinit var root: FrameLayout
     private lateinit var surface: SurfaceView
-    private lateinit var list: ListView
+    private lateinit var panel: LinearLayout
+    private lateinit var tabs: LinearLayout
+    private lateinit var cards: LinearLayout
+    private lateinit var title: TextView
+    private var all: List<Channel> = emptyList()
+    private var groups = listOf("All")
+    private var group = 0
+    private var pick = 0
+    private var onTabs = false
+    private val logos = LruCache<String, Bitmap>(60)
+    private val pool = Executors.newFixedThreadPool(3)
     private var channels: List<Channel> = emptyList()
     private var current = -1
     private var player: ExoPlayer? = null
@@ -45,13 +61,18 @@ class IptvActivity : Activity(), Player.Listener {
         super.onCreate(savedInstanceState)
         surface = SurfaceView(this)
         surface.keepScreenOn = true
-        list = ListView(this)
-        list.setBackgroundColor(0xCC101418.toInt())
-        list.setOnItemClickListener { _, _, pos, _ -> if (pos == 0) askUrl() else open(pos - 1) }
+        panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(24), 0, dp(24)) }
+        tabs = LinearLayout(this)
+        cards = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        title = text("", 36f).apply { setShadowLayer(8f, 0f, 2f, Color.BLACK) }
+        panel.addView(tabs)
+        panel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        panel.addView(title)
+        panel.addView(cards, LinearLayout.LayoutParams(-1, dp(150)))
         root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        root.addView(list, FrameLayout.LayoutParams((360 * resources.displayMetrics.density).toInt(), -1))
+        root.addView(panel, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         show(emptyList())
         load()
@@ -93,7 +114,7 @@ class IptvActivity : Activity(), Player.Listener {
             runOnUiThread {
                 if (id != loads || isDestroyed) return@runOnUiThread
                 if (found.isEmpty()) toast("Couldn't load playlist")
-                else if (found.map { it.url } != channels.map { it.url }) show(found)
+                else if (found.map { it.url } != all.map { it.url }) show(found)
             }
         }
     }
@@ -101,13 +122,17 @@ class IptvActivity : Activity(), Player.Listener {
     private fun parse(file: File): List<Channel> {
         val out = ArrayList<Channel>()
         var name: String? = null
+        var group = ""
+        var logo = ""
         file.useLines { lines ->
             for (raw in lines) {
                 val line = raw.trim()
                 if (line.startsWith("#EXTINF")) {
+                    group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
+                    logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
                     name = line.substring(line.indexOf(',', line.lastIndexOf('"') + 1) + 1).trim()
                 } else if (line.isNotEmpty() && !line.startsWith("#")) {
-                    name?.let { out.add(Channel(it, line)) }
+                    name?.let { out.add(Channel(it, line, group, logo)) }
                     name = null
                 }
             }
@@ -117,13 +142,85 @@ class IptvActivity : Activity(), Player.Listener {
 
     private fun show(found: List<Channel>) {
         val playing = channels.getOrNull(current)?.url ?: prefs.getString("last", null)
+        all = found
+        groups = listOf("All") + found.map { it.group }.filter { it.isNotEmpty() }.distinct()
+        group = 0
         channels = found
         current = found.indexOfFirst { it.url == playing }
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
-            listOf("⚙ Change playlist") + found.map { it.name })
-        list.setSelection(current + 1)
-        list.requestFocus()
+        pick = maxOf(current, 0)
+        onTabs = found.isEmpty()
+        render()
         if (current >= 0 && player?.currentMediaItem == null) play(current)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun text(s: String, size: Float) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(Color.WHITE); maxLines = 1
+    }
+
+    private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat() }
+
+    private fun render() {
+        val names = groups + "⚙ Playlist"
+        if (onTabs && all.isEmpty()) group = names.size - 1
+        tabs.removeAllViews()
+        for (i in maxOf(0, group - 2) until minOf(names.size, maxOf(0, group - 2) + 5)) {
+            val v = text(names[i], 16f)
+            v.setPadding(dp(18), dp(8), dp(18), dp(8))
+            v.maxWidth = dp(180)
+            val focus = onTabs && i == group
+            v.setTextColor(if (focus) Color.BLACK else Color.WHITE)
+            v.background = round(if (focus) Color.WHITE else if (i == group) 0x66FFFFFF else 0x33000000)
+            tabs.addView(v, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+        }
+        title.text = channels.getOrNull(pick)?.name ?: "Add your playlist"
+        cards.removeAllViews()
+        for (i in maxOf(0, pick - 1) until minOf(channels.size, maxOf(0, pick - 1) + 6)) {
+            val ch = channels[i]
+            val focus = !onTabs && i == pick
+            val box = FrameLayout(this)
+            box.background = round(if (focus) Color.WHITE else 0xCC222A38.toInt())
+            val label = text(ch.name, 14f)
+            label.gravity = Gravity.CENTER
+            if (focus) label.setTextColor(Color.BLACK)
+            box.addView(label, FrameLayout.LayoutParams(-1, -1))
+            val img = ImageView(this)
+            img.setPadding(dp(12), dp(12), dp(12), dp(12))
+            box.addView(img, FrameLayout.LayoutParams(-1, -1))
+            logo(ch.logo, img, label)
+            val w = if (focus) 184 else 160
+            cards.addView(box, LinearLayout.LayoutParams(dp(w), dp(w * 9 / 16 + 8)).apply { rightMargin = dp(16) })
+        }
+    }
+
+    private fun logo(url: String, img: ImageView, label: TextView) {
+        if (url.isEmpty()) return
+        logos.get(url)?.let { img.setImageBitmap(it); label.visibility = View.GONE; return }
+        img.tag = url
+        pool.execute {
+            val bmp = runCatching {
+                val bytes = URL(url).openStream().use { it.readBytes() }
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                o.inSampleSize = maxOf(1, o.outWidth / 320)
+                o.inJustDecodeBounds = false
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            }.getOrNull() ?: return@execute
+            logos.put(url, bmp)
+            runOnUiThread { if (img.tag == url) { img.setImageBitmap(bmp); label.visibility = View.GONE } }
+        }
+    }
+
+    private fun selectGroup(i: Int) {
+        val url = channels.getOrNull(current)?.url
+        group = i.coerceIn(0, groups.size)
+        if (group < groups.size) {
+            channels = if (group == 0) all else all.filter { it.group == groups[group] }
+            current = channels.indexOfFirst { it.url == url }
+            pick = maxOf(current, 0)
+        }
+        render()
     }
 
     private fun askUrl() {
@@ -143,11 +240,6 @@ class IptvActivity : Activity(), Player.Listener {
             }
             .setNegativeButton("Cancel", null)
             .show()
-    }
-
-    private fun open(i: Int) {
-        list.visibility = View.GONE
-        play(i)
     }
 
     private fun play(i: Int) {
@@ -191,27 +283,40 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val hidden = list.visibility != View.VISIBLE
+        val hidden = panel.visibility != View.VISIBLE
         val key = event.keyCode
-        val step = when {
-            key == KeyEvent.KEYCODE_CHANNEL_UP || (hidden && key == KeyEvent.KEYCODE_DPAD_UP) -> 1
-            key == KeyEvent.KEYCODE_CHANNEL_DOWN || (hidden && key == KeyEvent.KEYCODE_DPAD_DOWN) -> -1
-            else -> 0
-        }
-        if (step != 0) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) play(current + step)
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val ok = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+        val up = key == KeyEvent.KEYCODE_DPAD_UP
+        val dn = key == KeyEvent.KEYCODE_DPAD_DOWN
+        val left = key == KeyEvent.KEYCODE_DPAD_LEFT
+        val right = key == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (key == KeyEvent.KEYCODE_CHANNEL_UP || (hidden && up)) { if (down) play(current + 1); return true }
+        if (key == KeyEvent.KEYCODE_CHANNEL_DOWN || (hidden && dn)) { if (down) play(current - 1); return true }
+        if (hidden) {
+            if (!ok && !left && key != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+            if (!down) { pick = maxOf(current, 0); onTabs = false; panel.visibility = View.VISIBLE; render() }
             return true
         }
-        if (hidden && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER ||
-                key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_BACK)) {
-            if (event.action == KeyEvent.ACTION_UP) {
-                list.visibility = View.VISIBLE
-                list.setSelection(current + 1)
-                list.requestFocus()
+        if (!(ok || up || dn || left || right)) return super.dispatchKeyEvent(event)
+        if (ok) {
+            if (!down) {
+                if (onTabs && group == groups.size) askUrl()
+                else if (channels.isNotEmpty()) {
+                    panel.visibility = View.GONE
+                    if (pick != current) play(pick)
+                }
             }
             return true
         }
-        return super.dispatchKeyEvent(event)
+        if (down) {
+            val step = if (right) 1 else if (left) -1 else 0
+            if (up) onTabs = true
+            if (dn && channels.isNotEmpty() && group < groups.size) onTabs = false
+            if (onTabs) selectGroup(group + step)
+            else { pick = (pick + step).coerceIn(0, maxOf(0, channels.size - 1)); render() }
+        }
+        return true
     }
 
     private fun toast(msg: String) {

@@ -35,6 +35,8 @@ class AppRepository(context: Context) {
     var apps by mutableStateOf<List<AppEntry>>(emptyList())
         private set
     val visuals = mutableStateMapOf<String, AppVisual>()
+    var iptvOn by mutableStateOf(prefs.getBoolean("iptvOn", true))
+        private set
     var hiddenCount by mutableIntStateOf(0)
         private set
     var wallpaperIndex by mutableIntStateOf(prefs.getInt("wallpaper", 0))
@@ -108,13 +110,20 @@ class AppRepository(context: Context) {
 
     private fun hidden(): Set<String> = prefs.getStringSet("hidden", emptySet()).orEmpty()
 
+    fun setIptv(on: Boolean) {
+        iptvOn = on
+        prefs.edit().putBoolean("iptvOn", on).apply()
+        publish()
+        for (e in apps) if (e.pkg !in visuals) runCatching { tiles.build(e) }.getOrNull()?.let { visuals[e.pkg] = it }
+    }
+
     private fun publish() {
         val rank = prefs.getString("order", "").orEmpty().split('|').withIndex().associate { it.value to it.index }
         val hidden = hidden()
         // User order first; new apps go at the end, TV apps before mobile apps.
         apps = installed
             .sortedWith(compareBy<AppEntry>({ rank[it.pkg] ?: Int.MAX_VALUE }, { !it.isTv }, { it.label.lowercase() }))
-            .filter { it.pkg !in hidden }
+            .filter { it.pkg !in hidden && (iptvOn || it.pkg != app.packageName) }
         hiddenCount = installed.count { it.pkg in hidden }
     }
 

@@ -40,5 +40,5 @@ jobs:
             echo "Release v$VERSION already exists, skipping"
           else
             gh release create "v$VERSION" app/build/outputs/apk/release/*.apk \
-              --title "Glass $VERSION" --notes "Glass $VERSION"
+              --title "Glass $VERSION" --notes "$(echo "## What's new"; echo; git log -1 --pretty=%B)"
           fi
