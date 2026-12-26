@@ -65,6 +65,7 @@ class IptvActivity : Activity(), Player.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        reportCrashes()
         surface = SurfaceView(this)
         surface.keepScreenOn = true
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(24), 0, dp(24)) }
@@ -396,5 +397,30 @@ class IptvActivity : Activity(), Player.Listener {
         val now = System.currentTimeMillis()
         if (now - lastBack < 2000) finish() else toast("Back again to exit")
         lastBack = now
+    }
+
+    private fun reportCrashes() {
+        val log = File(applicationContext.filesDir, "iptv_crash.txt")
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            runCatching { log.writeText(e.stackTraceToString().take(2500)) }
+            before?.uncaughtException(thread, e)
+        }
+        var report = if (log.exists()) log.readText() else ""
+        log.delete()
+        // Crashes outside Kotlin/Java leave no stack trace: ask Android why the app last stopped
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val last = am.getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()
+            if (last != null && last.reason in 2..6 && last.timestamp != prefs.getLong("seenExit", 0L)) {
+                prefs.edit().putLong("seenExit", last.timestamp).apply()
+                report = "Exit reason ${last.reason}: ${last.description}\n\n$report"
+            }
+        }
+        if (report.isEmpty()) return
+        window.decorView.post {
+            AlertDialog.Builder(this).setTitle("Last crash (screenshot this)")
+                .setMessage(report).setPositiveButton("OK", null).show()
+        }
     }
 }
