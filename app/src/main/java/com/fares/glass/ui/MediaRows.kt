@@ -104,7 +104,8 @@ object MediaRows {
                 .filter { '\t' in it }.map { Card(it.substringBefore('\t'), "Live TV", null, null, 0f, it.substringAfter('\t')) }
             val result = ArrayList<Pair<String, List<Card>>>()
             if (wantContinue) {
-                val cards = (query(app, TvContract.WatchNextPrograms.CONTENT_URI, skipped) + live).take(max)
+                val shared = query(app, TvContract.WatchNextPrograms.CONTENT_URI, skipped)
+                val cards = (shared + lastPlayed(app, skipped, shared.map { it.source }.toSet()) + live).take(max)
                 if (cards.isNotEmpty()) result.add("Continue watching" to cards)
             }
             if (wantRecommend && Build.VERSION.SDK_INT >= 26) {
@@ -122,13 +123,7 @@ object MediaRows {
             fun text(name: String) = q.getColumnIndex(name).let { if (it < 0 || q.isNull(it)) null else q.getString(it) }
             while (q.moveToNext() && found.size < 200) {
                 val pkg = text("package_name").orEmpty().lowercase()
-                val key = when {
-                    "nuvio" in pkg -> "nuvio"
-                    "cloudstream" in pkg || "lagradost" in pkg -> "cloudstream"
-                    "tizentube" in pkg -> "tizentube"
-                    "youtube" in pkg -> "youtube"
-                    else -> null
-                } ?: continue
+                val key = keyOf(pkg) ?: continue
                 if (key in skipped || text("browsable") == "0") continue
                 val length = text("duration_millis")?.toFloatOrNull() ?: 0f
                 val at = text("last_playback_position_millis")?.toFloatOrNull() ?: 0f
@@ -140,6 +135,43 @@ object MediaRows {
         }
         found.sortedByDescending { it.first }.map { it.second }
     }.getOrDefault(emptyList())
+
+    private fun keyOf(pkg: String) = when {
+        "nuvio" in pkg -> "nuvio"
+        "cloudstream" in pkg || "lagradost" in pkg -> "cloudstream"
+        "tizentube" in pkg -> "tizentube"
+        "youtube" in pkg -> "youtube"
+        else -> null
+    }
+
+    /** For apps that share nothing: the last title their player reported, else just the app. Opens the app. */
+    private fun lastPlayed(c: Context, skipped: Set<String>, have: Set<String>): List<Card> {
+        val p = prefs(c)
+        runCatching {
+            val manager = c.getSystemService(android.media.session.MediaSessionManager::class.java)
+            val listener = android.content.ComponentName(c, com.fares.glass.sys.MediaListener::class.java)
+            for (session in manager.getActiveSessions(listener)) {
+                val title = session.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) ?: continue
+                if (keyOf(session.packageName.lowercase()) != null) p.edit().putString("title_" + session.packageName, title).apply()
+            }
+        }
+        return runCatching {
+            val usage = c.getSystemService(android.app.usage.UsageStatsManager::class.java)
+            val now = System.currentTimeMillis()
+            usage.queryAndAggregateUsageStats(now - 7L * 86_400_000, now).values
+                .filter { it.totalTimeInForeground > 60_000 }
+                .sortedByDescending { it.lastTimeUsed }
+                .mapNotNull { stat ->
+                    val key = keyOf(stat.packageName.lowercase()) ?: return@mapNotNull null
+                    val name = apps.first { it.first == key }.second
+                    if (key in skipped || name in have) return@mapNotNull null
+                    val launch = c.packageManager.getLeanbackLaunchIntentForPackage(stat.packageName)
+                        ?: c.packageManager.getLaunchIntentForPackage(stat.packageName) ?: return@mapNotNull null
+                    Card(p.getString("title_" + stat.packageName, null) ?: name, "$name \u00b7 Last played", null,
+                        launch.toUri(Intent.URI_INTENT_SCHEME), 0f)
+                }
+        }.getOrDefault(emptyList())
+    }
 
     private fun open(c: Context, card: Card) {
         runCatching {
