@@ -1288,12 +1288,6 @@ fun HomeScreen(
             .focusable()
             .onPreviewKeyEvent(::onKey),
     ) {
-        // Kept composed on the first row too (just invisible), so entering the drawer builds nothing.
-        if (state.mode == Mode.Browse && !widgetsOpen) {
-            MediaRows.Panel(Modifier.zIndex(50f)
-                .offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) }
-                .graphicsLayer { alpha = if (MediaRows.row >= 0) 1f else lowerRows })
-        }
         // The video wallpaper (res/raw/wallpaper_video.mp4) sits BEHIND the scene. A video cannot be drawn
         // reliably inside the recorded / blurred scene layer, so it is not part of it. It loops, is muted,
         // and pauses by itself while an app is open.
@@ -1571,6 +1565,13 @@ fun HomeScreen(
             // Grid: only rows near the selection are composed.
             val tilesTouchable = !ccOpen && !overlayOpen() && !ccShown
             val visibleRows = (row - 2)..(row + 3)
+            // In the same layer as the apps, so folders, menus and panels draw (and blur) over the rows.
+            // Kept composed on the first row too (just invisible), so entering the drawer builds nothing.
+            if (!widgetsOpen) {
+                MediaRows.Panel(Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) }
+                    .graphicsLayer { alpha = if (Folders.busy) 0f else if (MediaRows.row >= 0) 1f else lowerRows })
+            }
             apps.forEachIndexed { i, entry ->
                 if (i / Metrics.COLS in visibleRows) key(entry.pkg) {
                     // When an app is moved or hidden, the others slide to their new place.
