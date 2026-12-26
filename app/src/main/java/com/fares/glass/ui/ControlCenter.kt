@@ -472,6 +472,16 @@ class ControlCenter(
     /** The selected card in the notification list (the number of cards = "Clear all"), or -1. */
     private var logIndex by mutableIntStateOf(-1)
     private var beforeLog = 0
+    /** The Software Update page, shown over the System settings. */
+    private var updatePage by mutableStateOf(false)
+
+    private fun openUpdate() {
+        if (page != CcPage.Personalization) openPersonalization(0)
+        group = 5
+        groupRow = 0
+        updatePage = true
+        com.fares.glass.UpdateChecker.check(context)
+    }
 
     private fun leaveLog() {
         if (logIndex < 0) return
@@ -708,6 +718,7 @@ class ControlCenter(
     }
 
     fun close() {
+        updatePage = false
         leaveLog()
         fromSettings = false
         wifi.stop()
@@ -727,7 +738,7 @@ class ControlCenter(
     }
 
     private fun selectGlass() {
-        if (glassIndex == 0) openPersonalization(0) else checkUpdate()
+        if (glassIndex == 0) openPersonalization(0) else openUpdate()
     }
 
     private fun moveGlass(dx: Int, dy: Int) {
@@ -778,7 +789,7 @@ class ControlCenter(
                 adb("Secure settings"), adb("Media listener"), adb("Location"), adb("Brightness access"),
             )
             5 -> listOf(
-                SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { checkUpdate() },
+                SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
                 SetRow("ADB connection", "") { subPage { openAdb() } },
             )
             else -> emptyList()
@@ -853,21 +864,6 @@ class ControlCenter(
     private fun checkUpdate(silent: Boolean = false) {
         if (updateBusy) return
         if (silent && updateUrl != null) return
-        if (!silent) {
-            val link = updateUrl
-            if (link != null) {
-                // A newer version was found: OK downloads and installs it inside the app.
-                // If this class was not given an Activity, fall back to the download page.
-                val act = context as? Activity
-                if (act != null) {
-                    UpdateChecker.check(act, showNoUpdate = true)
-                } else {
-                    runCatching { onOpen(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }
-                return
-            }
-            updateStatus = "Checking GitHub\u2026"
-        }
         updateBusy = true
         scope.launch {
             val local = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
@@ -875,7 +871,7 @@ class ControlCenter(
             result.onSuccess { (tag, url) ->
                 if (isNewer(tag, local)) {
                     updateUrl = url
-                    updateStatus = "New version $tag available (you have $local). Press OK to update."
+                    updateStatus = "New version $tag available (you have $local). Press OK to see it."
                 } else if (!silent) {
                     updateStatus = "You're up to date ($local)."
                 }
@@ -889,6 +885,7 @@ class ControlCenter(
     // ---- Personalization page ----
 
     private fun openPersonalization(category: Int) {
+        updatePage = false
         packs = CustomIcons.listPacks(context)
         packKeys = packs.keys.toList()
         val count = Wallpapers.count(context)
@@ -1603,6 +1600,15 @@ class ControlCenter(
             AndroidKey.KEYCODE_DPAD_DOWN -> 0 to 1
             else -> 0 to 0
         }
+        if (page == CcPage.Personalization && updatePage) {
+            when (e.keyCode) {
+                AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
+                    if (e.repeatCount == 0) com.fares.glass.UpdateChecker.action(context)
+                AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_DPAD_LEFT -> if (e.repeatCount == 0) updatePage = false
+                AndroidKey.KEYCODE_MENU -> close()
+            }
+            return true
+        }
         when (e.keyCode) {
             AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
                 if (e.repeatCount == 0) {
@@ -1969,6 +1975,82 @@ class ControlCenter(
         }
     }
 
+    @Composable
+    private fun UpdatePage(reveal: CcReveal) {
+        val update = com.fares.glass.UpdateChecker
+        val release = update.release
+        val progress = update.progress
+        val downloading = progress >= 0
+        // The button slims down into the progress bar, and grows back when it is done.
+        val height by animateDpAsState(if (downloading) 14.dp else 50.dp, tween(350), label = "updateBar")
+        val filled by animateFloatAsState(progress.coerceAtLeast(0) / 100f, tween(200), label = "updateFill")
+        Column(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = reveal.progress().coerceIn(0f, 1f) }
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF2C2C2E), Color(0xFF161618))))
+                .padding(horizontal = 40.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicText("Software Update", style = txt(White, 28.sp, FontWeight.SemiBold))
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    PremiumIcon(15, Modifier.size(150.dp))
+                    Spacer(Modifier.height(16.dp))
+                    if (release != null) {
+                        BasicText("Version ${release.version}", style = txt(White, 18.sp, FontWeight.SemiBold))
+                        if (release.apkSize > 0) {
+                            BasicText("%.1f MB".format(release.apkSize / 1048576.0), style = txt(White.copy(alpha = 0.65f), 13.sp))
+                        }
+                    }
+                    BasicText(update.message, style = txt(White.copy(alpha = 0.65f), 13.sp))
+                }
+                Column(Modifier.weight(1.2f).fillMaxHeight()) {
+                    if (release != null && release.notes.isNotEmpty()) {
+                        Column(
+                            Modifier.fillMaxWidth().background(Color(0xFF3A3A3C), RoundedCornerShape(14.dp)).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            BasicText("What\u2019s new", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.SemiBold))
+                            release.notes.forEach {
+                                BasicText("\u2022  $it", style = txt(White, 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50))
+                            .background(if (downloading) Color(0xFF55555A) else Color(0xFFF4F4F4))
+                            .pointerInput(Unit) { detectTapGestures { update.action(context) } },
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (downloading) {
+                            Box(Modifier.fillMaxWidth(filled).fillMaxHeight().background(White))
+                        } else {
+                            val label = when {
+                                update.checking -> "Checking\u2026"
+                                update.failed -> "Download failed. Try again"
+                                update.file != null -> "Install now"
+                                release != null -> "Download and install"
+                                else -> "Check again"
+                            }
+                            BasicText(label, Modifier.align(Alignment.Center), style = txt(Ink, 15.sp, FontWeight.SemiBold))
+                        }
+                    }
+                    if (downloading) {
+                        Spacer(Modifier.height(8.dp))
+                        BasicText("Downloading\u2026 $progress%", style = txt(White.copy(alpha = 0.75f), 13.sp))
+                    }
+                }
+            }
+        }
+    }
+
     private fun focusAmount(focused: Boolean) =
         animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = 650f), label = "focus").value
 
@@ -2238,6 +2320,10 @@ class ControlCenter(
             Triple("Font", if (Typo.imported(context).exists()) "Imported" else "Default", Purple),
             Triple("Family chat", if (com.fares.glass.FamilyChat.prefs(context).contains("token")) "Signed in" else "Off", Green),
         )
+        if (updatePage) {
+            UpdatePage(reveal)
+            return
+        }
         CompositionLocalProvider(LocalClear provides true, LocalSolid provides true) {
             Column(
                 Modifier

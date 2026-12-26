@@ -46,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fares.glass.UpdateChecker
 import com.fares.glass.sys.Notice
 import com.fares.glass.sys.Notices
 import kotlinx.coroutines.delay
@@ -121,7 +120,6 @@ private fun NoticeCard(n: Notice, now: Long, count: Int) {
             .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
             .pointerInput(n.id) {
                 detectTapGestures {
-                    if (n.isUpdate) (context as? Activity)?.let { UpdateChecker.check(it, showNoUpdate = true) }
                     else Notices.remove(n.id)
                 }
             }

@@ -1,95 +1,115 @@
 package com.fares.glass
 
-import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.view.Window
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
-import com.fares.glass.sys.Notices
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
- * Looks for a newer release on GitHub and shows a "Version X is ready" card with the release notes.
- *
- * The "What's new" list is the description of the GitHub release: write one change per line,
- * each line starting with "- ", for example:
- *   - Stream search
- *   - Spotify playlists
+ * The state behind the Software Update page in Settings. There is no pop-up: nothing shows unless
+ * that page is open. The "What's new" list is the description of the GitHub release, one "- " line each.
  */
 object UpdateChecker {
     private const val API =
         "https://api.github.com/repos/lwrnccena-ctrl/GlassLauncher/releases/latest"
 
-    private class Release(
-        val version: String,
-        val apkUrl: String,
-        val apkSize: Long,
-        val notes: List<String>,
-    )
+    class Release(val version: String, val apkUrl: String, val apkSize: Long, val notes: List<String>)
 
-    fun check(activity: Activity, showNoUpdate: Boolean = false) {
+    private val main = Handler(Looper.getMainLooper())
+
+    var checking by mutableStateOf(false)
+        private set
+    /** A newer release, or null. */
+    var release by mutableStateOf<Release?>(null)
+        private set
+    var message by mutableStateOf("")
+        private set
+    /** Download percent, or -1 when nothing is downloading. */
+    var progress by mutableIntStateOf(-1)
+        private set
+    var file by mutableStateOf<File?>(null)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+
+    fun check(context: Context) {
+        if (checking || progress >= 0) return
+        checking = true
+        message = "Checking GitHub\u2026"
+        val app = context.applicationContext
         thread {
-            try {
+            val result = runCatching {
                 val conn = URL(API).openConnection() as HttpURLConnection
                 conn.connectTimeout = 10000
                 conn.readTimeout = 10000
                 conn.setRequestProperty("Accept", "application/vnd.github+json")
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val latest = json.getString("tag_name").removePrefix("v")
+                val current = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0"
                 val assets = json.getJSONArray("assets")
-                var apkUrl: String? = null
-                var apkSize = 0L
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    if (a.getString("name").endsWith(".apk")) {
-                        apkUrl = a.getString("browser_download_url")
-                        apkSize = a.optLong("size", 0L)
-                        break
-                    }
-                }
-                val notes = parseNotes(json.optString("body", ""))
-                val current = activity.packageManager
-                    .getPackageInfo(activity.packageName, 0).versionName ?: "0"
-
-                activity.runOnUiThread {
-                    if (activity.isFinishing) return@runOnUiThread
-                    if (apkUrl != null && isNewer(latest, current)) {
-                        // Also a message on the TV of the living-room wallpaper (when no lyrics are on it).
-                        Notices.postUpdate(activity, latest, notes.firstOrNull())
-                        showDialog(activity, current, Release(latest, apkUrl, apkSize, notes))
-                    } else if (showNoUpdate) {
-                        toast(activity, "Glass is up to date ($current)")
-                    }
-                }
-            } catch (e: Exception) {
-                if (showNoUpdate) {
-                    activity.runOnUiThread { toast(activity, "Could not check for updates") }
-                }
+                val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
+                    .firstOrNull { it.getString("name").endsWith(".apk") }
+                val found = if (apk != null && isNewer(latest, current)) {
+                    Release(latest, apk.getString("browser_download_url"), apk.optLong("size", 0L), parseNotes(json.optString("body", "")))
+                } else null
+                current to found
             }
+            main.post {
+                checking = false
+                result.onSuccess { (current, found) ->
+                    if (found?.version != release?.version) file = null
+                    release = found
+                    failed = false
+                    message = if (found != null) "You have $current" else "Glass is up to date ($current)"
+                }.onFailure { message = "Could not check for updates" }
+            }
+        }
+    }
+
+    /** OK on the page's button: download, then install, or check again. */
+    fun action(context: Context) {
+        val app = context.applicationContext
+        val ready = file
+        val r = release
+        when {
+            progress >= 0 || checking -> Unit
+            ready != null -> install(app, ready)
+            r != null -> {
+                progress = 0
+                failed = false
+                download(
+                    app, r.apkUrl, r.apkSize,
+                    onProgress = { p -> main.post { progress = p } },
+                    onDone = { done ->
+                        main.post {
+                            progress = -1
+                            file = done
+                            install(app, done)
+                        }
+                    },
+                    onError = {
+                        main.post {
+                            progress = -1
+                            failed = true
+                        }
+                    },
+                )
+            }
+            else -> check(app)
         }
     }
 
@@ -115,182 +135,19 @@ object UpdateChecker {
             .take(8)
     }
 
-    // ---- The card ----
-
-    private fun showDialog(activity: Activity, current: String, r: Release) {
-        // Sizes follow the screen width (the launcher is designed for a 960 dp wide screen).
-        val d = activity.resources.displayMetrics.widthPixels / 960f
-        fun px(v: Number): Int = (v.toFloat() * d).toInt()
-
-        fun label(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(activity).apply {
-            text = t
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, size * d)
-            setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
-        }
-
-        fun pill(focused: Boolean) = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0xFFE91E4F.toInt(), 0xFFFF5A1F.toInt(), 0xFFFFB033.toInt()),
-        ).apply {
-            cornerRadius = px(100).toFloat()
-            if (focused) setStroke(px(3), Color.WHITE)
-        }
-
-        fun focusable(v: View, scale: Float, background: (Boolean) -> Drawable?) {
-            v.isFocusable = true
-            v.background = background(false)
-            v.setOnFocusChangeListener { view, focused ->
-                view.background = background(focused)
-                val s = if (focused) scale else 1f
-                view.animate().scaleX(s).scaleY(s).setDuration(120).start()
-            }
-        }
-
-        val white = Color.WHITE
-        val softWhite = Color.argb(150, 255, 255, 255)
-        val accent = 0xFFFFC27A.toInt()
-
-        val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(28), px(26), px(28), px(20))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF6E3028.toInt(), 0xFF5E2442.toInt(), 0xFF3A2150.toInt()),
-            ).apply {
-                cornerRadius = px(28).toFloat()
-                setStroke(px(1), Color.argb(70, 255, 255, 255))
-            }
-        }
-
-        // Header: icon, title, "You have ... · ... MB download"
-        val header = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        val glyph = DownloadGlyph(activity).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFFE91E4F.toInt(), 0xFFFF5A1F.toInt(), 0xFFFFB033.toInt()),
-            ).apply { cornerRadius = px(16).toFloat() }
-        }
-        header.addView(glyph, LinearLayout.LayoutParams(px(56), px(56)).apply { marginEnd = px(16) })
-        val titles = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(label("Version ${r.version} is ready", 22f, white, bold = true))
-        val size = if (r.apkSize > 0) " \u00B7 " + String.format(Locale.US, "%.1f MB download", r.apkSize / 1048576.0) else ""
-        titles.addView(label("You have $current$size", 13f, softWhite))
-        header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(header)
-
-        // What's new
-        if (r.notes.isNotEmpty()) {
-            val heading = label("WHAT'S NEW", 12f, accent, bold = true).apply { letterSpacing = 0.06f }
-            root.addView(heading, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22) })
-            r.notes.forEach { line ->
-                val row = label("\u2022   $line", 15f, Color.argb(235, 255, 255, 255)).apply { maxLines = 2 }
-                root.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
-            }
-        }
-
-        // Download and install
-        val installBtn = label("Download and install", 16f, white, bold = true).apply {
-            gravity = Gravity.CENTER
-            isClickable = true
-        }
-        focusable(installBtn, 1.03f) { pill(it) }
-        root.addView(installBtn, LinearLayout.LayoutParams(-1, px(52)).apply { topMargin = px(24) })
-
-        // Footer: "Checked just now" and "Check again"
-        val footer = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        footer.addView(
-            label("Checked just now", 12f, Color.argb(120, 255, 255, 255)),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-        )
-        val again = label("Check again", 13f, accent, bold = true).apply {
-            setPadding(px(12), px(6), px(12), px(6))
-            isClickable = true
-        }
-        focusable(again, 1f) { focused ->
-            if (focused) GradientDrawable().apply {
-                setColor(Color.argb(50, 255, 255, 255))
-                cornerRadius = px(14).toFloat()
-            } else null
-        }
-        footer.addView(again, LinearLayout.LayoutParams(-2, -2))
-        root.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
-
-        val dialog = Dialog(activity)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(root)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-
-        val cancelled = AtomicBoolean(false)
-        dialog.setOnDismissListener { cancelled.set(true) }
-
-        var busy = false
-        installBtn.setOnClickListener {
-            if (busy) return@setOnClickListener
-            busy = true
-            installBtn.text = "Downloading\u2026 0%"
-            download(
-                activity, r.apkUrl, r.apkSize, cancelled,
-                onProgress = { p -> activity.runOnUiThread { installBtn.text = "Downloading\u2026 $p%" } },
-                onDone = { file ->
-                    activity.runOnUiThread {
-                        dialog.setOnDismissListener(null)
-                        dialog.dismiss()
-                        install(activity, file)
-                    }
-                },
-                onError = {
-                    activity.runOnUiThread {
-                        busy = false
-                        installBtn.text = "Download failed. Try again"
-                    }
-                },
-            )
-        }
-        again.setOnClickListener {
-            dialog.dismiss()
-            check(activity, showNoUpdate = true)
-        }
-
-        dialog.show()
-        dialog.window?.setLayout(px(540), ViewGroup.LayoutParams.WRAP_CONTENT)
-        installBtn.requestFocus()
-    }
-
-    /** The white download arrow on the orange icon. */
-    private class DownloadGlyph(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            paint.strokeWidth = w * 0.06f
-            val cx = w / 2f
-            canvas.drawLine(cx, h * 0.26f, cx, h * 0.60f, paint)
-            canvas.drawLine(cx - w * 0.13f, h * 0.47f, cx, h * 0.61f, paint)
-            canvas.drawLine(cx + w * 0.13f, h * 0.47f, cx, h * 0.61f, paint)
-            canvas.drawLine(w * 0.30f, h * 0.74f, w * 0.70f, h * 0.74f, paint)
-        }
-    }
-
     // ---- Download and install ----
 
     private fun download(
-        activity: Activity,
+        context: Context,
         url: String,
         expected: Long,
-        cancelled: AtomicBoolean,
         onProgress: (Int) -> Unit,
         onDone: (File) -> Unit,
         onError: () -> Unit,
     ) {
         thread {
             try {
-                val dir = File(activity.cacheDir, "updates")
+                val dir = File(context.cacheDir, "updates")
                 dir.mkdirs()
                 val file = File(dir, "Glass-update.apk")
                 val conn = URL(url).openConnection() as HttpURLConnection
@@ -303,7 +160,6 @@ object UpdateChecker {
                         var done = 0L
                         var last = -1
                         while (true) {
-                            if (cancelled.get()) return@thread
                             val read = input.read(buffer)
                             if (read < 0) break
                             output.write(buffer, 0, read)
@@ -325,17 +181,17 @@ object UpdateChecker {
         }
     }
 
-    private fun install(activity: Activity, file: File) {
+    private fun install(activity: Context, file: File) {
         try {
             if (Build.VERSION.SDK_INT >= 26 &&
                 !activity.packageManager.canRequestPackageInstalls()
             ) {
-                toast(activity, "Allow Glass to install apps, then try again")
+                toast(activity, "Allow Glass to install apps, then press Install again")
                 activity.startActivity(
                     Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:${activity.packageName}")
-                    )
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
                 return
             }
@@ -353,7 +209,7 @@ object UpdateChecker {
         }
     }
 
-    private fun toast(activity: Activity, text: String) {
-        Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
+    private fun toast(context: Context, text: String) {
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     }
 }

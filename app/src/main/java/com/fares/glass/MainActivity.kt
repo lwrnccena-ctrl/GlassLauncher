@@ -232,7 +232,6 @@ class MainActivity : ComponentActivity() {
         loadWallpaper()
 
         // Looks on GitHub for a newer version of Glass and offers to install it.
-        UpdateChecker.check(this)
 
         // Refresh the weather every 10 minutes. If a request fails (for example the Wi-Fi is not up yet
         // after boot), try again after 30 seconds instead of waiting the full 10 minutes.
