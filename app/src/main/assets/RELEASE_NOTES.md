@@ -1,6 +1,9 @@
-# Glass 2.18.0
+# Glass 2.18.1
 
 ## New in this version
+- Live TV applies the ClearKey or Widevine details in your M3U playlist automatically.
+
+## New in 2.18.0
 - Import an M3U file into Live TV from "⚙ Playlists".
 
 ## New in 2.17.3

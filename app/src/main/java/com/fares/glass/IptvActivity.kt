@@ -22,6 +22,12 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.drm.FrameworkMediaDrm
+import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -35,7 +41,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-private class Channel(val name: String, val url: String, val group: String, val logo: String, val headers: Map<String, String>, val id: String)
+private class Channel(val name: String, val url: String, val group: String, val logo: String, val headers: Map<String, String>, val id: String, val props: Map<String, String>)
 private class Show(val start: Long, val stop: Long, val title: String)
 
 class IptvActivity : Activity(), Player.Listener {
@@ -136,7 +142,7 @@ class IptvActivity : Activity(), Player.Listener {
 
     override fun onStart() {
         super.onStart()
-        player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http)).build().also {
+        player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http).setDrmSessionManagerProvider(drm())).build().also {
             it.setAudioAttributes(AudioAttributes.DEFAULT, true)
             it.addListener(this)
             it.setVideoSurfaceView(surface)
@@ -309,6 +315,7 @@ class IptvActivity : Activity(), Player.Listener {
         var logo = ""
         var id = ""
         val headers = HashMap<String, String>()
+        val props = HashMap<String, String>()
         file.useLines { lines ->
             for (raw in lines) {
                 val line = raw.trim()
@@ -321,8 +328,11 @@ class IptvActivity : Activity(), Player.Listener {
                     headers["User-Agent"] = line.substringAfter('=')
                 } else if (line.startsWith("#EXTVLCOPT:http-referrer=")) {
                     headers["Referer"] = line.substringAfter('=')
+                } else if (line.startsWith("#KODIPROP:")) {
+                    val prop = line.substringAfter(':')
+                    props[prop.substringBefore('=').substringAfterLast('.').trim()] = prop.substringAfter('=', "").trim()
                 } else if (line.isNotEmpty() && !line.startsWith("#")) {
-                    name?.let { out.add(Channel(it, line, group, logo, HashMap(headers), id)); headers.clear() }
+                    name?.let { out.add(Channel(it, line, group, logo, HashMap(headers), id, HashMap(props))); headers.clear(); props.clear() }
                     name = null
                 }
             }
@@ -646,7 +656,59 @@ class IptvActivity : Activity(), Player.Listener {
         loading(ch)
         prefs.edit().putString("last", ch.url).apply()
         com.fares.glass.ui.MediaRows.watched(this, ch.name, ch.url)
-        start(MediaItem.fromUri(ch.url))
+        start(item(ch))
+    }
+
+    /** Builds what the player opens, with the DRM details the playlist gave for this channel. */
+    private fun item(ch: Channel, mime: String? = null): MediaItem {
+        val b = MediaItem.Builder().setUri(ch.url)
+        val type = mime ?: if (ch.props["manifest_type"] == "mpd") MimeTypes.APPLICATION_MPD else null
+        type?.let { b.setMimeType(it) }
+        val kind = ch.props["license_type"].orEmpty().lowercase()
+        val key = ch.props["license_key"].orEmpty()
+        val uuid = when {
+            "widevine" in kind -> C.WIDEVINE_UUID
+            "clearkey" in kind -> C.CLEARKEY_UUID
+            else -> return b.build()
+        }
+        if (key.startsWith("http")) {
+            // Kodi style: link|Header=value&Header=value|...
+            val extra = key.split('|').getOrNull(1).orEmpty().split('&').filter { '=' in it }
+                .associate { it.substringBefore('=') to Uri.decode(it.substringAfter('=')) }
+            b.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(uuid)
+                .setLicenseUri(key.substringBefore('|')).setLicenseRequestHeaders(extra).build())
+        } else if (uuid == C.CLEARKEY_UUID) {
+            clearKeys(key)?.let { b.setTag(it) }
+        }
+        return b.build()
+    }
+
+    /** Turns the keys written in the playlist (kid:key pairs or JSON) into a ClearKey answer. */
+    private fun clearKeys(text: String): String? = runCatching {
+        if ("\"keys\"" in text) return@runCatching text
+        fun b64(v: String): String {
+            val hex = v.replace("-", "")
+            if (!hex.matches(Regex("[0-9a-fA-F]{32}"))) return v
+            val bytes = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            return android.util.Base64.encodeToString(bytes,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+        }
+        val keys = text.trim().removeSurrounding("{", "}").split(',').map {
+            val (kid, k) = it.replace("\"", "").split(':').map { part -> part.trim() }
+            "{\"kty\":\"oct\",\"kid\":\"${b64(kid)}\",\"k\":\"${b64(k)}\"}"
+        }
+        "{\"keys\":[${keys.joinToString(",")}],\"type\":\"temporary\"}"
+    }.getOrNull()
+
+    private fun drm(): DrmSessionManagerProvider {
+        val standard = DefaultDrmSessionManagerProvider()
+        return DrmSessionManagerProvider { item ->
+            val keys = item.localConfiguration?.tag as? String
+            if (keys == null) standard.get(item)
+            else DefaultDrmSessionManager.Builder()
+                .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .build(LocalMediaDrmCallback(keys.toByteArray()))
+        }
     }
 
     private fun start(item: MediaItem) {
@@ -669,9 +731,9 @@ class IptvActivity : Activity(), Player.Listener {
         } else if (!triedHls) {
             // Some links are HLS without ending in .m3u8
             triedHls = true
-            start(MediaItem.Builder().setUri(ch.url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
+            start(item(ch, MimeTypes.APPLICATION_M3U8))
         } else {
-            if (retries++ < 2) start(MediaItem.fromUri(ch.url))
+            if (retries++ < 2) start(item(ch))
             else say("${ch.name} isn't available right now")
         }
     }
