@@ -790,6 +790,10 @@ class ControlCenter(
                 adb("Secure settings"), adb("Media listener"), adb("Location"), adb("Brightness access"),
             )
             5 -> listOf(
+                SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
+                SetRow("Recommended", if (MediaRows.recommendOn) "On" else "Off") { MediaRows.toggle(context, true) },
+                SetRow("Cards per row", "${MediaRows.count}") { MediaRows.nextCount(context) },
+                SetRow("Watch apps", "Choose") { MediaRows.chooseApps(context) },
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
                 SetRow("ADB connection", "") { subPage { openAdb() } },
             )

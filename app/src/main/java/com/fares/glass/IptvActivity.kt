@@ -271,6 +271,7 @@ class IptvActivity : Activity(), Player.Listener {
         http.setDefaultRequestProperties(ch.headers)
         say("Loading ${ch.name}…")
         prefs.edit().putString("last", ch.url).apply()
+        com.fares.glass.ui.MediaRows.watched(this, ch.name, ch.url)
         start(MediaItem.fromUri(ch.url))
         toast(ch.name)
     }
