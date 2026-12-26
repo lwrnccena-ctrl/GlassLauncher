@@ -1,6 +1,9 @@
-# Glass 2.15.0
+# Glass 2.15.1
 
-## New in this version
+## Fixed in this version
+- Pressing Up or Down on the Software Update page no longer crashes Glass.
+
+## New in 2.15
 - All Live TV channels in a row under Recommended, with an On/Off setting in App cards.
 - The changelog is always on the Software Update page and scrolls with Up and Down.
 

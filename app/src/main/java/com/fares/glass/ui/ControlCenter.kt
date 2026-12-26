@@ -476,6 +476,8 @@ class ControlCenter(
     /** The Software Update page, shown over the System settings. */
     private var updatePage by mutableStateOf(false)
     private val notesScroll = androidx.compose.foundation.ScrollState(0)
+    /** Up / Down presses on the changelog. The page does the scrolling: animations need its frame clock. */
+    private var notesMove by mutableIntStateOf(0)
     private val bundledNotes by lazy {
         runCatching {
             com.fares.glass.UpdateChecker.parseNotes(context.assets.open("RELEASE_NOTES.md").bufferedReader().use { it.readText() })
@@ -487,6 +489,7 @@ class ControlCenter(
         group = 6
         groupRow = 0
         updatePage = true
+        notesMove = 0
         scope.launch { notesScroll.scrollTo(0) }
         com.fares.glass.UpdateChecker.check(context)
     }
@@ -1624,11 +1627,7 @@ class ControlCenter(
                 AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
                     if (e.repeatCount == 0) com.fares.glass.UpdateChecker.action(context)
                 AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_DPAD_LEFT -> if (e.repeatCount == 0) updatePage = false
-                AndroidKey.KEYCODE_DPAD_UP, AndroidKey.KEYCODE_DPAD_DOWN -> scope.launch {
-                    // A third of the visible notes for each press.
-                    val step = (notesScroll.viewportSize / 3).coerceAtLeast(60).toFloat()
-                    notesScroll.animateScrollBy(if (dy > 0) step else -step)
-                }
+                AndroidKey.KEYCODE_DPAD_UP, AndroidKey.KEYCODE_DPAD_DOWN -> notesMove += dy
                 AndroidKey.KEYCODE_MENU -> close()
             }
             return true
@@ -2010,6 +2009,13 @@ class ControlCenter(
         Column(Modifier.fillMaxSize().padding(8.dp)) {
             Column(Modifier.fillMaxWidth().weight(1f)) {
                 val notes = release?.notes?.takeIf { it.isNotEmpty() } ?: bundledNotes
+                var moved by remember { mutableIntStateOf(notesMove) }
+                LaunchedEffect(notesMove) {
+                    val presses = notesMove - moved
+                    moved = notesMove
+                    // A third of the visible notes for each press.
+                    if (presses != 0) notesScroll.animateScrollBy(presses * (notesScroll.viewportSize / 3).coerceAtLeast(60).toFloat())
+                }
                 Column(Modifier.fillMaxSize().background(White.copy(alpha = 0.1f), shape).padding(16.dp)) {
                     if (release == null) {
                         BasicText(update.message, style = txt(White, 14.sp, FontWeight.SemiBold))
