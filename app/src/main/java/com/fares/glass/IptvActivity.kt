@@ -277,7 +277,12 @@ class IptvActivity : Activity(), Player.Listener {
 
     private fun start(item: MediaItem) {
         val p = player ?: return
-        p.setMediaItem(item)
+        try { p.setMediaItem(item) } catch (e: RuntimeException) {
+            p.stop()
+            p.clearMediaItems()
+            say("This channel's format is not supported")
+            return
+        }
         p.prepare()
         p.playWhenReady = true
     }
