@@ -27,12 +27,14 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-private class Channel(val name: String, val url: String, val group: String, val logo: String)
+private class Channel(val name: String, val url: String, val group: String, val logo: String, val headers: Map<String, String>)
 
 class IptvActivity : Activity(), Player.Listener {
     private val prefs by lazy { getSharedPreferences("iptv", Context.MODE_PRIVATE) }
@@ -54,6 +56,10 @@ class IptvActivity : Activity(), Player.Listener {
     private var current = -1
     private var player: ExoPlayer? = null
     private var triedHls = false
+    private var retries = 0
+    private var lastBack = 0L
+    private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    private lateinit var status: TextView
     private var loads = 0
     private var note: Toast? = null
 
@@ -74,6 +80,11 @@ class IptvActivity : Activity(), Player.Listener {
         root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(panel, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        status = text("", 18f)
+        status.setPadding(dp(20), dp(10), dp(20), dp(10))
+        status.background = round(0xCC000000.toInt())
+        status.visibility = View.GONE
+        addContentView(status, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.setOnClickListener { toggleMenu() }
         show(emptyList())
         load()
@@ -81,7 +92,7 @@ class IptvActivity : Activity(), Player.Listener {
 
     override fun onStart() {
         super.onStart()
-        player = ExoPlayer.Builder(this).build().also {
+        player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http)).build().also {
             it.setAudioAttributes(AudioAttributes.DEFAULT, true)
             it.addListener(this)
             it.setVideoSurfaceView(surface)
@@ -125,6 +136,7 @@ class IptvActivity : Activity(), Player.Listener {
         var name: String? = null
         var group = ""
         var logo = ""
+        val headers = HashMap<String, String>()
         file.useLines { lines ->
             for (raw in lines) {
                 val line = raw.trim()
@@ -132,8 +144,12 @@ class IptvActivity : Activity(), Player.Listener {
                     group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
                     logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
                     name = line.substring(line.indexOf(',', line.lastIndexOf('"') + 1) + 1).trim()
+                } else if (line.startsWith("#EXTVLCOPT:http-user-agent=")) {
+                    headers["User-Agent"] = line.substringAfter('=')
+                } else if (line.startsWith("#EXTVLCOPT:http-referrer=")) {
+                    headers["Referer"] = line.substringAfter('=')
                 } else if (line.isNotEmpty() && !line.startsWith("#")) {
-                    name?.let { out.add(Channel(it, line, group, logo)) }
+                    name?.let { out.add(Channel(it, line, group, logo, HashMap(headers))); headers.clear() }
                     name = null
                 }
             }
@@ -249,7 +265,10 @@ class IptvActivity : Activity(), Player.Listener {
         if (channels.isEmpty()) return
         current = i.mod(channels.size)
         triedHls = false
+        retries = 0
         val ch = channels[current]
+        http.setDefaultRequestProperties(ch.headers)
+        say("Loading ${ch.name}…")
         prefs.edit().putString("last", ch.url).apply()
         start(MediaItem.fromUri(ch.url))
         toast(ch.name)
@@ -272,7 +291,8 @@ class IptvActivity : Activity(), Player.Listener {
             triedHls = true
             start(MediaItem.Builder().setUri(ch.url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
         } else {
-            toast("Can't play ${ch.name}")
+            if (retries++ < 2) start(MediaItem.fromUri(ch.url))
+            else say("${ch.name} isn't available right now")
         }
     }
 
@@ -355,5 +375,26 @@ class IptvActivity : Activity(), Player.Listener {
             return true
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    private fun say(msg: String?) {
+        status.text = msg
+        status.visibility = if (msg == null) View.GONE else View.VISIBLE
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) say(null)
+        if (playbackState == Player.STATE_BUFFERING && status.visibility != View.VISIBLE) say("Loading…")
+        if (playbackState == Player.STATE_ENDED && retries++ < 2) {
+            player?.seekToDefaultPosition()
+            player?.prepare()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val now = System.currentTimeMillis()
+        if (now - lastBack < 2000) finish() else toast("Back again to exit")
+        lastBack = now
     }
 }
