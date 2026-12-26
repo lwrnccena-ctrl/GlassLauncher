@@ -1,9 +1,11 @@
-# Glass 2.17.0
+# Glass 2.17.1
 
 ## New in this version
 - The channel menu and the channel highlight fade in and out smoothly.
 - TV guide: Now and Next for each channel, from an XMLTV link.
 - Channel logos sit at the left of each channel.
+
+## New in 2.17
 - New Live TV look: channel title, LIVE and quality badges, rounded category pills and a see-through channel list over the video.
 - Favorite channels: hold OK on a channel.
 - Up and Down browse channels, Left and Right switch categories.
