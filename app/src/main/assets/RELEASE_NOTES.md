@@ -1,6 +1,9 @@
-# Glass 2.17.1
+# Glass 2.17.2
 
-## New in this version
+## Fixed in this version
+- Channel logos load more reliably on Android TV.
+
+## New in 2.17.1
 - The channel menu and the channel highlight fade in and out smoothly.
 - TV guide: Now and Next for each channel, from an XMLTV link.
 - Channel logos sit at the left of each channel.

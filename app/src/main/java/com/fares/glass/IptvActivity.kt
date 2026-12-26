@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.util.LruCache
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -56,6 +57,9 @@ class IptvActivity : Activity(), Player.Listener {
     private var quality = ""
     private var longUsed = false
     private var closing = false
+    private val waiting = HashMap<String, MutableList<Pair<ImageView, TextView>>>()
+    private val failed = HashMap<String, Long>()
+    private var logoError = ""
     private var moved = false
     private var lit: String? = null
     private var unlit: String? = null
@@ -364,7 +368,8 @@ class IptvActivity : Activity(), Player.Listener {
         moved = unlit != null
         if (settings || ch == null) {
             val hint = if (settings || all.isEmpty()) "Press OK to manage playlists" else "Hold OK on a channel to add it here"
-            cards.addView(text(hint, 15f))
+            val problem = if (settings && logoError.isNotEmpty()) "\nLast logo problem: $logoError" else ""
+            cards.addView(text(hint + problem, 15f).apply { maxLines = 3 })
             return
         }
         badges.addView(pill("LIVE", 0xFFE5383B.toInt()), gap())
@@ -467,19 +472,48 @@ class IptvActivity : Activity(), Player.Listener {
     private fun logo(url: String, img: ImageView, label: TextView) {
         if (url.isEmpty()) return
         logos.get(url)?.let { img.setImageBitmap(it); label.visibility = View.GONE; return }
-        img.tag = url
+        // A link that just failed is left alone for a minute
+        if (System.currentTimeMillis() - (failed[url] ?: 0L) < 60_000) return
+        waiting[url]?.let { it.add(img to label); return }
+        waiting[url] = mutableListOf(img to label)
         pool.execute {
-            val bmp = runCatching {
-                val bytes = URL(url).openStream().use { it.readBytes() }
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                o.inSampleSize = maxOf(1, o.outWidth / 320)
-                o.inJustDecodeBounds = false
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-            }.getOrNull() ?: return@execute
-            logos.put(url, bmp)
-            runOnUiThread { if (img.tag == url) { img.setImageBitmap(bmp); label.visibility = View.GONE } }
+            val result = runCatching { fetchLogo(url) }
+            runOnUiThread {
+                val views = waiting.remove(url).orEmpty()
+                result.onSuccess { bmp ->
+                    logos.put(url, bmp)
+                    views.forEach { (v, name) -> v.setImageBitmap(bmp); name.visibility = View.GONE }
+                }.onFailure { e ->
+                    failed[url] = System.currentTimeMillis()
+                    logoError = "${Uri.parse(url).host}: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}"
+                }
+            }
         }
+    }
+
+    /** Downloads a logo once and keeps it on the TV. Follows redirects, also from http to https. */
+    private fun fetchLogo(url: String): Bitmap {
+        val saved = File(cacheDir, "logo_${url.hashCode()}")
+        var bytes = if (saved.exists()) saved.readBytes() else null
+        var link = url
+        var hops = 0
+        while (bytes == null) {
+            val c = URL(link).openConnection() as HttpURLConnection
+            c.connectTimeout = 8000
+            c.readTimeout = 8000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Glass")
+            val code = c.responseCode
+            if (code in 300..399 && hops++ < 5) link = URL(URL(link), c.getHeaderField("Location")).toString()
+            else if (code == 200) bytes = c.inputStream.use { it.readBytes() }
+            else error("server said $code")
+        }
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        o.inSampleSize = maxOf(1, o.outWidth / 320)
+        o.inJustDecodeBounds = false
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o) ?: error("not a picture this TV can read")
+        if (!saved.exists()) saved.writeBytes(bytes)
+        return bmp
     }
 
     private fun selectGroup(i: Int) {
