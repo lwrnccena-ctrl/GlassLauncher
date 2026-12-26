@@ -80,6 +80,16 @@ class IptvActivity : Activity(), Player.Listener {
     private var triedHls = false
     private var retries = 0
     private var lastBack = 0L
+    private var typed = ""
+    private var swallowOk = false
+    private val jumper = Runnable { jump() }
+    private val number by lazy {
+        text("", 48f).apply {
+            setShadowLayer(12f, 0f, 2f, Color.BLACK)
+            addContentView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+                .apply { topMargin = dp(70); rightMargin = dp(48) })
+        }
+    }
     private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
     private lateinit var status: TextView
     private var loads = 0
@@ -458,6 +468,29 @@ class IptvActivity : Activity(), Player.Listener {
         else if (focus) { line.scaleX = 1.02f; line.scaleY = 1.08f }
     }
 
+    private fun type(digit: Int) {
+        val longest = all.size.toString().length
+        typed = (typed + digit).takeLast(longest)
+        number.text = typed
+        number.visibility = View.VISIBLE
+        number.removeCallbacks(jumper)
+        number.postDelayed(jumper, if (typed.length == longest) 600L else 2000L)
+    }
+
+    /** Switches to the channel with the number typed on the remote, as shown in the list. */
+    private fun jump() {
+        number.removeCallbacks(jumper)
+        number.visibility = View.GONE
+        val wanted = typed.toIntOrNull() ?: return
+        typed = ""
+        val ch = all.getOrNull(wanted - 1) ?: run { toast("No channel $wanted"); return }
+        if (channels.none { it.url == ch.url }) selectGroup(1)
+        val i = channels.indexOfFirst { it.url == ch.url }
+        pick = i
+        if (ch.url != playing?.url) play(i) else current = i
+        hidePanel()
+    }
+
     private fun favorite() {
         val url = channels.getOrNull(pick)?.url ?: return
         favs = if (url in favs) favs - url else favs + url
@@ -758,6 +791,21 @@ class IptvActivity : Activity(), Player.Listener {
         val dn = key == KeyEvent.KEYCODE_DPAD_DOWN
         val left = key == KeyEvent.KEYCODE_DPAD_LEFT
         val right = key == KeyEvent.KEYCODE_DPAD_RIGHT
+        val digit = when (key) {
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> key - KeyEvent.KEYCODE_0
+            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> key - KeyEvent.KEYCODE_NUMPAD_0
+            else -> -1
+        }
+        if (digit >= 0 && all.isNotEmpty()) {
+            if (down && event.repeatCount == 0) type(digit)
+            return true
+        }
+        // OK goes to the typed number at once; its key release is swallowed too
+        if (ok && (typed.isNotEmpty() || swallowOk)) {
+            if (down && typed.isNotEmpty()) { swallowOk = true; jump() }
+            else if (!down) swallowOk = false
+            return true
+        }
         if (key == KeyEvent.KEYCODE_CHANNEL_UP || (hidden && up)) { if (down) play(current + 1); return true }
         if (key == KeyEvent.KEYCODE_CHANNEL_DOWN || (hidden && dn)) { if (down) play(current - 1); return true }
         if (hidden) {

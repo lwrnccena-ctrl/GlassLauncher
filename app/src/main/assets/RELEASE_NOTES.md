@@ -1,6 +1,9 @@
-# Glass 2.18.1
+# Glass 2.18.3
 
 ## New in this version
+- Type a channel number on your remote to jump to it in Live TV.
+
+## New in 2.18.1
 - Live TV applies the ClearKey or Widevine details in your M3U playlist automatically.
 
 ## New in 2.18.0
