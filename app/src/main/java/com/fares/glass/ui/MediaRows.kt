@@ -197,8 +197,7 @@ object MediaRows {
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) col = (col + 1).coerceAtMost(cards.lastIndex)
             KeyEvent.KEYCODE_DPAD_UP -> if (down) { row--; col = 0 }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (row == rows.lastIndex) { if (down) row = -1; return false }
-                if (down) { row++; col = 0 }
+                if (down && row < rows.lastIndex) { row++; col = 0 }
             }
             KeyEvent.KEYCODE_BACK -> if (!down) row = -1
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let { row = -1; open(c, it) }
@@ -206,13 +205,16 @@ object MediaRows {
         return true
     }
 
+    /** White with a soft shadow, readable straight on the wallpaper. */
+    private fun label(size: Int) = TextStyle(Color.White, size.sp,
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 6f))
+
     @Composable
     fun Panel(modifier: Modifier) {
-        if (row < 0) return
         val c = androidx.compose.ui.platform.LocalContext.current
-        Column(modifier.fillMaxWidth().background(Color(0xF21C1C1E)).padding(24.dp, 14.dp)) {
+        Column(modifier.fillMaxWidth().padding(horizontal = 40.dp)) {
             rows.forEachIndexed { r, (name, cards) ->
-                BasicText(name, style = TextStyle(Color.White, 16.sp))
+                BasicText(name, style = label(16))
                 val scroll = rememberLazyListState()
                 LaunchedEffect(row, col) { if (row == r) scroll.animateScrollToItem((col - 2).coerceAtLeast(0)) }
                 LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 8.dp)) {
@@ -240,8 +242,8 @@ object MediaRows {
                 image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 if (card.progress > 0f) Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth(card.progress).height(4.dp).background(Color.White))
             }
-            BasicText(card.title, style = TextStyle(Color.White, 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(card.source, style = TextStyle(Color.Gray, 11.sp))
+            BasicText(card.title, style = label(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(card.source, style = label(11))
         }
     }
 }

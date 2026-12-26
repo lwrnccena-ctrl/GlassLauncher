@@ -406,7 +406,11 @@ fun HomeScreen(
     val row = state.row
     val mediaContext = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(row) { MediaRows.load(mediaContext) }
-    val scrollTarget = if (row == 0) 0f else (topRowY + Metrics.Pitch * row - Metrics.GridRowY).value
+    // Continue watching and Recommended sit under the last app row and share the grid's scroll.
+    val mediaTop = (topRowY + Metrics.Pitch * ((apps.size + Metrics.COLS - 1) / Metrics.COLS)).value
+    val gridTarget = if (row == 0) 0f else (topRowY + Metrics.Pitch * row - Metrics.GridRowY).value
+    val scrollTarget = if (MediaRows.row < 0) gridTarget
+        else maxOf(gridTarget, mediaTop + 175f * (MediaRows.row + 1) - (screenHeightDp - 12f))
     val scroll = animateFloatAsState(scrollTarget, spring(dampingRatio = 1f, stiffness = 210f), label = "scroll")
     // 0 = home screen, 1 = the app drawer (grid) has scrolled up one row. The clock block and the top bar follow the
     // grid's own spring with it, so they sink under the apps (and rise again) instead of fading on their own timer.
@@ -1054,7 +1058,7 @@ fun HomeScreen(
             if (handled) return true
         }
 
-        if (MediaRows.onKey(mediaContext, e, state.row == 0)) return true
+        if (state.mode == Mode.Browse && MediaRows.onKey(mediaContext, e, state.row >= (apps.size - 1) / Metrics.COLS)) return true
         when (e.keyCode) {
             AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
             AndroidKey.KEYCODE_BUTTON_A -> {
@@ -1284,7 +1288,9 @@ fun HomeScreen(
             .focusable()
             .onPreviewKeyEvent(::onKey),
     ) {
-        MediaRows.Panel(Modifier.align(Alignment.BottomCenter).zIndex(50f))
+        if (state.mode == Mode.Browse && !widgetsOpen && (row > 0 || MediaRows.row >= 0)) {
+            MediaRows.Panel(Modifier.zIndex(50f).offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) })
+        }
         // The video wallpaper (res/raw/wallpaper_video.mp4) sits BEHIND the scene. A video cannot be drawn
         // reliably inside the recorded / blurred scene layer, so it is not part of it. It loops, is muted,
         // and pauses by itself while an app is open.
@@ -1571,7 +1577,7 @@ fun HomeScreen(
                     AppTile(
                         entry = entry,
                         visual = repo.visuals[entry.pkg],
-                        focused = i == state.focus && state.mode != Mode.Control && state.mode != Mode.Top,
+                        focused = i == state.focus && MediaRows.row < 0 && state.mode != Mode.Control && state.mode != Mode.Top,
                         pressed = i == state.focus && state.pressed,
                         jiggling = state.mode == Mode.Jiggle && i == state.focus,
                         showLabel = when (DockSettings.label) { 0 -> false; 1 -> i >= Metrics.COLS; else -> true },
