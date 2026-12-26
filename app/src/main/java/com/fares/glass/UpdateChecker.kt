@@ -156,14 +156,18 @@ object UpdateChecker {
     }
 
     /** The release description as a list of short lines (the lines that start with "-", "*" or a bullet). */
-    private fun parseNotes(body: String): List<String> {
+    fun parseNotes(body: String): List<String> {
         val lines = body.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // "## " lines are kept as section titles.
+        if (lines.any { it.startsWith("## ") }) {
+            return lines.filter { !it.startsWith("# ") }
+                .map { if (it.startsWith("## ")) it else it.trimStart('-', '*', '\u2022', ' ').replace("**", "").replace("`", "") }
+        }
         val bullets = lines.filter { it.startsWith("-") || it.startsWith("*") || it.startsWith("\u2022") }
         val source = if (bullets.isNotEmpty()) bullets else lines.filter { !it.startsWith("#") }
         return source
             .map { it.trimStart('-', '*', '\u2022', ' ').replace("**", "").replace("`", "").trim() }
             .filter { it.isNotEmpty() }
-            .take(8)
     }
 
     // ---- Download and install ----

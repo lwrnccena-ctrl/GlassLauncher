@@ -76,6 +76,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -474,12 +475,19 @@ class ControlCenter(
     private var beforeLog = 0
     /** The Software Update page, shown over the System settings. */
     private var updatePage by mutableStateOf(false)
+    private val notesScroll = androidx.compose.foundation.ScrollState(0)
+    private val bundledNotes by lazy {
+        runCatching {
+            com.fares.glass.UpdateChecker.parseNotes(context.assets.open("RELEASE_NOTES.md").bufferedReader().use { it.readText() })
+        }.getOrDefault(emptyList())
+    }
 
     fun openUpdate() {
         if (page != CcPage.Personalization) openPersonalization(0)
         group = 6
         groupRow = 0
         updatePage = true
+        scope.launch { notesScroll.scrollTo(0) }
         com.fares.glass.UpdateChecker.check(context)
     }
 
@@ -797,6 +805,7 @@ class ControlCenter(
                 SetRow("Recommended", if (MediaRows.recommendOn) "On" else "Off") { MediaRows.toggle(context, true) },
                 SetRow("Cards per row", "${MediaRows.count}") { MediaRows.nextCount(context) },
                 SetRow("Watch apps", "Choose") { MediaRows.chooseApps(context) },
+                SetRow("All TV channels", if (MediaRows.channelsOn) "On" else "Off") { MediaRows.toggleChannels(context) },
             )
             6 -> listOf(
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
@@ -1615,6 +1624,11 @@ class ControlCenter(
                 AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
                     if (e.repeatCount == 0) com.fares.glass.UpdateChecker.action(context)
                 AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_DPAD_LEFT -> if (e.repeatCount == 0) updatePage = false
+                AndroidKey.KEYCODE_DPAD_UP, AndroidKey.KEYCODE_DPAD_DOWN -> scope.launch {
+                    // A third of the visible notes for each press.
+                    val step = (notesScroll.viewportSize / 3).coerceAtLeast(60).toFloat()
+                    notesScroll.animateScrollBy(if (dy > 0) step else -step)
+                }
                 AndroidKey.KEYCODE_MENU -> close()
             }
             return true
@@ -1995,22 +2009,20 @@ class ControlCenter(
         val shape = RoundedCornerShape(14.dp)
         Column(Modifier.fillMaxSize().padding(8.dp)) {
             Column(Modifier.fillMaxWidth().weight(1f)) {
-                if (release == null) {
-                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        BasicText(update.message.substringBefore(" ("), style = txt(White, 22.sp, FontWeight.SemiBold))
-                        if (update.message.endsWith(")")) {
-                            Spacer(Modifier.height(8.dp))
-                            BasicText("Version " + update.message.substringAfter("(").removeSuffix(")"), style = txt(White.copy(alpha = 0.65f), 14.sp))
-                        }
+                val notes = release?.notes?.takeIf { it.isNotEmpty() } ?: bundledNotes
+                Column(Modifier.fillMaxSize().background(White.copy(alpha = 0.1f), shape).padding(16.dp)) {
+                    if (release == null) {
+                        BasicText(update.message, style = txt(White, 14.sp, FontWeight.SemiBold))
+                        Spacer(Modifier.height(8.dp))
                     }
-                } else if (release.notes.isNotEmpty()) {
+                    BasicText("Changelogs", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.SemiBold))
                     Column(
-                        Modifier.fillMaxWidth().background(White.copy(alpha = 0.1f), shape).padding(16.dp),
+                        Modifier.fillMaxWidth().weight(1f).verticalScroll(notesScroll),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        BasicText("Changelogs", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.SemiBold))
-                        release.notes.forEach {
-                            BasicText("\u2022  $it", style = txt(White, 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        notes.forEach {
+                            if (it.startsWith("## ")) BasicText(it.removePrefix("## "), Modifier.padding(top = 6.dp), style = txt(White, 14.sp, FontWeight.SemiBold))
+                            else BasicText("\u2022  $it", style = txt(White, 13.sp))
                         }
                     }
                 }

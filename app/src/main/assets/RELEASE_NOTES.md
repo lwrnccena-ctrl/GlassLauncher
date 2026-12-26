@@ -1,6 +1,15 @@
-# Glass 2.13.1
+# Glass 2.15.0
 
 ## New in this version
+- All Live TV channels in a row under Recommended, with an On/Off setting in App cards.
+- The changelog is always on the Software Update page and scrolls with Up and Down.
+
+## New in 2.14
+- The selected app card now grows and lifts with a springy animation.
+- Each card row remembers your place when you move between rows.
+- Rows scroll one card early, so you can see what comes next.
+
+## New in 2.13
 - New "App cards" section on the main Settings page.
 - Continue watching, Recommended, Cards per row and Watch apps moved from System to App cards.
 - App cards sits above System, which is now last.

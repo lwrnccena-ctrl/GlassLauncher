@@ -9,7 +9,10 @@ import android.media.tv.TvContract
 import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -44,10 +47,23 @@ object MediaRows {
     var continueOn by mutableStateOf(false); private set
     var recommendOn by mutableStateOf(false); private set
     var count by mutableStateOf(10); private set
+    var channelsOn by mutableStateOf(true); private set
     private var off = setOf<String>()
+    private var playlist = emptyList<Card>()
+    private var playlistStamp = 0L
     private var rows by mutableStateOf(listOf<Pair<String, List<Card>>>())
     var row by mutableStateOf(-1); private set
     private var col by mutableStateOf(0)
+    /** The card last selected in each row, by row name. */
+    private val places = HashMap<String, Int>()
+
+    private fun keep(r: Int) { rows.getOrNull(r)?.let { places[it.first] = col } }
+
+    private fun focus(r: Int) {
+        val (name, cards) = rows.getOrNull(r) ?: return
+        col = (places[name] ?: 0).coerceIn(0, maxOf(0, cards.lastIndex))
+        row = r
+    }
 
     private fun prefs(c: Context) = c.getSharedPreferences("media_rows", Context.MODE_PRIVATE)
 
@@ -61,6 +77,40 @@ object MediaRows {
         }
         load(c)
     }
+
+    fun toggleChannels(c: Context) {
+        val p = prefs(c)
+        p.edit().putBoolean("channels", !p.getBoolean("channels", true)).apply()
+        load(c)
+    }
+
+    /** Every channel in Live TV's saved playlist, in playlist order. Read again only when the file changes. */
+    private fun channels(c: Context): List<Card> = runCatching {
+        val file = java.io.File(c.filesDir, "iptv.m3u")
+        if (!file.exists()) return emptyList()
+        if (file.lastModified() != playlistStamp) {
+            val found = ArrayList<Card>()
+            var name: String? = null
+            var group = ""
+            var logo = ""
+            file.useLines { lines ->
+                for (raw in lines) {
+                    val line = raw.trim()
+                    if (line.startsWith("#EXTINF")) {
+                        group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
+                        logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
+                        name = line.substring(line.indexOf(',', line.lastIndexOf('"') + 1) + 1).trim()
+                    } else if (line.isNotEmpty() && !line.startsWith("#")) {
+                        name?.let { found.add(Card(it, group.ifEmpty { "Live TV" }, logo.ifEmpty { null }, null, 0f, line)) }
+                        name = null
+                    }
+                }
+            }
+            playlist = found
+            playlistStamp = file.lastModified()
+        }
+        playlist
+    }.getOrDefault(emptyList())
 
     fun nextCount(c: Context) {
         prefs(c).edit().putInt("count", if (count >= 15) 5 else count + 5).apply()
@@ -128,11 +178,13 @@ object MediaRows {
         recommendOn = p.getBoolean("recommend", false)
         count = p.getInt("count", 10)
         off = p.getStringSet("off", emptySet()).orEmpty().toSet()
+        channelsOn = p.getBoolean("channels", true)
+        val wantChannels = channelsOn && app.getSharedPreferences("iptv", Context.MODE_PRIVATE).getString("url", "").orEmpty().isNotEmpty()
         val wantContinue = continueOn
         val wantRecommend = recommendOn
         val max = count
         val skipped = off
-        if (!wantContinue && !wantRecommend) { rows = emptyList(); row = -1; return }
+        if (!wantContinue && !wantRecommend && !wantChannels) { rows = emptyList(); row = -1; return }
         io.execute {
             val live = if ("iptv" in skipped) emptyList() else p.getString("tv", "").orEmpty().split("\n")
                 .filter { '\t' in it }.map { Card(it.substringBefore('\t'), "Live TV", null, null, 0f, it.substringAfter('\t')) }
@@ -146,7 +198,15 @@ object MediaRows {
                 val cards = mix(query(app, TvContract.PreviewPrograms.CONTENT_URI, skipped)).take(max)
                 if (cards.isNotEmpty()) result.add("Recommended" to cards)
             }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { rows = result; if (row >= result.size) row = -1 }
+            if (wantChannels && "iptv" !in skipped) {
+                val cards = channels(app)
+                if (cards.isNotEmpty()) result.add("Live TV channels" to cards)
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                rows = result
+                if (row >= result.size) row = -1
+                result.getOrNull(row)?.let { col = col.coerceIn(0, it.second.lastIndex) }
+            }
         }
     }
 
@@ -218,6 +278,7 @@ object MediaRows {
                 c.getSharedPreferences("iptv", Context.MODE_PRIVATE).edit().putString("last", card.channel).apply()
                 Intent(c, com.fares.glass.IptvActivity::class.java)
             } else Intent.parseUri(card.intent, Intent.URI_INTENT_SCHEME).apply { selector = null; component?.let { setPackage(it.packageName) } }
+            if (card.channel != null) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
             c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { android.widget.Toast.makeText(c, "Can\u2019t open this", android.widget.Toast.LENGTH_SHORT).show() }
     }
@@ -227,19 +288,22 @@ object MediaRows {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (row < 0) {
             if (!onDock || rows.isEmpty() || e.keyCode != KeyEvent.KEYCODE_DPAD_DOWN) return false
-            if (down) { row = 0; col = 0 }
+            if (down) focus(0)
             return true
         }
         val cards = rows.getOrNull(row)?.second ?: run { row = -1; return false }
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (down) col = (col - 1).coerceAtLeast(0)
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) col = (col + 1).coerceAtMost(cards.lastIndex)
-            KeyEvent.KEYCODE_DPAD_UP -> if (down) { row--; col = 0 }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (down && row < rows.lastIndex) { row++; col = 0 }
+            KeyEvent.KEYCODE_DPAD_UP -> if (down) {
+                keep(row)
+                if (row == 0) row = -1 else focus(row - 1)
             }
-            KeyEvent.KEYCODE_BACK -> if (!down) row = -1
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let { row = -1; open(c, it) }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down && row < rows.lastIndex) { keep(row); focus(row + 1) }
+            }
+            KeyEvent.KEYCODE_BACK -> if (!down) { keep(row); row = -1 }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let { keep(row); row = -1; open(c, it) }
         }
         return true
     }
@@ -251,14 +315,27 @@ object MediaRows {
     @Composable
     fun Panel(modifier: Modifier) {
         val c = androidx.compose.ui.platform.LocalContext.current
-        Column(modifier.fillMaxWidth().padding(start = Metrics.RowStart)) {
+        // Room at both ends of a row, so the enlarged card isn't cut off.
+        val edge = 8.dp
+        val step = with(androidx.compose.ui.platform.LocalDensity.current) { (Metrics.TileW + Metrics.Gap).toPx() }
+        Column(modifier.fillMaxWidth().padding(start = Metrics.RowStart - edge)) {
             rows.forEachIndexed { r, (name, cards) ->
-                BasicText(name, style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                BasicText(name, Modifier.padding(start = edge), style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 val scroll = rememberLazyListState()
-                LaunchedEffect(row, col) { if (row == r) scroll.animateScrollToItem((col - Metrics.COLS + 1).coerceAtLeast(0)) }
+                var first by remember { mutableIntStateOf(0) }
+                // Scrolls one card early, so the next one is already in view.
+                LaunchedEffect(row, col, cards.size) {
+                    if (row != r) return@LaunchedEffect
+                    if (col > first + Metrics.COLS - 2) first = col - Metrics.COLS + 2
+                    if (col < first + 1) first = col - 1
+                    first = first.coerceIn(0, maxOf(0, cards.size - Metrics.COLS))
+                    val now = scroll.firstVisibleItemIndex * step + scroll.firstVisibleItemScrollOffset
+                    scroll.animateScrollBy(first * step - now, spring(dampingRatio = 1f, stiffness = 300f))
+                }
                 LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
+                    contentPadding = PaddingValues(horizontal = edge),
                     // Exactly as wide as the app grid: first column to last column.
-                    modifier = Modifier.padding(vertical = 8.dp).width(Metrics.TileW * Metrics.COLS + Metrics.Gap * (Metrics.COLS - 1))) {
+                    modifier = Modifier.padding(vertical = 8.dp).width(Metrics.TileW * Metrics.COLS + Metrics.Gap * (Metrics.COLS - 1) + edge * 2)) {
                     itemsIndexed(cards) { i, card -> Tile(c, card, r == row && i == col) }
                 }
             }
@@ -294,14 +371,24 @@ object MediaRows {
                 }.getOrNull()?.also { art.put(path, it) }
             }
         }
+        val lift by animateFloatAsState(if (focused) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "lift")
         // Each card keeps its own drawing commands; scrolling only moves the layer.
         Column(Modifier.width(Metrics.TileW).graphicsLayer {}) {
-            Box(Modifier.size(Metrics.TileW, Metrics.TileH).clip(shape).background(Color(0xFF2E3035)).border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)) {
-                image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            Box(Modifier.size(Metrics.TileW, Metrics.TileH).graphicsLayer {
+                scaleX = 1f + 0.08f * lift
+                scaleY = 1f + 0.08f * lift
+                shadowElevation = (16.dp.toPx() * lift).coerceAtLeast(0f)
+                this.shape = shape
+            }.clip(shape).background(Color(0xFF2E3035)).border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)) {
+                image?.let {
+                    // Channel logos are shown whole; posters fill the card.
+                    val logo = card.channel != null
+                    Image(it, null, Modifier.fillMaxSize().padding(if (logo) 8.dp else 0.dp), contentScale = if (logo) ContentScale.Fit else ContentScale.Crop)
+                }
                 if (card.progress > 0f) Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth(card.progress).height(4.dp).background(Color.White))
             }
-            BasicText(card.title, style = label(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(card.source, style = label(11))
+            BasicText(card.title, Modifier.graphicsLayer { translationY = 4.dp.toPx() * lift }, style = label(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(card.source, Modifier.graphicsLayer { translationY = 4.dp.toPx() * lift }, style = label(11))
         }
     }
 }
