@@ -1,0 +1,32 @@
+# Glass 2.13.0
+
+## New in this version
+- New "App cards" section on the main Settings page.
+- Continue watching, Recommended, Cards per row and Watch apps moved from System to App cards.
+- System now holds just Check for update and ADB connection.
+
+## Home screen
+- tvOS-style glass dock and app grid with real app logos and springy focus.
+- Greeting with your name, clock styles, date and weather.
+- Continue watching and Recommended rows, including recent Live TV channels.
+- Move and hide apps, app lock, recent apps, and dock and layout options.
+- Widgets: Verse, Music, Lyrics, Weather and Clock.
+
+## Look
+- Wallpapers: built-in styles, sky and weather, desk, video, Ambient Minecraft and your own photos.
+- Simple mode, icon packs, your own fonts and animation speed.
+
+## Control Center
+- Wi-Fi and Bluetooth management, brightness, volume and screen dim.
+- Miracast, screenshot, sleep and shutdown shortcuts.
+- Opens over other apps with the accessibility overlay.
+
+## Media and family
+- Live TV (IPTV) with M3U playlists.
+- Now playing controls and lyrics.
+- Family chat over Matrix: messages, photos, videos, voice messages and replies.
+
+## Setup and system
+- Built-in ADB setup, no computer needed.
+- Home button override and in-app updates.
+- English, French, Spanish, Portuguese and German.

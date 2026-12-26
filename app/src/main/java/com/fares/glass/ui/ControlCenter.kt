@@ -755,9 +755,12 @@ class ControlCenter(
         val run: () -> Unit,
     )
 
-    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "System")
+    private val UPDATE_PANE = 99
+
+    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "System", "App cards")
     private val groupHints = listOf("Look and layout", "Home button, overlay", "Wi-Fi, Bluetooth, Miracast",
-        "Brightness, volume, dim", "Hidden apps, access", "Update, ADB")
+        "Brightness, volume, dim", "Hidden apps, access", "Update, ADB",
+        "Continue watching, Recommended")
 
     private fun subPage(open: () -> Unit) {
         open()
@@ -790,12 +793,14 @@ class ControlCenter(
                 adb("Secure settings"), adb("Media listener"), adb("Location"), adb("Brightness access"),
             )
             5 -> listOf(
+                SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
+                SetRow("ADB connection", "") { subPage { openAdb() } },
+            )
+            6 -> listOf(
                 SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
                 SetRow("Recommended", if (MediaRows.recommendOn) "On" else "Off") { MediaRows.toggle(context, true) },
                 SetRow("Cards per row", "${MediaRows.count}") { MediaRows.nextCount(context) },
                 SetRow("Watch apps", "Choose") { MediaRows.chooseApps(context) },
-                SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
-                SetRow("ADB connection", "") { subPage { openAdb() } },
             )
             else -> emptyList()
         }
@@ -2274,6 +2279,10 @@ class ControlCenter(
                     line(45f, 16f, 45f, 22f, 8f); line(45f, 68f, 45f, 74f, 8f); line(16f, 45f, 22f, 45f, 8f); line(68f, 45f, 74f, 45f, 8f)
                     line(25f, 25f, 29f, 29f, 8f); line(61f, 61f, 65f, 65f, 8f); line(25f, 65f, 29f, 61f, 8f); line(61f, 29f, 65f, 25f, 8f)
                 }
+                16 -> {
+                    block(17f, 24f, 56f, 28f, 8f, 5f); line(30f, 43f, 52f, 43f, 4f)
+                    block(17f, 59f, 16f, 12f, 4f); block(37f, 59f, 16f, 12f, 4f); block(57f, 59f, 16f, 12f, 4f)
+                }
                 else -> {
                     line(45f, 20f, 45f, 52f, 7f); line(32f, 40f, 45f, 53f, 7f); line(58f, 40f, 45f, 53f, 7f)
                     line(25f, 70f, 65f, 70f, 7f)
@@ -2365,18 +2374,18 @@ class ControlCenter(
                     }
                     // The list morphs into the next page; the icon on the left morphs with it.
                     androidx.compose.animation.AnimatedContent(
-                        if (updatePage) 6 else group,
+                        if (updatePage) UPDATE_PANE else group,
                         Modifier.weight(1.2f).fillMaxHeight(),
                         transitionSpec = {
-                            val from = if (targetState < 0 || initialState == 6) 1.08f else 0.86f
-                            val to = if (targetState < 0 || initialState == 6) 0.86f else 1.08f
+                            val from = if (targetState < 0 || initialState == UPDATE_PANE) 1.08f else 0.86f
+                            val to = if (targetState < 0 || initialState == UPDATE_PANE) 0.86f else 1.08f
                             (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(360), initialScale = from)) togetherWith
                                 (fadeOut(tween(160)) + scaleOut(tween(300), targetScale = to))
                         },
                         label = "settingsPage",
                     ) { g ->
                     Box(Modifier.fillMaxSize()) {
-                        if (g == 6) {
+                        if (g == UPDATE_PANE) {
                             UpdatePane()
                         } else if (g != 0) {
                             val scroll = rememberScrollState()
@@ -2389,7 +2398,7 @@ class ControlCenter(
                                 Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, WifiBlue)
+                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, WifiBlue, Green)
                                 if (g < 0) {
                                     groupNames.forEachIndexed { i, name ->
                                         CategoryRow(tints[i], name, groupHints[i], frontRow == i, false)
