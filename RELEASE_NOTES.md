@@ -1,8 +1,9 @@
-# Glass 2.13.0
+# Glass 2.13.1
 
 ## New in this version
 - New "App cards" section on the main Settings page.
 - Continue watching, Recommended, Cards per row and Watch apps moved from System to App cards.
+- App cards sits above System, which is now last.
 - System now holds just Check for update and ADB connection.
 
 ## Home screen

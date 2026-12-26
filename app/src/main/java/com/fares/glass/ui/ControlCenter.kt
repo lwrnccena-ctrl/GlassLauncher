@@ -477,7 +477,7 @@ class ControlCenter(
 
     fun openUpdate() {
         if (page != CcPage.Personalization) openPersonalization(0)
-        group = 5
+        group = 6
         groupRow = 0
         updatePage = true
         com.fares.glass.UpdateChecker.check(context)
@@ -757,10 +757,10 @@ class ControlCenter(
 
     private val UPDATE_PANE = 99
 
-    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "System", "App cards")
+    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "App cards", "System")
     private val groupHints = listOf("Look and layout", "Home button, overlay", "Wi-Fi, Bluetooth, Miracast",
-        "Brightness, volume, dim", "Hidden apps, access", "Update, ADB",
-        "Continue watching, Recommended")
+        "Brightness, volume, dim", "Hidden apps, access", "Continue watching, Recommended",
+        "Update, ADB")
 
     private fun subPage(open: () -> Unit) {
         open()
@@ -793,14 +793,14 @@ class ControlCenter(
                 adb("Secure settings"), adb("Media listener"), adb("Location"), adb("Brightness access"),
             )
             5 -> listOf(
-                SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
-                SetRow("ADB connection", "") { subPage { openAdb() } },
-            )
-            6 -> listOf(
                 SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
                 SetRow("Recommended", if (MediaRows.recommendOn) "On" else "Off") { MediaRows.toggle(context, true) },
                 SetRow("Cards per row", "${MediaRows.count}") { MediaRows.nextCount(context) },
                 SetRow("Watch apps", "Choose") { MediaRows.chooseApps(context) },
+            )
+            6 -> listOf(
+                SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
+                SetRow("ADB connection", "") { subPage { openAdb() } },
             )
             else -> emptyList()
         }
@@ -2274,12 +2274,12 @@ class ControlCenter(
                     line(25f, 25f, 30f, 30f); line(60f, 60f, 65f, 65f); line(25f, 65f, 30f, 60f); line(60f, 30f, 65f, 25f)
                 }
                 14 -> { block(20f, 20f, 21f, 21f, 7f); block(49f, 20f, 21f, 21f, 7f); block(20f, 49f, 21f, 21f, 7f); block(49f, 49f, 21f, 21f, 7f, 5f) }
-                15 -> {
+                16 -> {
                     drawCircle(silver, 18f * u, at(45f, 45f), style = androidx.compose.ui.graphics.drawscope.Stroke(9f * u))
                     line(45f, 16f, 45f, 22f, 8f); line(45f, 68f, 45f, 74f, 8f); line(16f, 45f, 22f, 45f, 8f); line(68f, 45f, 74f, 45f, 8f)
                     line(25f, 25f, 29f, 29f, 8f); line(61f, 61f, 65f, 65f, 8f); line(25f, 65f, 29f, 61f, 8f); line(61f, 29f, 65f, 25f, 8f)
                 }
-                16 -> {
+                15 -> {
                     block(17f, 24f, 56f, 28f, 8f, 5f); line(30f, 43f, 52f, 43f, 4f)
                     block(17f, 59f, 16f, 12f, 4f); block(37f, 59f, 16f, 12f, 4f); block(57f, 59f, 16f, 12f, 4f)
                 }
@@ -2398,7 +2398,7 @@ class ControlCenter(
                                 Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, WifiBlue, Green)
+                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, WifiBlue)
                                 if (g < 0) {
                                     groupNames.forEachIndexed { i, name ->
                                         CategoryRow(tints[i], name, groupHints[i], frontRow == i, false)
