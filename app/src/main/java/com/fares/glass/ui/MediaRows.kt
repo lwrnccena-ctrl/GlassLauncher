@@ -106,11 +106,11 @@ object MediaRows {
             val result = ArrayList<Pair<String, List<Card>>>()
             if (wantContinue) {
                 val shared = query(app, TvContract.WatchNextPrograms.CONTENT_URI, skipped)
-                val cards = (shared + lastPlayed(app, skipped, shared.map { it.source }.toSet()) + live).take(max)
+                val cards = mix(shared + lastPlayed(app, skipped, shared.map { it.source }.toSet()) + live).take(max)
                 if (cards.isNotEmpty()) result.add("Continue watching" to cards)
             }
             if (wantRecommend && Build.VERSION.SDK_INT >= 26) {
-                val cards = query(app, TvContract.PreviewPrograms.CONTENT_URI, skipped).take(max)
+                val cards = mix(query(app, TvContract.PreviewPrograms.CONTENT_URI, skipped)).take(max)
                 if (cards.isNotEmpty()) result.add("Recommended" to cards)
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post { rows = result; if (row >= result.size) row = -1 }
@@ -136,6 +136,11 @@ object MediaRows {
         }
         found.sortedByDescending { it.first }.map { it.second }
     }.getOrDefault(emptyList())
+
+    /** Takes one card from each app in turn, so one busy app can't push the others off the row. */
+    private fun mix(cards: List<Card>): List<Card> = cards.groupBy { it.source.substringBefore(" \u00b7") }.values
+        .flatMap { group -> group.mapIndexed { i, card -> i to card } }
+        .sortedBy { it.first }.map { it.second }
 
     private fun keyOf(pkg: String) = when {
         "nuvio" in pkg -> "nuvio"
