@@ -1,6 +1,11 @@
-# Glass 2.17.2
+# Glass 2.17.3
 
-## Fixed in this version
+## New in this version
+- A loading channel shows its logo, or its name in large white letters.
+- A small white play icon marks the channel that is playing.
+- Live TV uses your imported font, with no black boxes behind messages.
+
+## Fixed in 2.17.2
 - Channel logos load more reliably on Android TV.
 
 ## New in 2.17.1

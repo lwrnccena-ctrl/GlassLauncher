@@ -77,7 +77,17 @@ class IptvActivity : Activity(), Player.Listener {
     private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
     private lateinit var status: TextView
     private var loads = 0
-    private var note: Toast? = null
+    private lateinit var art: ImageView
+    private lateinit var pop: TextView
+    private val popHide = Runnable { pop.visibility = View.GONE }
+    /** The same font as the rest of Glass: imported, then your Glass/fonts folder, then Inter. */
+    private val face: android.graphics.Typeface by lazy {
+        val own = com.fares.glass.ui.Typo.imported(this)
+        val folder = File(android.os.Environment.getExternalStorageDirectory(), "Glass/fonts")
+            .listFiles()?.firstOrNull { it.name.contains("Regular", true) }
+        runCatching { android.graphics.Typeface.createFromFile(own.takeIf { it.exists() } ?: folder!!) }
+            .getOrElse { android.graphics.Typeface.createFromAsset(assets, "fonts/Inter-400.ttf") }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,7 +104,7 @@ class IptvActivity : Activity(), Player.Listener {
         }
         val header = LinearLayout(this)
         header.addView(text("LIVE TV", 16f), LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(android.widget.TextClock(this).apply { textSize = 15f; setTextColor(Color.WHITE) })
+        header.addView(android.widget.TextClock(this).apply { textSize = 15f; typeface = face; setTextColor(Color.WHITE) })
         title = text("", 32f).apply { setShadowLayer(8f, 0f, 2f, Color.BLACK) }
         badges = LinearLayout(this)
         tabs = LinearLayout(this)
@@ -110,11 +120,15 @@ class IptvActivity : Activity(), Player.Listener {
         root.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(panel, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
-        status = text("", 18f)
-        status.setPadding(dp(20), dp(10), dp(20), dp(10))
-        status.background = round(0xCC000000.toInt())
-        status.visibility = View.GONE
-        addContentView(status, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        art = ImageView(this).apply { visibility = View.GONE }
+        addContentView(art, FrameLayout.LayoutParams(dp(220), dp(124), Gravity.CENTER))
+        status = text("", 40f).apply {
+            gravity = Gravity.CENTER; maxLines = 2; visibility = View.GONE
+            setShadowLayer(12f, 0f, 2f, Color.BLACK)
+        }
+        addContentView(status, FrameLayout.LayoutParams(dp(520), -2, Gravity.CENTER))
+        pop = text("", 18f).apply { visibility = View.GONE; setShadowLayer(10f, 0f, 2f, Color.BLACK) }
+        addContentView(pop, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         root.setOnClickListener { toggleMenu() }
         show(emptyList())
         load()
@@ -330,7 +344,7 @@ class IptvActivity : Activity(), Player.Listener {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun text(s: String, size: Float) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(Color.WHITE); maxLines = 1
+        text = s; textSize = size; typeface = face; setTextColor(Color.WHITE); maxLines = 1
     }
 
     private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat() }
@@ -414,7 +428,7 @@ class IptvActivity : Activity(), Player.Listener {
         line.addView(label(shows.getOrNull(1)?.let { "${clock(it.start)}  ${it.title}" }.orEmpty()).apply { alpha = 0.6f },
             LinearLayout.LayoutParams(0, -2, 1f))
         if (ch.url in favs) line.addView(label("★"))
-        if (ch.url == playing?.url) line.addView(label("  ▶ Now"))
+        if (ch.url == playing?.url) line.addView(playMark(focus), LinearLayout.LayoutParams(dp(22), dp(22)).apply { leftMargin = dp(10) })
         line.setOnClickListener { pick = i; if (i != current || ch.url != playing?.url) play(i); hidePanel() }
         line.setOnLongClickListener { pick = i; favorite(); true }
         cards.addView(line, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(6) })
@@ -470,6 +484,7 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     private fun logo(url: String, img: ImageView, label: TextView) {
+        img.tag = url
         if (url.isEmpty()) return
         logos.get(url)?.let { img.setImageBitmap(it); label.visibility = View.GONE; return }
         // A link that just failed is left alone for a minute
@@ -482,7 +497,7 @@ class IptvActivity : Activity(), Player.Listener {
                 val views = waiting.remove(url).orEmpty()
                 result.onSuccess { bmp ->
                     logos.put(url, bmp)
-                    views.forEach { (v, name) -> v.setImageBitmap(bmp); name.visibility = View.GONE }
+                    views.forEach { (v, name) -> if (v.tag == url) { v.setImageBitmap(bmp); name.visibility = View.GONE } }
                 }.onFailure { e ->
                     failed[url] = System.currentTimeMillis()
                     logoError = "${Uri.parse(url).host}: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}"
@@ -547,7 +562,7 @@ class IptvActivity : Activity(), Player.Listener {
         epg.setText(prefs.getString("epg", ""))
         list.addView(epg)
         val scroll = android.widget.ScrollView(this).apply { addView(list) }
-        AlertDialog.Builder(this).setTitle("M3U playlists (the first one wins)").setView(scroll)
+        val dialog = AlertDialog.Builder(this).setTitle("M3U playlists (the first one wins)").setView(scroll)
             .setPositiveButton("Load") { _, _ ->
                 val links = boxes.map { it.text.toString().trim() }.filter { it.isNotEmpty() }
                 prefs.edit().putString("url", links.joinToString("\n")).putString("epg", epg.text.toString().trim()).remove("last").apply()
@@ -561,6 +576,7 @@ class IptvActivity : Activity(), Player.Listener {
             }
             .setNegativeButton("Cancel", null)
             .show()
+        dialog.window?.decorView?.let { fontify(it) }
     }
 
     private fun play(i: Int) {
@@ -575,11 +591,10 @@ class IptvActivity : Activity(), Player.Listener {
         triedHls = false
         retries = 0
         http.setDefaultRequestProperties(ch.headers)
-        say("Loading ${ch.name}…")
+        loading(ch)
         prefs.edit().putString("last", ch.url).apply()
         com.fares.glass.ui.MediaRows.watched(this, ch.name, ch.url)
         start(MediaItem.fromUri(ch.url))
-        toast(ch.name)
     }
 
     private fun start(item: MediaItem) {
@@ -659,8 +674,29 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     private fun toast(msg: String) {
-        note?.cancel()
-        note = Toast.makeText(this, msg, Toast.LENGTH_SHORT).also { it.show() }
+        pop.text = msg
+        pop.setPadding(0, 0, 0, dp(6))
+        pop.visibility = View.VISIBLE
+        pop.removeCallbacks(popHide)
+        pop.postDelayed(popHide, 2000)
+    }
+
+    private fun fontify(v: View) {
+        if (v is TextView) v.typeface = face
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) fontify(v.getChildAt(i))
+    }
+
+    /** A small play mark: white triangle, on a dark dot so it shows on the white row. */
+    private fun playMark(onWhite: Boolean) = object : View(this) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val w = width.toFloat()
+            if (onWhite) { paint.color = 0xFF15181D.toInt(); canvas.drawCircle(w / 2, w / 2, w / 2, paint) }
+            paint.color = Color.WHITE
+            val tri = android.graphics.Path()
+            tri.moveTo(w * 0.38f, w * 0.29f); tri.lineTo(w * 0.73f, w * 0.5f); tri.lineTo(w * 0.38f, w * 0.71f); tri.close()
+            canvas.drawPath(tri, paint)
+        }
     }
 
     private fun toggleMenu() {
@@ -691,14 +727,38 @@ class IptvActivity : Activity(), Player.Listener {
         return super.dispatchTouchEvent(ev)
     }
 
+    /** While a channel loads: its logo, or its name in big letters if there is no logo. */
+    private fun loading(ch: Channel) {
+        place()
+        art.tag = null
+        art.setImageDrawable(null)
+        art.visibility = View.VISIBLE
+        status.textSize = 40f
+        status.text = ch.name
+        status.visibility = View.VISIBLE
+        logo(ch.logo, art, status)
+    }
+
+    /** Keeps the loading logo clear of the channel list while the menu is open. */
+    private fun place() {
+        for (v in listOf<View>(art, status)) {
+            v.translationX = if (shown()) dp(200).toFloat() else 0f
+            v.translationY = if (shown()) -dp(110).toFloat() else 0f
+        }
+    }
+
     private fun say(msg: String?) {
+        place()
+        art.tag = null
+        art.visibility = View.GONE
+        status.textSize = 24f
         status.text = msg
         status.visibility = if (msg == null) View.GONE else View.VISIBLE
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_READY) { say(null); wake() }
-        if (playbackState == Player.STATE_BUFFERING && status.visibility != View.VISIBLE) say("Loading…")
+        if (playbackState == Player.STATE_BUFFERING && status.visibility != View.VISIBLE && art.visibility != View.VISIBLE) playing?.let { loading(it) }
         if (playbackState == Player.STATE_ENDED && retries++ < 2) {
             player?.seekToDefaultPosition()
             player?.prepare()
