@@ -475,7 +475,7 @@ class ControlCenter(
     /** The Software Update page, shown over the System settings. */
     private var updatePage by mutableStateOf(false)
 
-    private fun openUpdate() {
+    fun openUpdate() {
         if (page != CcPage.Personalization) openPersonalization(0)
         group = 5
         groupRow = 0
@@ -2000,7 +2000,10 @@ class ControlCenter(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    PremiumIcon(15, Modifier.size(150.dp))
+                    Box(
+                        Modifier.size(134.dp).background(Color(0xFF3A3A3E), RoundedCornerShape(32.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { BasicText("\u2193", style = txt(White.copy(alpha = 0.85f), 72.sp)) }
                     Spacer(Modifier.height(16.dp))
                     if (release != null) {
                         BasicText("Version ${release.version}", style = txt(White, 18.sp, FontWeight.SemiBold))
@@ -2008,7 +2011,8 @@ class ControlCenter(
                             BasicText("%.1f MB".format(release.apkSize / 1048576.0), style = txt(White.copy(alpha = 0.65f), 13.sp))
                         }
                     }
-                    BasicText(update.message, style = txt(White.copy(alpha = 0.65f), 13.sp))
+                    // With a new version on screen, only its number and size are needed.
+                    if (release == null) BasicText(update.message, style = txt(White.copy(alpha = 0.65f), 13.sp))
                 }
                 Column(Modifier.weight(1.2f).fillMaxHeight()) {
                     if (release != null && release.notes.isNotEmpty()) {
@@ -2021,10 +2025,11 @@ class ControlCenter(
                                 BasicText("\u2022  $it", style = txt(White, 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
                     }
+                    // The button sits at the bottom of the page.
+                    Spacer(Modifier.weight(1f))
                     Box(
-                        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50))
+                        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(if (downloading) 50.dp else 14.dp))
                             .background(if (downloading) Color(0xFF55555A) else Color(0xFFF4F4F4))
                             .pointerInput(Unit) { detectTapGestures { update.action(context) } },
                         contentAlignment = Alignment.CenterStart,

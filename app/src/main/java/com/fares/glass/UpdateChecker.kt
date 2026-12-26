@@ -46,7 +46,37 @@ object UpdateChecker {
     var failed by mutableStateOf(false)
         private set
 
-    fun check(context: Context) {
+    private var watching = false
+
+    /** Looks for a new version now and then, and shows one card for each new one. */
+    fun watch(context: Context) {
+        if (watching) return
+        watching = true
+        val app = context.applicationContext
+        val again = object : Runnable {
+            override fun run() {
+                check(app, announce = true)
+                main.postDelayed(this, 3 * 60 * 60 * 1000L)
+            }
+        }
+        main.postDelayed(again, 30_000L)
+    }
+
+    private fun announce(app: Context, version: String) {
+        val prefs = app.getSharedPreferences("update", Context.MODE_PRIVATE)
+        if (prefs.getString("announced", null) == version) return
+        val open = Intent(app, MainActivity::class.java)
+            .putExtra("openUpdate", true)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        FamilyBanner.show(
+            app, "Glass update", "Version $version is ready",
+            action = open, hintText = "Press the red button to update",
+            // Only counts once the card was really on screen.
+            onShown = { prefs.edit().putString("announced", version).apply() },
+        )
+    }
+
+    fun check(context: Context, announce: Boolean = false) {
         if (checking || progress >= 0) return
         checking = true
         message = "Checking GitHub\u2026"
@@ -75,6 +105,7 @@ object UpdateChecker {
                     release = found
                     failed = false
                     message = if (found != null) "You have $current" else "Glass is up to date ($current)"
+                    if (announce && found != null) announce(app, found.version)
                 }.onFailure { message = "Could not check for updates" }
             }
         }

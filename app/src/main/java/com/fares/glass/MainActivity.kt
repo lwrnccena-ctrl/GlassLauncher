@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FamilyChat.start(this)
+        UpdateChecker.watch(this)
         FamilyBanner.attach(this)
         // Custom icons: load the icon pack the user picked (if any) before any tile is built.
         CustomIcons.selectPack(
@@ -183,6 +184,7 @@ class MainActivity : ComponentActivity() {
         }
         needsName.value = !firstRun.getBoolean("named", false)
 
+        showUpdatePage(intent)
         setContent {
             // The layout is designed for a 960 x 540 dp screen (a 1080p Fire TV). TVs report all kinds of
             // densities, so scale it to fill the screen whatever the resolution and dpi.
@@ -257,6 +259,16 @@ class MainActivity : ComponentActivity() {
     // Stops a Back key that nobody handled from coming back here through the system and looping.
     private var backGuard = false
 
+    /** The update card's red button lands here. */
+    private fun showUpdatePage(intent: Intent) {
+        if (!intent.getBooleanExtra("openUpdate", false)) return
+        intent.removeExtra("openUpdate")
+        Recents.open = false
+        cc.open(com.fares.glass.ui.CcPage.Main)
+        cc.openUpdate()
+        home.mode = com.fares.glass.ui.Mode.Control
+    }
+
     override fun onResume() {
         super.onResume()
         isForeground = true
@@ -279,6 +291,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra("name")?.let(repo::setName)
+        showUpdatePage(intent)
         // Home always lands on the home screen, never on the recent apps.
         // (Glass's Home button override sends the "screensaver" extra instead of the Home category.)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {

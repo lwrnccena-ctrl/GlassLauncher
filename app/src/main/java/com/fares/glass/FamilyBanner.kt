@@ -83,7 +83,9 @@ object FamilyBanner {
         launcher = WeakReference(activity)
     }
 
-    fun show(context: Context, name: String, text: String, image: Bitmap? = null, media: String? = null, audio: FamilyChat.Voice? = null) {
+    fun show(context: Context, name: String, text: String, image: Bitmap? = null, media: String? = null, audio: FamilyChat.Voice? = null,
+             /** What the red button opens, instead of the reply box. */
+             action: Intent? = null, hintText: String? = null, onShown: () -> Unit = {}) {
         val c = context.applicationContext
         main.post {
             chime(c)
@@ -102,7 +104,7 @@ object FamilyBanner {
             picture = image
             this.audio = audio
             voiceUrl = audio?.url
-            playable = media?.takeIf { audio == null }?.let {
+            playable = action ?: media?.takeIf { audio == null }?.let {
                 Intent(c, FamilyPlayerActivity::class.java)
                     .putExtra("name", name).putExtra("media", it)
             }
@@ -137,7 +139,7 @@ object FamilyBanner {
                     }
                     addView(picture, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
                 }
-                val tip = line(if (media != null) "Press the red button to play" else "Press the red button to reply", 12f, Color.LTGRAY, 1)
+                val tip = line(hintText ?: if (media != null) "Press the red button to play" else "Press the red button to reply", 12f, Color.LTGRAY, 1)
                 hint = tip
                 addView(tip)
             }
@@ -171,6 +173,7 @@ object FamilyBanner {
                     (c.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(holder, params)
                 }
                 shown = card
+                onShown()
                 card.alpha = 0f
                 card.pivotX = px(340).toFloat()
                 card.pivotY = 0f
@@ -180,7 +183,7 @@ object FamilyBanner {
                 // Drops in with a small bounce.
                 card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                     .setInterpolator(PathInterpolator(0.22f, 1.25f, 0.36f, 1f)).setDuration(600).start()
-                main.postDelayed(hide, if (media != null) 20_000L else if (image != null) 12_000L else 8_000L)
+                main.postDelayed(hide, if (media != null || action != null) 20_000L else if (image != null) 12_000L else 8_000L)
             }
         }
     }
