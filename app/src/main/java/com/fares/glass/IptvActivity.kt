@@ -34,7 +34,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-private class Channel(val name: String, val url: String, val group: String, val logo: String, val headers: Map<String, String>)
+private class Channel(val name: String, val url: String, val group: String, val logo: String, val headers: Map<String, String>, val id: String)
+private class Show(val start: Long, val stop: Long, val title: String)
 
 class IptvActivity : Activity(), Player.Listener {
     private val prefs by lazy { getSharedPreferences("iptv", Context.MODE_PRIVATE) }
@@ -54,6 +55,11 @@ class IptvActivity : Activity(), Player.Listener {
     private var numbers: Map<String, Int> = emptyMap()
     private var quality = ""
     private var longUsed = false
+    private var closing = false
+    private var moved = false
+    private var lit: String? = null
+    private var unlit: String? = null
+    @Volatile private var guide: Map<String, List<Show>> = emptyMap()
     private lateinit var badges: LinearLayout
     private val hider = Runnable { if (playing != null && player?.isPlaying == true) hidePanel() }
     private val logos = LruCache<String, Bitmap>(60)
@@ -139,15 +145,95 @@ class IptvActivity : Activity(), Player.Listener {
                 val files = url.split("\n").filter { it.isNotBlank() }.mapNotNull { download(it.trim()) }
                 val tmp = File(filesDir, "iptv$id.tmp")
                 merge(files, tmp)
+                val named = files.flatMap { f ->
+                    val head = f.bufferedReader().use { it.readLine() }.orEmpty()
+                    Regex("(?:url-tvg|x-tvg-url)=\"([^\"]*)\"").find(head)?.groupValues?.get(1)?.split(",").orEmpty()
+                }
+                prefs.edit().putString("epgNamed", named.joinToString("\n")).apply()
                 parse(tmp).also { if (it.isNotEmpty() && id == loads) tmp.renameTo(cache) else tmp.delete() }
             }.getOrDefault(emptyList())
             runOnUiThread {
                 if (id != loads || isDestroyed) return@runOnUiThread
                 if (found.isEmpty()) toast("Couldn't load playlist")
                 else if (found.map { it.url } != all.map { it.url }) show(found)
+                loadGuide()
             }
         }
     }
+
+    /** Reads the XMLTV guide: the link you typed, plus any the playlists name. */
+    private fun loadGuide() {
+        val links = (prefs.getString("epg", "").orEmpty() + "\n" + prefs.getString("epgNamed", "").orEmpty())
+            .split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val list = all
+        thread {
+            val found = HashMap<String, MutableList<Show>>()
+            for (link in links) runCatching {
+                val file = File(filesDir, "epg_${link.hashCode()}.xml")
+                if (System.currentTimeMillis() - file.lastModified() > 6 * 3600_000L) runCatching {
+                    val tmp = File(filesDir, file.name + ".tmp")
+                    val c = URL(link).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 60000
+                    c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                    tmp.renameTo(file)
+                }
+                readGuide(file, list, found)
+            }
+            found.values.forEach { shows -> shows.sortBy { it.start } }
+            runOnUiThread {
+                guide = found
+                if (!isDestroyed && panel.visibility == View.VISIBLE) render()
+            }
+        }
+    }
+
+    private fun readGuide(file: File, list: List<Channel>, out: HashMap<String, MutableList<Show>>) {
+        val byId = list.filter { it.id.isNotEmpty() }.groupBy { it.id.lowercase() }
+        val byName = list.groupBy { it.name.lowercase() }
+        val wanted = HashMap<String, List<Channel>>()
+        val now = System.currentTimeMillis()
+        val format = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
+        fun time(t: String?) = runCatching { format.parse(if (t!!.contains(' ')) t else "$t +0000")!!.time }.getOrDefault(0L)
+        val raw = file.inputStream().buffered()
+        raw.mark(2)
+        val zipped = raw.read() == 0x1f && raw.read() == 0x8b
+        raw.reset()
+        (if (zipped) java.util.zip.GZIPInputStream(raw) else raw).use { input ->
+            val x = android.util.Xml.newPullParser()
+            x.setInput(input, null)
+            var id = ""
+            var start = 0L
+            var stop = 0L
+            while (x.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (x.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) continue
+                when (x.name) {
+                    "channel" -> {
+                        id = x.getAttributeValue(null, "id").orEmpty()
+                        byId[id.lowercase()]?.let { wanted[id] = it }
+                    }
+                    "display-name" -> {
+                        val name = x.nextText().trim().lowercase()
+                        if (id !in wanted) byName[name]?.let { wanted[id] = it }
+                    }
+                    "programme" -> {
+                        id = x.getAttributeValue(null, "channel").orEmpty()
+                        start = time(x.getAttributeValue(null, "start"))
+                        stop = time(x.getAttributeValue(null, "stop"))
+                    }
+                    "title" -> if (stop > now && start < now + 12 * 3600_000L) {
+                        val title = x.nextText()
+                        (wanted[id] ?: byId[id.lowercase()])?.forEach {
+                            out.getOrPut(it.url) { ArrayList() }.add(Show(start, stop, title))
+                        }
+                        stop = 0L
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clock(t: Long) = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(t))
 
     /** Downloads one playlist. If that fails, the last good copy of it is used. */
     private fun download(link: String): File? {
@@ -201,12 +287,14 @@ class IptvActivity : Activity(), Player.Listener {
         var name: String? = null
         var group = ""
         var logo = ""
+        var id = ""
         val headers = HashMap<String, String>()
         file.useLines { lines ->
             for (raw in lines) {
                 val line = raw.trim()
                 if (line.startsWith("#EXTINF")) {
                     group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
+                    id = Regex("tvg-id=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
                     logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1).orEmpty()
                     name = line.substring(line.indexOf(',', line.lastIndexOf('"') + 1) + 1).trim()
                 } else if (line.startsWith("#EXTVLCOPT:http-user-agent=")) {
@@ -214,7 +302,7 @@ class IptvActivity : Activity(), Player.Listener {
                 } else if (line.startsWith("#EXTVLCOPT:http-referrer=")) {
                     headers["Referer"] = line.substringAfter('=')
                 } else if (line.isNotEmpty() && !line.startsWith("#")) {
-                    name?.let { out.add(Channel(it, line, group, logo, HashMap(headers))); headers.clear() }
+                    name?.let { out.add(Channel(it, line, group, logo, HashMap(headers), id)); headers.clear() }
                     name = null
                 }
             }
@@ -272,6 +360,8 @@ class IptvActivity : Activity(), Player.Listener {
         }
         badges.removeAllViews()
         cards.removeAllViews()
+        if (ch?.url != lit) { unlit = lit; lit = ch?.url } else unlit = null
+        moved = unlit != null
         if (settings || ch == null) {
             val hint = if (settings || all.isEmpty()) "Press OK to manage playlists" else "Hold OK on a channel to add it here"
             cards.addView(text(hint, 15f))
@@ -280,6 +370,14 @@ class IptvActivity : Activity(), Player.Listener {
         badges.addView(pill("LIVE", 0xFFE5383B.toInt()), gap())
         if (ch.group.isNotEmpty()) badges.addView(pill(ch.group, 0x33FFFFFF), gap())
         if (ch.url == playing?.url && quality.isNotEmpty()) badges.addView(pill(quality, 0x33FFFFFF), gap())
+        val time = System.currentTimeMillis()
+        guide[ch.url]?.firstOrNull { time >= it.start && time < it.stop }?.let {
+            val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+            bar.progress = ((time - it.start) * 100 / (it.stop - it.start)).toInt()
+            bar.progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            badges.addView(text("${it.title}  ${clock(it.start)} – ${clock(it.stop)}", 13f).apply { maxWidth = dp(360) }, gap())
+            badges.addView(bar, LinearLayout.LayoutParams(dp(120), -2))
+        }
         val top = maxOf(0, minOf(pick - 2, channels.size - 5))
         for (i in top until minOf(channels.size, top + 5)) row(i)
     }
@@ -294,7 +392,6 @@ class IptvActivity : Activity(), Player.Listener {
             background = round(if (focus) Color.WHITE else 0x2EFFFFFF)
         }
         fun label(s: String) = text(s, 15f).apply { setTextColor(ink) }
-        line.addView(label("${numbers[ch.url] ?: i + 1}"), LinearLayout.LayoutParams(dp(48), -2))
         val box = FrameLayout(this)
         val initials = label(ch.name.take(3).uppercase()).apply { gravity = Gravity.CENTER }
         val img = ImageView(this)
@@ -302,17 +399,32 @@ class IptvActivity : Activity(), Player.Listener {
         box.addView(img, FrameLayout.LayoutParams(-1, -1))
         logo(ch.logo, img, initials)
         line.addView(box, LinearLayout.LayoutParams(dp(56), dp(30)).apply { rightMargin = dp(16) })
-        line.addView(label(ch.name), LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(label("${numbers[ch.url] ?: i + 1}"), LinearLayout.LayoutParams(dp(44), -2))
+        line.addView(label(ch.name), LinearLayout.LayoutParams(dp(180), -2))
+        val time = System.currentTimeMillis()
+        val shows = guide[ch.url].orEmpty().filter { it.stop > time }.take(2)
+        val first = shows.firstOrNull()
+        line.addView(label(if (first == null) "No guide data" else if (first.start <= time) first.title else "${clock(first.start)}  ${first.title}"),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(12) })
+        line.addView(label(shows.getOrNull(1)?.let { "${clock(it.start)}  ${it.title}" }.orEmpty()).apply { alpha = 0.6f },
+            LinearLayout.LayoutParams(0, -2, 1f))
         if (ch.url in favs) line.addView(label("★"))
         if (ch.url == playing?.url) line.addView(label("  ▶ Now"))
         line.setOnClickListener { pick = i; if (i != current || ch.url != playing?.url) play(i); hidePanel() }
         line.setOnLongClickListener { pick = i; favorite(); true }
         cards.addView(line, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(6) })
-        if (focus) {
-            line.elevation = dp(10).toFloat()
-            line.animate().scaleX(1.02f).scaleY(1.08f).setDuration(180)
-                .setInterpolator(android.view.animation.OvershootInterpolator()).start()
+        // The highlight fades onto the new channel and off the one you left
+        val left = moved && ch.url == unlit
+        if (moved && (focus || left)) {
+            val from = round(if (focus) 0x2EFFFFFF else Color.WHITE)
+            val to = round(if (focus) Color.WHITE else 0x2EFFFFFF)
+            line.background = android.graphics.drawable.TransitionDrawable(arrayOf(from, to))
+                .apply { isCrossFadeEnabled = true; startTransition(220) }
         }
+        if (focus) line.elevation = dp(10).toFloat()
+        if (left) { line.scaleX = 1.02f; line.scaleY = 1.08f; line.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }
+        if (focus && moved) line.animate().scaleX(1.02f).scaleY(1.08f).setDuration(220).start()
+        else if (focus) { line.scaleX = 1.02f; line.scaleY = 1.08f }
     }
 
     private fun favorite() {
@@ -325,15 +437,26 @@ class IptvActivity : Activity(), Player.Listener {
 
     private fun showPanel() {
         pick = maxOf(current, 0)
+        val opening = !shown()
+        closing = false
+        panel.animate().cancel()
+        if (panel.visibility != View.VISIBLE) panel.alpha = 0f
         panel.visibility = View.VISIBLE
         render()
+        if (opening) panel.animate().alpha(1f).setDuration(250).start()
         wake()
     }
 
     private fun hidePanel() {
         if (group == groups.size || channels.isEmpty()) selectGroup(1)
-        panel.visibility = View.GONE
+        if (!shown()) return
+        closing = true
+        panel.animate().cancel()
+        panel.animate().alpha(0f).setDuration(350)
+            .withEndAction { if (closing) panel.visibility = View.GONE }.start()
     }
+
+    private fun shown() = panel.visibility == View.VISIBLE && !closing
 
     /** The guide fades out of the way after a while without a key or touch. */
     private fun wake() {
@@ -384,11 +507,16 @@ class IptvActivity : Activity(), Player.Listener {
                 list.addView(it)
             }
         }
+        val epg = EditText(this)
+        epg.setSingleLine()
+        epg.hint = "TV guide (XMLTV) link, optional"
+        epg.setText(prefs.getString("epg", ""))
+        list.addView(epg)
         val scroll = android.widget.ScrollView(this).apply { addView(list) }
         AlertDialog.Builder(this).setTitle("M3U playlists (the first one wins)").setView(scroll)
             .setPositiveButton("Load") { _, _ ->
                 val links = boxes.map { it.text.toString().trim() }.filter { it.isNotEmpty() }
-                prefs.edit().putString("url", links.joinToString("\n")).remove("last").apply()
+                prefs.edit().putString("url", links.joinToString("\n")).putString("epg", epg.text.toString().trim()).remove("last").apply()
                 cache.delete()
                 current = -1
                 playing = null
@@ -459,7 +587,7 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val hidden = panel.visibility != View.VISIBLE
+        val hidden = !shown()
         val key = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
         val ok = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
@@ -502,7 +630,7 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     private fun toggleMenu() {
-        if (panel.visibility != View.VISIBLE) showPanel()
+        if (!shown()) showPanel()
         else if (playing != null) hidePanel()
     }
 
@@ -514,7 +642,7 @@ class IptvActivity : Activity(), Player.Listener {
         if (ev.action == android.view.MotionEvent.ACTION_DOWN) { downX = ev.x; downY = ev.y; wake() }
         val dx = ev.x - downX
         val dy = ev.y - downY
-        if (ev.action == android.view.MotionEvent.ACTION_UP && panel.visibility == View.VISIBLE &&
+        if (ev.action == android.view.MotionEvent.ACTION_UP && shown() &&
             maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) > dp(60)) {
             ev.action = android.view.MotionEvent.ACTION_CANCEL
             super.dispatchTouchEvent(ev)
@@ -545,7 +673,7 @@ class IptvActivity : Activity(), Player.Listener {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (panel.visibility == View.VISIBLE && playing != null) { hidePanel(); return }
+        if (shown() && playing != null) { hidePanel(); return }
         val now = System.currentTimeMillis()
         if (now - lastBack < 2000) finish() else toast("Back again to exit")
         lastBack = now
