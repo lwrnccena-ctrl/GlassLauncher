@@ -1,6 +1,9 @@
-# Glass 2.17.3
+# Glass 2.18.0
 
 ## New in this version
+- Import an M3U file into Live TV from "⚙ Playlists".
+
+## New in 2.17.3
 - A loading channel shows its logo, or its name in large white letters.
 - A small white play icon marks the channel that is playing.
 - Live TV uses your imported font, with no black boxes behind messages.

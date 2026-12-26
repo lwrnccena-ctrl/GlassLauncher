@@ -255,6 +255,8 @@ class IptvActivity : Activity(), Player.Listener {
 
     /** Downloads one playlist. If that fails, the last good copy of it is used. */
     private fun download(link: String): File? {
+        // An imported file is already on the TV
+        if (link.startsWith("/")) return File(link).takeIf { it.exists() }
         val saved = File(filesDir, "list_${link.hashCode()}.m3u")
         runCatching {
             val tmp = File(filesDir, saved.name + ".tmp")
@@ -565,18 +567,68 @@ class IptvActivity : Activity(), Player.Listener {
         val dialog = AlertDialog.Builder(this).setTitle("M3U playlists (the first one wins)").setView(scroll)
             .setPositiveButton("Load") { _, _ ->
                 val links = boxes.map { it.text.toString().trim() }.filter { it.isNotEmpty() }
-                prefs.edit().putString("url", links.joinToString("\n")).putString("epg", epg.text.toString().trim()).remove("last").apply()
-                cache.delete()
-                current = -1
-                playing = null
-                player?.stop()
-                player?.clearMediaItems()
-                show(emptyList())
-                load()
+                prefs.edit().putString("epg", epg.text.toString().trim()).apply()
+                usePlaylists(links)
+            }
+            .setNeutralButton("Import file") { _, _ ->
+                // Keep what was typed before leaving the dialog
+                val links = boxes.map { it.text.toString().trim() }.filter { it.isNotEmpty() }
+                prefs.edit().putString("url", links.joinToString("\n")).putString("epg", epg.text.toString().trim()).apply()
+                pickFile()
             }
             .setNegativeButton("Cancel", null)
             .show()
         dialog.window?.decorView?.let { fontify(it) }
+    }
+
+    private fun usePlaylists(links: List<String>) {
+        prefs.edit().putString("url", links.joinToString("\n")).remove("last").apply()
+        cache.delete()
+        current = -1
+        playing = null
+        player?.stop()
+        player?.clearMediaItems()
+        show(emptyList())
+        load()
+    }
+
+    private fun pickFile() {
+        val pick = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+            .setType("*/*").addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        runCatching { startActivityForResult(android.content.Intent.createChooser(pick, "Choose an M3U file"), 7) }
+            .onFailure { pickFromFolders() }
+    }
+
+    /** For TVs without a file picker: M3U files in Download or Glass. */
+    private fun pickFromFolders() {
+        val home = android.os.Environment.getExternalStorageDirectory()
+        val files = listOf("Download", "Glass").flatMap { File(home, it).listFiles().orEmpty().toList() }
+            .filter { it.extension.lowercase() in setOf("m3u", "m3u8") }
+        if (files.isEmpty()) { toast("No M3U file found. Install a file manager, then try again."); return }
+        AlertDialog.Builder(this).setTitle("Choose an M3U file")
+            .setItems(files.map { it.name }.toTypedArray()) { _, i -> importFile(files[i].name) { files[i].inputStream() } }
+            .show()
+    }
+
+    private fun importFile(name: String, open: () -> java.io.InputStream) {
+        val target = File(filesDir, "import_" + name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        val ok = runCatching {
+            open().use { input -> target.outputStream().use { input.copyTo(it) } }
+            parse(target).isNotEmpty()
+        }.getOrDefault(false)
+        if (!ok) { target.delete(); toast("That file has no channels"); return }
+        val old = prefs.getString("url", "").orEmpty().split("\n").filter { it.isNotBlank() }
+        usePlaylists((old + target.path).distinct())
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != 7 || resultCode != RESULT_OK || uri == null) return
+        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "playlist.m3u"
+        importFile(name) { contentResolver.openInputStream(uri)!! }
     }
 
     private fun play(i: Int) {
