@@ -1,6 +1,12 @@
-# Glass 2.15.1
+# Glass 2.16.0
 
-## Fixed in this version
+## New in this version
+- Live TV can load more than one M3U playlist.
+- A channel already in an earlier playlist is not added again from a later one.
+- With Favorites row on, your pinned apps fill the first two rows.
+- The rest of your apps are in a new "More apps" section below Live TV channels.
+
+## Fixed in 2.15.1
 - Pressing Up or Down on the Software Update page no longer crashes Glass.
 
 ## New in 2.15

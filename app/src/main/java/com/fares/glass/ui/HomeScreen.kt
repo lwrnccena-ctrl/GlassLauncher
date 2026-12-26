@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.fares.glass.R
 import com.fares.glass.data.AppEntry
@@ -205,7 +206,7 @@ fun HomeScreen(
     // With Favorites row on, the apps pinned from the long-press menu come first, so they fill the dock.
     val shown: List<AppEntry> = if (DockSettings.favorites && DockSettings.pinned.isNotEmpty()) {
         val byPkg = repo.apps.associateBy { it.pkg }
-        val front = DockSettings.pinned.mapNotNull { byPkg[it] }.take(Metrics.COLS)
+        val front = DockSettings.pinned.mapNotNull { byPkg[it] }.take(Metrics.COLS * 2)
         front + repo.apps.filter { a -> front.none { it.pkg == a.pkg } }
     } else repo.apps
     // Folders: their apps are replaced by one folder tile, at the place of the first one.
@@ -407,8 +408,13 @@ fun HomeScreen(
     val mediaContext = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(row) { if (row == 0) MediaRows.load(mediaContext) }
     // Continue watching and Recommended sit under the last app row and share the grid's scroll.
-    val mediaTop = (topRowY + Metrics.Pitch * ((apps.size + Metrics.COLS - 1) / Metrics.COLS)).value
-    val gridTarget = if (row == 0) 0f else (topRowY + Metrics.Pitch * row - Metrics.GridRowY).value
+    // The first two app rows are the favorites. The media rows follow them, then "More apps".
+    val split = Metrics.COLS * 2
+    val moreApps = apps.size > split
+    val mediaTop = (topRowY + Metrics.Pitch * minOf(2, (apps.size + Metrics.COLS - 1) / Metrics.COLS)).value
+    val mediaHeight = (Metrics.TileH.value + 84f) * MediaRows.rowCount
+    fun gridY(r: Int): Float = (topRowY + Metrics.Pitch * r).value + if (r >= 2) mediaHeight + 40f else 0f
+    val gridTarget = if (row == 0) 0f else gridY(row) - Metrics.GridRowY.value
     val scrollTarget = if (MediaRows.row < 0) gridTarget
         else maxOf(gridTarget, mediaTop + (Metrics.TileH.value + 84f) * (MediaRows.row + 1) - (screenHeightDp - 12f))
     val scroll = animateFloatAsState(scrollTarget, spring(dampingRatio = 1f, stiffness = 210f), label = "scroll")
@@ -532,7 +538,7 @@ fun HomeScreen(
     val menu = menuItemsFor(menuKeys, DockSettings.isPinned(focused?.pkg), DockSettings.isLocked(focused?.pkg))
 
     fun tileX(i: Int) = Metrics.RowStart + (Metrics.TileW + Metrics.Gap) * (i % Metrics.COLS)
-    fun tileY(i: Int) = (topRowY + Metrics.Pitch * (i / Metrics.COLS)).value - scrollTarget
+    fun tileY(i: Int) = gridY(i / Metrics.COLS) - scrollTarget
 
     // ---- PIN dialog (app lock) ----
     var pinMode by remember { mutableStateOf<PinMode?>(null) }
@@ -1058,7 +1064,7 @@ fun HomeScreen(
             if (handled) return true
         }
 
-        if (state.mode == Mode.Browse && MediaRows.onKey(mediaContext, e, state.row >= (apps.size - 1) / Metrics.COLS)) return true
+        if (state.mode == Mode.Browse && MediaRows.onKey(mediaContext, e, state, apps.size)) return true
         when (e.keyCode) {
             AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
             AndroidKey.KEYCODE_BUTTON_A -> {
@@ -1573,12 +1579,19 @@ fun HomeScreen(
                     .offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) }
                     .graphicsLayer { alpha = folderFade.value * (if (MediaRows.row >= 0) 1f else lowerRows) })
             }
+            if (moreApps && !widgetsOpen) {
+                androidx.compose.foundation.text.BasicText("More apps",
+                    Modifier.offset { androidx.compose.ui.unit.IntOffset(Metrics.RowStart.roundToPx(), (mediaTop + mediaHeight - scroll.value).dp.roundToPx()) }
+                        .graphicsLayer { alpha = folderFade.value * lowerRows },
+                    style = androidx.compose.ui.text.TextStyle(androidx.compose.ui.graphics.Color.White, 22.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontFamily = Typo.family))
+            }
             apps.forEachIndexed { i, entry ->
                 if (i / Metrics.COLS in visibleRows) key(entry.pkg) {
                     // When an app is moved or hidden, the others slide to their new place.
                     val slide = spring<Float>(dampingRatio = 0.85f, stiffness = 320f)
                     val x by animateFloatAsState(tileX(i).value, slide, label = "x")
-                    val baseY by animateFloatAsState((topRowY + Metrics.Pitch * (i / Metrics.COLS)).value, slide, label = "y")
+                    val baseY by animateFloatAsState(gridY(i / Metrics.COLS), slide, label = "y")
                     AppTile(
                         entry = entry,
                         visual = repo.visuals[entry.pkg],
@@ -1639,7 +1652,7 @@ fun HomeScreen(
                                 val r = i / Metrics.COLS
                                 if (r in (row - 1)..(row + 3)) {
                                     val x = tileX(i).toPx()
-                                    val y = ((topRowY + Metrics.Pitch * r).value - scroll.value).dp.toPx() +
+                                    val y = (gridY(r) - scroll.value).dp.toPx() +
                                         (if (r == 0) slide else 0f)
                                     out.add(
                                         RainSurface(

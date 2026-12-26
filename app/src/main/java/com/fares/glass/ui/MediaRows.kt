@@ -53,6 +53,7 @@ object MediaRows {
     private var playlistStamp = 0L
     private var rows by mutableStateOf(listOf<Pair<String, List<Card>>>())
     var row by mutableStateOf(-1); private set
+    val rowCount get() = rows.size
     private var col by mutableStateOf(0)
     /** The card last selected in each row, by row name. */
     private val places = HashMap<String, Int>()
@@ -283,13 +284,21 @@ object MediaRows {
         }.onFailure { android.widget.Toast.makeText(c, "Can\u2019t open this", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
-    /** Down from the dock opens the panel; Down past the last row carries on to the apps. */
-    fun onKey(c: Context, e: KeyEvent, onDock: Boolean): Boolean {
+    /** The media rows sit between the two favorite app rows and "More apps". */
+    fun onKey(c: Context, e: KeyEvent, state: HomeState, count: Int): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (row < 0) {
-            if (!onDock || rows.isEmpty() || e.keyCode != KeyEvent.KEYCODE_DPAD_DOWN) return false
-            if (down) focus(0)
-            return true
+            if (rows.isEmpty() || count == 0) return false
+            val lastFavorite = minOf(1, (count - 1) / Metrics.COLS)
+            if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && state.row == lastFavorite) {
+                if (down) focus(0)
+                return true
+            }
+            if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && state.row == 2) {
+                if (down) { state.focus -= Metrics.COLS; focus(rows.lastIndex) }
+                return true
+            }
+            return false
         }
         val cards = rows.getOrNull(row)?.second ?: run { row = -1; return false }
         when (e.keyCode) {
@@ -301,6 +310,11 @@ object MediaRows {
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (down && row < rows.lastIndex) { keep(row); focus(row + 1) }
+                else if (down && count > Metrics.COLS * 2) {
+                    keep(row)
+                    row = -1
+                    state.focus = minOf(count - 1, Metrics.COLS * 2 + state.focus % Metrics.COLS)
+                }
             }
             KeyEvent.KEYCODE_BACK -> if (!down) { keep(row); row = -1 }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let { keep(row); row = -1; open(c, it) }

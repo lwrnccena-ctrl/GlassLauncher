@@ -117,17 +117,62 @@ class IptvActivity : Activity(), Player.Listener {
                 runOnUiThread { if (id == loads) show(old) }
             }
             val found = runCatching {
-                val tmp = File(filesDir, "iptv.tmp")
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 15000
-                c.readTimeout = 30000
-                c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                parse(tmp).also { if (it.isNotEmpty() && id == loads) tmp.renameTo(cache) }
+                val files = url.split("\n").filter { it.isNotBlank() }.mapNotNull { download(it.trim()) }
+                val tmp = File(filesDir, "iptv$id.tmp")
+                merge(files, tmp)
+                parse(tmp).also { if (it.isNotEmpty() && id == loads) tmp.renameTo(cache) else tmp.delete() }
             }.getOrDefault(emptyList())
             runOnUiThread {
                 if (id != loads || isDestroyed) return@runOnUiThread
                 if (found.isEmpty()) toast("Couldn't load playlist")
                 else if (found.map { it.url } != all.map { it.url }) show(found)
+            }
+        }
+    }
+
+    /** Downloads one playlist. If that fails, the last good copy of it is used. */
+    private fun download(link: String): File? {
+        val saved = File(filesDir, "list_${link.hashCode()}.m3u")
+        runCatching {
+            val tmp = File(filesDir, saved.name + ".tmp")
+            val c = URL(link).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            if (parse(tmp).isNotEmpty()) tmp.renameTo(saved) else tmp.delete()
+        }
+        return saved.takeIf { it.exists() }
+    }
+
+    /** Joins the playlists in order, leaving out channels whose name an earlier playlist already has. */
+    private fun merge(files: List<File>, out: File) {
+        val earlier = HashSet<String>()
+        out.bufferedWriter().use { w ->
+            w.appendLine("#EXTM3U")
+            for (file in files) {
+                val mine = HashSet<String>()
+                val block = ArrayList<String>()
+                var name: String? = null
+                file.useLines { lines ->
+                    for (raw in lines) {
+                        val line = raw.trim()
+                        if (line.isEmpty() || line.startsWith("#EXTM3U")) continue
+                        block.add(line)
+                        if (line.startsWith("#EXTINF")) {
+                            name = line.substring(line.indexOf(',', line.lastIndexOf('"') + 1) + 1)
+                                .trim().lowercase().replace(Regex("\\s+"), " ")
+                        } else if (!line.startsWith("#")) {
+                            val n = name
+                            if (n != null && n !in earlier) {
+                                block.forEach { w.appendLine(it) }
+                                mine.add(n)
+                            }
+                            block.clear()
+                            name = null
+                        }
+                    }
+                }
+                earlier.addAll(mine)
             }
         }
     }
@@ -180,7 +225,7 @@ class IptvActivity : Activity(), Player.Listener {
     private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat() }
 
     private fun render() {
-        val names = groups + "⚙ Playlist"
+        val names = groups + "⚙ Playlists"
         if (onTabs && all.isEmpty()) group = names.size - 1
         tabs.removeAllViews()
         for (i in maxOf(0, group - 2) until minOf(names.size, maxOf(0, group - 2) + 5)) {
@@ -244,13 +289,21 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     private fun askUrl() {
-        val box = EditText(this)
-        box.setSingleLine()
-        box.hint = "http://…/playlist.m3u"
-        box.setText(prefs.getString("url", ""))
-        AlertDialog.Builder(this).setTitle("M3U playlist link").setView(box)
+        val old = prefs.getString("url", "").orEmpty().split("\n").filter { it.isNotBlank() }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
+        val boxes = List(maxOf(5, old.size)) { i ->
+            EditText(this).also {
+                it.setSingleLine()
+                it.hint = "Playlist ${i + 1}: http://…/playlist.m3u"
+                it.setText(old.getOrNull(i).orEmpty())
+                list.addView(it)
+            }
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(list) }
+        AlertDialog.Builder(this).setTitle("M3U playlists (the first one wins)").setView(scroll)
             .setPositiveButton("Load") { _, _ ->
-                prefs.edit().putString("url", box.text.toString().trim()).remove("last").apply()
+                val links = boxes.map { it.text.toString().trim() }.filter { it.isNotEmpty() }
+                prefs.edit().putString("url", links.joinToString("\n")).remove("last").apply()
                 cache.delete()
                 current = -1
                 player?.stop()
