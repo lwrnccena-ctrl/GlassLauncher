@@ -120,7 +120,7 @@ private fun NoticeCard(n: Notice, now: Long, count: Int) {
             .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
             .pointerInput(n.id) {
                 detectTapGestures {
-                    else Notices.remove(n.id)
+                    if (!n.isUpdate) Notices.remove(n.id)
                 }
             }
             .padding(horizontal = 10.dp, vertical = 8.dp),

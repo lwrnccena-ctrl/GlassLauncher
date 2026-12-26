@@ -1907,7 +1907,6 @@ class ControlCenter(
         }
     }
 
-    @Composable
     /** Notifications from the last five minutes, newest first. OK clears the selected one. */
     @Composable
     private fun NotificationLog(modifier: Modifier) {
@@ -2056,6 +2055,7 @@ class ControlCenter(
         }
     }
 
+    @Composable
     private fun focusAmount(focused: Boolean) =
         animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = 650f), label = "focus").value
 
