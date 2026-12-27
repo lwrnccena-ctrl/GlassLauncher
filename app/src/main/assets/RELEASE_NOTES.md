@@ -1,4 +1,4 @@
-# Glass 2.22.7
+# Glass 2.22.8
 
 ## New in this version
 - Family chat shows photos and GIFs and plays videos and voice messages.
