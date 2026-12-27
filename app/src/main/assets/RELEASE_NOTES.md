@@ -1,6 +1,12 @@
-# Glass 2.18.8
+# Glass 2.18.10
 
 ## New in this version
+- Choose the Live TV video quality under Playlists.
+
+## New in 2.18.9
+- Live TV returns to higher quality sooner after your internet recovers.
+
+## New in 2.18.8
 - Live TV fetches TV guides by itself for the countries in your playlist, where a public guide exists.
 - Typing a channel number and pressing OK no longer opens the channel list.
 - Software Update stays open so you can press Install now.

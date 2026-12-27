@@ -34,6 +34,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
@@ -154,8 +157,13 @@ class IptvActivity : Activity(), Player.Listener {
 
     override fun onStart() {
         super.onStart()
-        player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http).setDrmSessionManagerProvider(drm())).build().also {
+        // Go back up to HD soon after the internet recovers: judge speed on newer downloads
+        // and need 4 s (not 10 s) of buffer, since live streams rarely hold much
+        val quality = DefaultTrackSelector(this, AdaptiveTrackSelection.Factory(4000, 25000, 25000, 0.75f))
+        val speed = DefaultBandwidthMeter.Builder(this).setSlidingWindowMaxWeight(800).build()
+        player = ExoPlayer.Builder(this).setTrackSelector(quality).setBandwidthMeter(speed).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http).setDrmSessionManagerProvider(drm())).build().also {
             it.setAudioAttributes(AudioAttributes.DEFAULT, true)
+            applyQuality(it)
             it.addListener(this)
             it.setVideoSurfaceView(surface)
         }
@@ -517,6 +525,28 @@ class IptvActivity : Activity(), Player.Listener {
         hidePanel()
     }
 
+    private val qualities = arrayOf("Auto", "Highest", "Up to 1080p", "Up to 720p", "Up to 480p", "Up to 360p")
+
+    /** Applies the saved choice. A stream with nothing that small still plays. */
+    private fun applyQuality(p: ExoPlayer) {
+        val choice = getSharedPreferences("iptv", MODE_PRIVATE).getInt("quality", 0)
+        val height = intArrayOf(Int.MAX_VALUE, Int.MAX_VALUE, 1080, 720, 480, 360).getOrElse(choice) { Int.MAX_VALUE }
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, height)
+            .setForceHighestSupportedBitrate(choice == 1)
+            .build()
+    }
+
+    private fun askQuality() {
+        val prefs = getSharedPreferences("iptv", MODE_PRIVATE)
+        AlertDialog.Builder(this).setTitle("Video quality")
+            .setSingleChoiceItems(qualities, prefs.getInt("quality", 0)) { dialog, which ->
+                prefs.edit().putInt("quality", which).apply()
+                player?.let { applyQuality(it) }
+                dialog.dismiss()
+            }.show()
+    }
+
     private fun favorite() {
         val url = channels.getOrNull(pick)?.url ?: return
         favs = if (url in favs) favs - url else favs + url
@@ -619,6 +649,7 @@ class IptvActivity : Activity(), Player.Listener {
     private fun askUrl() {
         val old = prefs.getString("url", "").orEmpty().split("\n").filter { it.isNotBlank() }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
+        list.addView(android.widget.Button(this).apply { text = "Video quality"; setOnClickListener { askQuality() } })
         val boxes = List(maxOf(5, old.size)) { i ->
             EditText(this).also {
                 it.setSingleLine()
@@ -817,6 +848,7 @@ class IptvActivity : Activity(), Player.Listener {
         val dn = key == KeyEvent.KEYCODE_DPAD_DOWN
         val left = key == KeyEvent.KEYCODE_DPAD_LEFT
         val right = key == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (key == KeyEvent.KEYCODE_MENU) { if (down && event.repeatCount == 0) askQuality(); return true }
         val digit = when (key) {
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> key - KeyEvent.KEYCODE_0
             in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> key - KeyEvent.KEYCODE_NUMPAD_0
