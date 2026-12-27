@@ -93,6 +93,7 @@ object AdbController {
     fun localIp(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }
+            .sortedBy { if (it.name.startsWith("wlan") || it.name.startsWith("eth")) 0 else 1 }
             .flatMap { it.inetAddresses.toList() }
             .firstOrNull { it is Inet4Address }?.hostAddress
     }.getOrNull()

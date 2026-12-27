@@ -876,6 +876,9 @@ class ControlCenter(
             SetRow("2. USB debugging", if (devSetting(Settings.Global.ADB_ENABLED)) "On" else "Turn on") {
                 openSystem(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
             },
+            SetRow("Connect by IP address", AdbController.localIp() ?: "No network") {
+                onOpen(Intent(context, com.fares.glass.AdbIpActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
             SetRow("Secure settings", state(adbSecure())) { adbRun(AdbController.CMD_WRITE_SECURE) },
             SetRow("Media listener", state(adbListener())) { adbRun(AdbController.CMD_MEDIA_LISTENER) },
             SetRow("Location", state(adbLocation())) { adbRun(AdbController.CMD_LOCATION) },

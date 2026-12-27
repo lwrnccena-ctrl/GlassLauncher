@@ -1,6 +1,9 @@
-# Glass 2.22.4
+# Glass 2.22.5
 
 ## New in this version
+- ADB settings: Connect by IP address, with your Wi-Fi address filled in.
+
+## New in 2.22.4
 - Family chat has a new light, bubble-style look and uses your imported font.
 
 ## New in 2.22.3
