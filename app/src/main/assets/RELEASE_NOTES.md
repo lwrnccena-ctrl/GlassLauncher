@@ -1,6 +1,9 @@
-# Glass 2.22.3
+# Glass 2.22.4
 
 ## New in this version
+- Family chat has a new light, bubble-style look and uses your imported font.
+
+## New in 2.22.3
 - Family chat opens in landscape, finds your server more reliably and skips read-only rooms.
 
 ## New in 2.22.0

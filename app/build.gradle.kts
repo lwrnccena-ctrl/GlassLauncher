@@ -12,8 +12,8 @@ android {
         // Fire TV Stick 4K (1st gen): Fire OS 6 = Android 7.1 (API 25).
         minSdk = 25
         targetSdk = 36
-        versionCode = 187
-        versionName = "2.22.3"
+        versionCode = 188
+        versionName = "2.22.4"
     }
 
     signingConfigs {

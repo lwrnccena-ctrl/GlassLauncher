@@ -15,6 +15,13 @@ class FamilyVoiceView(context: Context, private val voice: FamilyChat.Voice) : V
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val icon = Path()
+
+    init {
+        runCatching {
+            com.fares.glass.ui.Typo.imported(context).takeIf { it.exists() }
+                ?.let { paint.typeface = android.graphics.Typeface.createFromFile(it) }
+        }
+    }
     private val time =
         if (voice.sentAt > 0) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(voice.sentAt)) else ""
     private val tick = object : Runnable {

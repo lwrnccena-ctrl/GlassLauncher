@@ -3,6 +3,8 @@ package com.fares.glass
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Typeface
+import com.fares.glass.ui.Typo
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
@@ -25,7 +27,17 @@ import kotlin.math.sqrt
 
 /** The Family chat tile: signs in on first use, then shows the conversation. */
 class FamilyConvoActivity : Activity() {
-    private val green = Color.rgb(37, 184, 90)
+    private val green = Color.rgb(31, 143, 63)
+    private val blue = Color.rgb(10, 111, 224)
+    private val ink = Color.rgb(17, 17, 20)
+    private val muted = Color.rgb(95, 95, 102)
+    private val paper = Color.rgb(242, 241, 246)
+    private val grey = Color.rgb(227, 227, 232)
+    /** Your imported font, or the system one. */
+    private val face by lazy {
+        runCatching { Typo.imported(this).takeIf { it.exists() }?.let { Typeface.createFromFile(it) } }.getOrNull()
+            ?: Typeface.DEFAULT
+    }
     private lateinit var root: FrameLayout
     private lateinit var talk: LinearLayout
     private lateinit var scroll: ScrollView
@@ -36,8 +48,9 @@ class FamilyConvoActivity : Activity() {
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun label(value: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+    private fun label(value: String, size: Float, color: Int = ink) = TextView(this).apply {
         text = value
+        typeface = face
         textSize = size
         setTextColor(color)
     }
@@ -45,7 +58,7 @@ class FamilyConvoActivity : Activity() {
     private fun shape(color: Int, ring: Boolean = false) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = px(20).toFloat()
-        if (ring) setStroke(px(2), Color.WHITE)
+        if (ring) setStroke(px(3), if (color == blue) ink else blue)
     }
 
     private fun focusable(color: Int) = StateListDrawable().apply {
@@ -55,8 +68,9 @@ class FamilyConvoActivity : Activity() {
 
     private fun button(title: String, color: Int, action: () -> Unit) = Button(this).apply {
         text = title
+        typeface = face
         isAllCaps = false
-        setTextColor(Color.WHITE)
+        setTextColor(if (color == paper) blue else Color.WHITE)
         background = focusable(color)
         setOnClickListener { action() }
     }
@@ -64,17 +78,18 @@ class FamilyConvoActivity : Activity() {
     private fun field(hintText: String, type: Int) = EditText(this).apply {
         hint = hintText
         inputType = type
+        typeface = face
         isSingleLine = true
         textSize = 16f
-        setTextColor(Color.WHITE)
-        setHintTextColor(Color.GRAY)
-        background = focusable(Color.rgb(58, 58, 60))
+        setTextColor(ink)
+        setHintTextColor(muted)
+        background = focusable(Color.WHITE)
         setPadding(px(18), px(10), px(18), px(10))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(20, 20, 24)) }
+        root = FrameLayout(this).apply { setBackgroundColor(paper) }
         setContentView(root)
         if (FamilyChat.prefs(this).getString("token", null) == null) signIn() else chat()
     }
@@ -112,7 +127,7 @@ class FamilyConvoActivity : Activity() {
             page.addView(v, LinearLayout.LayoutParams(width, height).apply { topMargin = px(8) })
         put(ImageView(this).apply { setImageResource(R.drawable.ic_family_chat) }, px(72), px(72))
         put(label("Family chat", 26f).apply { gravity = Gravity.CENTER })
-        val status = label("Sign in with the TV's account", 14f, Color.LTGRAY).apply { gravity = Gravity.CENTER }
+        val status = label("Sign in with the TV's account", 14f, muted).apply { gravity = Gravity.CENTER }
         put(status)
         val server = field("Server", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         server.setText("matrix.org")
@@ -148,8 +163,11 @@ class FamilyConvoActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(48), px(24), px(48), px(20))
         }
-        page.addView(label("Family chat", 26f))
-        older = button("Load older messages", Color.rgb(45, 45, 50)) { load() }
+        page.addView(label("Family chat", 32f, blue))
+        page.addView(label("To: Family", 14f, muted))
+        page.addView(View(this).apply { setBackgroundColor(Color.rgb(212, 212, 218)) },
+            LinearLayout.LayoutParams(-1, px(1)).apply { topMargin = px(6) })
+        older = button("Load older messages", paper) { load() }
         page.addView(older, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
         talk = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM }
         scroll = ScrollView(this).apply { isFillViewport = true; isFocusable = false; addView(talk) }
@@ -175,7 +193,13 @@ class FamilyConvoActivity : Activity() {
         typed.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEND) send(); true }
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         bar.addView(typed, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = px(8) })
-        bar.addView(button("Send", green) { send() })
+        bar.addView(button("\u2191", green) { send() }.apply {
+            textSize = 22f
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Send"
+        }, LinearLayout.LayoutParams(px(48), px(48)))
         page.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
         root.addView(page)
         next = null
@@ -217,9 +241,10 @@ class FamilyConvoActivity : Activity() {
     private fun toBottom() = talk.post { scroll.smoothScrollTo(0, talk.height) }
 
     private fun bubble(text: String, mine: Boolean) = label(text, 16f).apply {
+        setTextColor(if (mine) Color.WHITE else ink)
         maxWidth = px(440)
         setPadding(px(14), px(8), px(14), px(8))
-        background = focusable(if (mine) green else Color.rgb(58, 58, 60))
+        background = focusable(if (mine) blue else grey)
         isFocusable = true
     }
 
@@ -228,7 +253,7 @@ class FamilyConvoActivity : Activity() {
         val side = if (m.mine) Gravity.END else Gravity.START
         val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = side }
         val when_ = android.text.format.DateUtils.getRelativeTimeSpanString(this, m.time)
-        row.addView(label("${if (m.mine) "You" else m.name} \u00B7 $when_", 11f, Color.GRAY))
+        row.addView(label("${if (m.mine) "You" else m.name} \u00B7 $when_", 11f, muted))
         val voice = m.voice
         val body: View = if (voice != null) FamilyVoiceView(this, voice).apply {
             setOnClickListener { FamilyVoice.toggle(applicationContext, voice.url) {} }
