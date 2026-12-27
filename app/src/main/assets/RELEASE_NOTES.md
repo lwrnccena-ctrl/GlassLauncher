@@ -1,6 +1,15 @@
-# Glass 2.20.0
+# Glass 2.22.0
 
 ## New in this version
+- Family chat has its own tile, with sign-in on first use and older messages.
+- Sent messages spring into the conversation.
+- Turn Messaging on or off under Settings, Apps & permissions.
+
+## New in 2.21.0
+- New ADB setup page under Settings, with one button to connect and allow permissions.
+- Android settings moved to the top of the Control Center, in place of ADB.
+
+## New in 2.20.0
 - The video wallpaper now plays your own video. The built-in video was removed.
 - Choose Celsius or Fahrenheit under Settings, Display & sound.
 - Live TV shows an animated channel number when you press Up or Down.

@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 data class AppEntry(val pkg: String, val activity: String, val label: String, val isTv: Boolean) {
     fun launchIntent(): Intent = Intent(Intent.ACTION_MAIN)
         .addCategory(if (isTv) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER)
-        .setClassName(pkg, activity)
+        .setClassName(pkg.substringBefore('#'), activity)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
 }
 
@@ -36,6 +36,8 @@ class AppRepository(context: Context) {
         private set
     val visuals = mutableStateMapOf<String, AppVisual>()
     var iptvOn by mutableStateOf(prefs.getBoolean("iptvOn", true))
+        private set
+    var messagingOn by mutableStateOf(com.fares.glass.FamilyChat.enabled(app))
         private set
     var hiddenCount by mutableIntStateOf(0)
         private set
@@ -105,10 +107,20 @@ class AppRepository(context: Context) {
             }
         }
         byPkg[app.packageName] = AppEntry(app.packageName, "com.fares.glass.IptvActivity", "Live TV", true)
+        // Built into Glass; "#" gives it its own key for order and hiding
+        val chat = app.packageName + "#chat"
+        byPkg[chat] = AppEntry(chat, "com.fares.glass.FamilyConvoActivity", "Family chat", true)
         return byPkg.values.toList()
     }
 
     private fun hidden(): Set<String> = prefs.getStringSet("hidden", emptySet()).orEmpty()
+
+    fun setMessaging(on: Boolean) {
+        messagingOn = on
+        com.fares.glass.FamilyChat.setEnabled(app, on)
+        publish()
+        for (e in apps) if (e.pkg !in visuals) runCatching { tiles.build(e) }.getOrNull()?.let { visuals[e.pkg] = it }
+    }
 
     fun setIptv(on: Boolean) {
         iptvOn = on
@@ -123,7 +135,7 @@ class AppRepository(context: Context) {
         // User order first; new apps go at the end, TV apps before mobile apps.
         apps = installed
             .sortedWith(compareBy<AppEntry>({ rank[it.pkg] ?: Int.MAX_VALUE }, { !it.isTv }, { it.label.lowercase() }))
-            .filter { it.pkg !in hidden && (iptvOn || it.pkg != app.packageName) }
+            .filter { it.pkg !in hidden && (iptvOn || it.pkg != app.packageName) && (messagingOn || !it.pkg.endsWith("#chat")) }
         hiddenCount = installed.count { it.pkg in hidden }
     }
 

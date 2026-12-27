@@ -637,7 +637,7 @@ class ControlCenter(
 
     /** The round buttons at the bottom. A null entry is the "Glass settings" button, which sits in the middle. */
     private val bottom: List<Section?> by lazy {
-        val base = shortcuts
+        val base = shortcuts.filter { it != Section.All } // Android settings is at the top now
         base.take(2) + listOf<Section?>(null) + base.drop(2).takeLast(2)
     }
 
@@ -772,10 +772,12 @@ class ControlCenter(
 
     private val UPDATE_PANE = 99
 
-    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "App cards", "System")
+    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "App cards", "System", "ADB setup")
+    private val FRONT_GROUPS = 7
+    private var adbFrom = 6
     private val groupHints = listOf("Look and layout", "Home button, overlay", "Wi-Fi, Bluetooth, Miracast",
         "Brightness, volume, dim", "Hidden apps, access", "Continue watching, Recommended",
-        "Update, ADB")
+        "Update, ADB", "Connect once to allow Glass")
 
     private fun subPage(open: () -> Unit) {
         open()
@@ -789,7 +791,7 @@ class ControlCenter(
     }
 
     private fun groupRows(g: Int): List<SetRow> {
-        fun adb(title: String) = SetRow(title, "Set up") { subPage { openAdb() } }
+        fun adb(title: String) = SetRow(title, "Set up") { openAdbSetup() }
         return when (g) {
             1 -> listOf(adb("Home button"), adb("Control Center overlay"), adb("Default launcher"), adb("Recent apps previews"))
             2 -> listOf(
@@ -805,6 +807,7 @@ class ControlCenter(
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
             4 -> listOf(
+                SetRow("Messaging", if (repo.messagingOn) "On" else "Off") { repo.setMessaging(!repo.messagingOn) },
                 SetRow("Hidden apps", "${repo.hiddenCount} hidden, OK shows all") { repo.unhideAll() },
                 adb("Secure settings"), adb("Media listener"), adb("Location"), adb("Brightness access"),
             )
@@ -817,10 +820,71 @@ class ControlCenter(
             )
             6 -> listOf(
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
-                SetRow("ADB connection", "") { subPage { openAdb() } },
+                SetRow("ADB connection", "") { openAdbSetup() },
             )
+            7 -> adbRows()
             else -> emptyList()
         }
+    }
+
+    private fun openAdbSetup() {
+        adbFrom = group
+        group = 7
+        groupRow = 0
+        adbTick++
+    }
+
+    private fun devSetting(name: String) =
+        Settings.Global.getInt(context.contentResolver, name, 0) == 1
+
+    private fun openSystem(action: String) {
+        val opened = runCatching { onOpen(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        if (!opened) open(Section.All)
+    }
+
+    /** One press: connect to ADB, then grant every permission Glass uses. */
+    private fun adbAllowAll() {
+        if (adbBusy) return
+        adbBusy = true
+        adbStatus = "Connecting\u2026 choose Always allow on the TV"
+        scope.launch {
+            var r = AdbController.connect(context)
+            adbConnected = r.ok
+            if (r.ok) {
+                adbStatus = "Allowing\u2026"
+                val failed = listOf(
+                    AdbController.CMD_WRITE_SECURE, AdbController.CMD_MEDIA_LISTENER,
+                    AdbController.CMD_LOCATION, AdbController.CMD_WRITE_SETTINGS,
+                ).count { !AdbController.run(context, it).ok }
+                adbStatus = if (failed == 0) "Done" else "$failed could not be allowed"
+            } else adbStatus = "Not connected. Check steps 1 and 2."
+            adbBusy = false
+            levels.refresh()
+            adbTick++
+        }
+    }
+
+    private fun adbRows(): List<SetRow> {
+        @Suppress("UNUSED_EXPRESSION") adbTick
+        fun state(done: Boolean, no: String = "Needed") = if (done) "Allowed" else no
+        return listOf(
+            SetRow("Connect and allow all", if (adbBusy) "Working\u2026" else "OK") { adbAllowAll() },
+            SetRow("1. Developer options", if (devSetting(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)) "On" else "Tap Build number 7 times") {
+                openSystem(if (devSetting(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)) Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
+                    else Settings.ACTION_DEVICE_INFO_SETTINGS)
+            },
+            SetRow("2. USB debugging", if (devSetting(Settings.Global.ADB_ENABLED)) "On" else "Turn on") {
+                openSystem(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            },
+            SetRow("Secure settings", state(adbSecure())) { adbRun(AdbController.CMD_WRITE_SECURE) },
+            SetRow("Media listener", state(adbListener())) { adbRun(AdbController.CMD_MEDIA_LISTENER) },
+            SetRow("Location", state(adbLocation())) { adbRun(AdbController.CMD_LOCATION) },
+            SetRow("Brightness", state(Settings.System.canWrite(context))) { adbRun(AdbController.CMD_WRITE_SETTINGS) },
+            SetRow("Default launcher", state(isDefaultHome(), "Set")) { adbRun(AdbController.CMD_DEFAULT_HOME) },
+            SetRow("Home button", state(AdbController.isAccessibilityOn(context, AdbController.HOME_SERVICE), "Enable")) { adbEnable(AdbController.HOME_SERVICE) },
+            SetRow("Recent apps previews", state(AdbController.isAccessibilityOn(context, AdbController.PREVIEW_SERVICE), "Enable")) { adbEnable(AdbController.PREVIEW_SERVICE) },
+            SetRow("Control Center overlay", state(AdbController.isAccessibilityOn(context, AdbController.OVERLAY_SERVICE), "Enable")) { adbEnable(AdbController.OVERLAY_SERVICE) },
+        )
     }
 
     private fun selectGroup() {
@@ -836,7 +900,7 @@ class ControlCenter(
 
     private fun moveGroup(dx: Int, dy: Int) {
         if (group < 0) {
-            if (dy != 0) frontRow = (frontRow + dy).coerceIn(0, groupNames.lastIndex)
+            if (dy != 0) frontRow = (frontRow + dy).coerceIn(0, FRONT_GROUPS - 1)
             else if (dx > 0) selectGroup()
             return
         }
@@ -1342,7 +1406,7 @@ class ControlCenter(
                 1 -> NowPlaying.togglePlayPause()
                 else -> NowPlaying.next()
             }
-            ADB_BTN -> openAdb()
+            ADB_BTN -> open(Section.All)
             else -> {
                 val s = bottom.getOrNull(index - FIRST_BOTTOM)
                 if (s == null) openGlassSettings() else open(s)
@@ -1657,6 +1721,7 @@ class ControlCenter(
                     CcPage.Main -> close()
                     CcPage.Personalization -> when {
                         group == 0 && personalZone == 1 -> personalZone = 0
+                        group == 7 -> { group = adbFrom; groupRow = 0 }
                         group >= 0 -> group = -1
                         else -> close()
                     }
@@ -1821,7 +1886,7 @@ class ControlCenter(
                     BasicText(time, style = txt(White, 28.sp, FontWeight.Bold).shade(clear))
                     BasicText(date, style = txt(White.copy(alpha = 0.7f), 13.sp, FontWeight.Medium).shade(clear))
                 }
-                RoundButton(Icons.Rounded.Terminal, index == ADB_BTN)
+                RoundButton(Icons.Rounded.Settings, index == ADB_BTN)
             }
             Spacer(Modifier.height(8.dp))
 
@@ -1919,7 +1984,7 @@ class ControlCenter(
             val k = index - FIRST_BOTTOM
             BasicText(
                 when {
-                    index == ADB_BTN -> "ADB"
+                    index == ADB_BTN -> str(Section.All.title)
                     index == CcMediaTile -> "Now playing"
                     k in bottom.indices -> {
                         val s = bottom[k]
@@ -2302,6 +2367,10 @@ class ControlCenter(
                     line(45f, 16f, 45f, 22f, 8f); line(45f, 68f, 45f, 74f, 8f); line(16f, 45f, 22f, 45f, 8f); line(68f, 45f, 74f, 45f, 8f)
                     line(25f, 25f, 29f, 29f, 8f); line(61f, 61f, 65f, 65f, 8f); line(25f, 65f, 29f, 61f, 8f); line(61f, 29f, 65f, 25f, 8f)
                 }
+                17 -> {
+                    block(17f, 22f, 56f, 46f, 9f, 5f)
+                    line(28f, 36f, 39f, 45f, 6f); line(39f, 45f, 28f, 54f, 6f); line(46f, 56f, 61f, 56f, 6f)
+                }
                 15 -> {
                     block(17f, 24f, 56f, 28f, 8f, 5f); line(30f, 43f, 52f, 43f, 4f)
                     block(17f, 59f, 16f, 12f, 4f); block(37f, 59f, 16f, 12f, 4f); block(57f, 59f, 16f, 12f, 4f)
@@ -2389,6 +2458,7 @@ class ControlCenter(
                                 } ?: ""
                                 group < 0 -> groupHints[frontRow]
                                 group == 0 -> about[personalCat]
+                                group == 7 -> adbStatus.ifEmpty { if (adbConnected) "Connected" else groupHints[7] }
                                 else -> groupHints[group]
                             }, Modifier.widthIn(max = 280.dp).height(64.dp),
                             style = txt(White.copy(alpha = 0.65f), 14.sp, FontWeight.Medium)
@@ -2414,16 +2484,16 @@ class ControlCenter(
                             val scroll = rememberScrollState()
                             val selected = if (g < 0) frontRow else groupRow
                             LaunchedEffect(selected, scroll.maxValue) {
-                                val count = if (g < 0) groupNames.size else groupRows(g).size
+                                val count = if (g < 0) FRONT_GROUPS else groupRows(g).size
                                 scroll.animateScrollTo(scroll.maxValue * selected / (count - 1).coerceAtLeast(1))
                             }
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, WifiBlue)
+                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, WifiBlue, Orange)
                                 if (g < 0) {
-                                    groupNames.forEachIndexed { i, name ->
+                                    groupNames.take(FRONT_GROUPS).forEachIndexed { i, name ->
                                         CategoryRow(tints[i], name, groupHints[i], frontRow == i, false)
                                     }
                                 } else {

@@ -140,6 +140,56 @@ object FamilyChat {
         return found.reversed()
     }
 
+    /** The Messaging switch in Settings. Kept apart from the account, which signing out clears. */
+    fun enabled(c: Context) = c.getSharedPreferences("family_settings", Context.MODE_PRIVATE).getBoolean("on", true)
+
+    fun setEnabled(c: Context, on: Boolean) {
+        c.getSharedPreferences("family_settings", Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
+        if (on) start(c)
+    }
+
+    class Line(val id: String, val name: String, val text: String, val mine: Boolean, val voice: Voice?, val time: Long)
+
+    /** Blocking. One batch of messages, oldest first, and where the older ones start (null = no more). */
+    fun page(c: Context, from: String?): Pair<List<Line>, String?> {
+        val p = prefs(c)
+        val token = p.getString("token", null) ?: throw IllegalStateException("Sign in first")
+        val base = p.getString("base", "") ?: ""
+        val room = p.getString("room", null) ?: call("$base/_matrix/client/v3/joined_rooms", token, null, "GET")
+            .getJSONArray("joined_rooms").optString(0).ifEmpty { throw IllegalStateException("No family room yet") }
+            .also { p.edit().putString("room", it).apply() }
+        val found = ArrayList<Line>()
+        var next = from
+        var tries = 0
+        // A batch can hold only joins and other events: keep going until there is something to show
+        do {
+            var url = "$base/_matrix/client/v3/rooms/" + URLEncoder.encode(room, "UTF-8") + "/messages?dir=b&limit=40"
+            next?.let { url += "&from=" + URLEncoder.encode(it, "UTF-8") }
+            val r = call(url, token, null, "GET")
+            val events = r.getJSONArray("chunk")
+            for (i in 0 until events.length()) {
+                val e = events.getJSONObject(i)
+                val content = e.optJSONObject("content")
+                val text = when (e.optString("type")) {
+                    "m.room.encrypted" -> "Encrypted message"
+                    "m.room.message" -> when (content?.optString("msgtype")) {
+                        "m.image" -> "Photo"
+                        "m.video" -> "Video"
+                        "m.audio" -> "Voice message"
+                        else -> content?.optString("body").orEmpty()
+                    }
+                    else -> ""
+                }
+                if (text.isBlank() || text.trim().equals("!ping", ignoreCase = true)) continue
+                val sender = e.optString("sender")
+                found.add(Line(e.optString("event_id"), sender.removePrefix("@").substringBefore(':'), text.take(2000),
+                    sender == p.getString("me", ""), voiceOf(e), e.optLong("origin_server_ts")))
+            }
+            next = if (events.length() == 0) null else r.optString("end").ifEmpty { null }
+        } while (found.isEmpty() && next != null && ++tries < 5)
+        return found.reversed() to next
+    }
+
     fun signOut(c: Context) {
         prefs(c).edit().clear().apply()
     }
@@ -147,13 +197,14 @@ object FamilyChat {
     @Synchronized
     fun start(context: Context) {
         val c = context.applicationContext
-        if (worker?.isAlive == true || prefs(c).getString("token", null) == null) return
+        if (!enabled(c) || worker?.isAlive == true || prefs(c).getString("token", null) == null) return
         worker = Thread {
             var since: String? = null
             var owner: String? = null
             while (true) {
                 val p = prefs(c)
                 val token = p.getString("token", null) ?: break
+                if (!enabled(c)) break
                 if (token != owner) {
                     owner = token
                     since = null
@@ -163,7 +214,7 @@ object FamilyChat {
                     // The first call only finds "now", so old messages don't pop up.
                     val query = since?.let { "timeout=30000&since=" + URLEncoder.encode(it, "UTF-8") } ?: "timeout=0"
                     val r = call("$base/_matrix/client/v3/sync?$query", token)
-                    if (since != null) show(c, r, p.getString("me", "") ?: "")
+                    if (since != null && enabled(c)) show(c, r, p.getString("me", "") ?: "")
                     since = r.getString("next_batch")
                 } catch (e: Exception) {
                     Thread.sleep(10_000)

@@ -552,7 +552,7 @@ class MainActivity : ComponentActivity() {
      * (the launcher drew its own, like the recent apps card growing to full screen).
      */
     private fun launch(entry: AppEntry, from: Rect?) {
-        if (entry.pkg != packageName) Recents.push(entry.pkg)
+        if (entry.pkg.substringBefore('#') != packageName) Recents.push(entry.pkg)
         val options = if (from != null && from.width() > 0) {
             ActivityOptions.makeScaleUpAnimation(window.decorView, from.left, from.top, from.width(), from.height())
         } else {
