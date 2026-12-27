@@ -1,6 +1,14 @@
-# Glass 2.18.6
+# Glass 2.18.8
 
 ## New in this version
+- Live TV fetches TV guides by itself for the countries in your playlist, where a public guide exists.
+- Typing a channel number and pressing OK no longer opens the channel list.
+- Software Update stays open so you can press Install now.
+
+## New in 2.18.7
+- Bug fixes.
+
+## New in 2.18.6
 - Bug fixes.
 
 ## New in 2.18.5

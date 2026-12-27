@@ -198,13 +198,29 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     /** Reads the XMLTV guide: the link you typed, plus any the playlists name. */
+    /** Countries come from ids like "CNN.us", plus the device's own country. The four most used are fetched. */
+    private fun countryGuides(list: List<Channel>): List<String> {
+        val found = list.mapNotNull {
+            Regex("\\.([a-z]{2})$").find(it.id.substringBefore('@').lowercase())?.groupValues?.get(1)
+        }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+        val home = java.util.Locale.getDefault().country.lowercase()
+        return (listOf(home) + found).filter { it.length == 2 }
+            .map { if (it == "uk") "GB" else it.uppercase() }.distinct().take(4)
+            .map { "https://epg.pw/xmltv/epg_$it.xml.gz" }
+    }
+
     private fun loadGuide() {
         val links = (prefs.getString("epg", "").orEmpty() + "\n" + prefs.getString("epgNamed", "").orEmpty())
-            .split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+            // Free public guides for the countries in the playlist, after your own links
+            .plus(countryGuides(all))
+            .distinct()
         val list = all
         thread {
             val found = HashMap<String, MutableList<Show>>()
-            for (link in links) runCatching {
+            for (link in links) {
+              val mine = HashMap<String, MutableList<Show>>()
+              runCatching {
                 val file = File(filesDir, "epg_${link.hashCode()}.xml")
                 if (System.currentTimeMillis() - file.lastModified() > 6 * 3600_000L) runCatching {
                     val tmp = File(filesDir, file.name + ".tmp")
@@ -214,7 +230,10 @@ class IptvActivity : Activity(), Player.Listener {
                     c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
                     tmp.renameTo(file)
                 }
-                readGuide(file, list, found)
+                readGuide(file, list, mine)
+              }
+              // The first guide that knows a channel wins, so shows are not listed twice
+              mine.forEach { (channel, shows) -> if (channel !in found) found[channel] = shows }
             }
             found.values.forEach { shows -> shows.sortBy { it.start } }
             runOnUiThread {
@@ -226,7 +245,10 @@ class IptvActivity : Activity(), Player.Listener {
 
     private fun readGuide(file: File, list: List<Channel>, out: HashMap<String, MutableList<Show>>) {
         val byId = list.filter { it.id.isNotEmpty() }.groupBy { it.id.lowercase() }
-        val byName = list.groupBy { it.name.lowercase() }
+        // "Animax HD" and "animax" are the same channel
+        fun plain(s: String) = s.lowercase().replace(Regex("[\\[(].*?[\\])]"), "")
+            .replace(Regex("[^\\p{L}\\p{N}+]"), "").replace(Regex("(fhd|hd|sd)$"), "")
+        val byName = list.filter { plain(it.name).isNotEmpty() }.groupBy { plain(it.name) }
         val wanted = HashMap<String, List<Channel>>()
         val now = System.currentTimeMillis()
         val format = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
@@ -249,7 +271,7 @@ class IptvActivity : Activity(), Player.Listener {
                         byId[id.lowercase()]?.let { wanted[id] = it }
                     }
                     "display-name" -> {
-                        val name = x.nextText().trim().lowercase()
+                        val name = plain(x.nextText())
                         if (id !in wanted) byName[name]?.let { wanted[id] = it }
                     }
                     "programme" -> {
