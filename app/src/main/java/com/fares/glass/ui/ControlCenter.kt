@@ -484,6 +484,10 @@ class ControlCenter(
         }.getOrDefault(emptyList())
     }
 
+    /** Software Update stays up while an update downloads or waits to be installed, so Install now is still there. */
+    val holdsUpdate: Boolean
+        get() = updatePage && com.fares.glass.UpdateChecker.let { it.progress >= 0 || it.file != null }
+
     fun openUpdate() {
         if (page != CcPage.Personalization) openPersonalization(0)
         group = 6

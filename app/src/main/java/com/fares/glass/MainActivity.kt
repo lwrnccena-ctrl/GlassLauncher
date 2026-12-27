@@ -285,7 +285,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         isForeground = false
         RecentsMotion.onPause()
-        if (home.mode == Mode.Control) cc.close()
+        if (home.mode == Mode.Control && !cc.holdsUpdate) cc.close()
     }
 
     override fun onNewIntent(intent: Intent) {

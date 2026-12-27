@@ -1,6 +1,9 @@
-# Glass 2.18.5
+# Glass 2.18.6
 
 ## New in this version
+- Bug fixes.
+
+## New in 2.18.5
 - Bug fixes.
 
 ## New in 2.18.4

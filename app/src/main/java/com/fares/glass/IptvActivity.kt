@@ -82,6 +82,7 @@ class IptvActivity : Activity(), Player.Listener {
     private var lastBack = 0L
     private var typed = ""
     private var swallowOk = false
+    private var jumpedAt = 0L
     private val jumper = Runnable { jump() }
     private val number by lazy {
         text("", 48f).apply {
@@ -488,7 +489,9 @@ class IptvActivity : Activity(), Player.Listener {
         if (channels.none { it.url == ch.url }) selectGroup(1)
         val i = channels.indexOfFirst { it.url == ch.url }
         pick = i
-        if (ch.url != playing?.url) play(i) else current = i
+        jumpedAt = android.os.SystemClock.elapsedRealtime()
+        // A new channel shows its logo or name while it loads; the current one shows its name
+        if (ch.url != playing?.url) play(i) else { current = i; toast(ch.name) }
         hidePanel()
     }
 
@@ -802,8 +805,10 @@ class IptvActivity : Activity(), Player.Listener {
             return true
         }
         // OK goes to the typed number at once; its key release is swallowed too
-        if (ok && (typed.isNotEmpty() || swallowOk)) {
-            if (down && typed.isNotEmpty()) { swallowOk = true; jump() }
+        // An OK just after the number already switched must not open the channel list
+        val late = down && hidden && android.os.SystemClock.elapsedRealtime() - jumpedAt < 3000
+        if ((ok || key == KeyEvent.KEYCODE_NUMPAD_ENTER) && (typed.isNotEmpty() || swallowOk || late)) {
+            if (down && (typed.isNotEmpty() || late)) { swallowOk = true; if (typed.isNotEmpty()) jump() }
             else if (!down) swallowOk = false
             return true
         }
