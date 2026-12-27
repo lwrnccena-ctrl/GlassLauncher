@@ -115,5 +115,4 @@
     <string name="wallpaper_dusk">Dusk</string>
     <string name="wallpaper_graphite">Graphite</string>
     <string name="wallpaper_photo">Photo</string>
-    <string name="glass_pairing_description" translatable="false">Reads the Wireless debugging pairing code so you don\'t have to type it.</string>
 </resources>

@@ -182,7 +182,6 @@ import com.fares.glass.gfx.McSettings
 import com.fares.glass.gfx.DepthSettings
 import com.fares.glass.gfx.Wallpapers
 import com.fares.glass.sys.AdbController
-import com.fares.glass.sys.PairingService
 import com.fares.glass.sys.BluetoothController
 import com.fares.glass.sys.BtKind
 import com.fares.glass.sys.DimOverlay
@@ -876,17 +875,6 @@ class ControlCenter(
             },
             SetRow("2. USB debugging", if (devSetting(Settings.Global.ADB_ENABLED)) "On" else "Turn on") {
                 openSystem(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-            },
-            SetRow("Pair automatically (Android 11+)",
-                if (AdbController.isAccessibilityOn(context, AdbController.PAIRING_SERVICE)) "OK" else "Turn on Glass pairing") {
-                if (AdbController.isAccessibilityOn(context, AdbController.PAIRING_SERVICE)) {
-                    PairingService.arm()
-                    adbStatus = "Open Wireless debugging, then Pair device with pairing code."
-                    openSystem(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-                } else {
-                    adbStatus = "Turn on Glass pairing, come back and press this again."
-                    openSystem(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                }
             },
             SetRow("Secure settings", state(adbSecure())) { adbRun(AdbController.CMD_WRITE_SECURE) },
             SetRow("Media listener", state(adbListener())) { adbRun(AdbController.CMD_MEDIA_LISTENER) },

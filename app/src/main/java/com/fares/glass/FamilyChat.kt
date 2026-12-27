@@ -64,6 +64,39 @@ object FamilyChat {
         start(c)
     }
 
+    private fun state(c: Context, room: String, type: String): JSONObject {
+        val p = prefs(c)
+        return call(p.getString("base", "") + "/_matrix/client/v3/rooms/" + URLEncoder.encode(room, "UTF-8") + "/state/" + type,
+            p.getString("token", null), null, "GET")
+    }
+
+    /** False for read-only rooms, such as matrix.org's welcome and server notices room. */
+    private fun canPost(c: Context, room: String): Boolean = runCatching {
+        val levels = state(c, room, "m.room.power_levels")
+        val mine = levels.optJSONObject("users")?.opt(prefs(c).getString("me", "") ?: "") as? Number
+        val need = levels.optJSONObject("events")?.opt("m.room.message") as? Number
+        (mine?.toInt() ?: levels.optInt("users_default", 0)) >= (need?.toInt() ?: levels.optInt("events_default", 0))
+    }.getOrDefault(true)
+
+    private fun encrypted(c: Context, room: String) = runCatching { state(c, room, "m.room.encryption") }.isSuccess
+
+    /** The saved room if it can be posted in, otherwise the first joined room that can (unencrypted). */
+    private fun familyRoom(c: Context): String {
+        val p = prefs(c)
+        p.getString("room", null)?.let { if (canPost(c, it)) return it }
+        val joined = call(p.getString("base", "") + "/_matrix/client/v3/joined_rooms", p.getString("token", null), null, "GET")
+            .getJSONArray("joined_rooms")
+        for (i in 0 until joined.length()) {
+            val room = joined.getString(i)
+            if (canPost(c, room) && !encrypted(c, room)) {
+                p.edit().putString("room", room).apply()
+                return room
+            }
+        }
+        p.edit().remove("room").apply()
+        throw IllegalStateException("No family room yet. Join an unencrypted room with this account")
+    }
+
     /** Blocking. Answers in the room the latest message came from. */
     fun reply(c: Context, text: String): String {
         val p = prefs(c)
@@ -169,9 +202,7 @@ object FamilyChat {
         val p = prefs(c)
         val token = p.getString("token", null) ?: throw IllegalStateException("Sign in first")
         val base = p.getString("base", "") ?: ""
-        val room = p.getString("room", null) ?: call("$base/_matrix/client/v3/joined_rooms", token, null, "GET")
-            .getJSONArray("joined_rooms").optString(0).ifEmpty { throw IllegalStateException("No family room yet") }
-            .also { p.edit().putString("room", it).apply() }
+        val room = familyRoom(c)
         val found = ArrayList<Line>()
         var next = from
         var tries = 0
@@ -262,7 +293,8 @@ object FamilyChat {
                 }.take(200)
                 if (text.isEmpty()) continue
                 val name = sender.removePrefix("@").substringBefore(':')
-                prefs(c).edit().putString("room", room).apply()
+                // Server notices still pop up, but never become the family room.
+                if (canPost(c, room)) prefs(c).edit().putString("room", room).apply()
                 // "!ping" is a quiet check that the TV is listening.
                 if (text.trim().equals("!ping", ignoreCase = true)) {
                     runCatching { reply(c, "TV is online") }
