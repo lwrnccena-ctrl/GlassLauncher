@@ -115,6 +115,7 @@ class IptvActivity : Activity(), Player.Listener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(48), dp(22), dp(48), dp(18))
             clipChildren = false
+            clipToPadding = false // lets the zoomed channel row keep its edges
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0x66000000, 0xB3101418.toInt(), 0xF20B0E12.toInt()))
         }

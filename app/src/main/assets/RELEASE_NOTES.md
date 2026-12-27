@@ -1,6 +1,9 @@
-# Glass 2.18.3
+# Glass 2.18.4
 
 ## New in this version
+- Bug fixes.
+
+## New in 2.18.3
 - Type a channel number on your remote to jump to it in Live TV.
 
 ## New in 2.18.1
