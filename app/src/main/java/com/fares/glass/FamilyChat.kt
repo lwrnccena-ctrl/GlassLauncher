@@ -141,7 +141,19 @@ object FamilyChat {
     }
 
     /** One line of the conversation. mine = sent from this TV's account; voice = a voice message's address. */
-    class Message(val id: String, val name: String, val text: String, val mine: Boolean, val voice: Voice?)
+    class Message(val id: String, val name: String, val text: String, val mine: Boolean, val voice: Voice?, val media: Media? = null)
+
+    /** A shared photo, GIF or video. preview = a video's still picture, if the phone sent one. */
+    class Media(val url: String, val video: Boolean, val preview: String?)
+
+    private fun mediaOf(event: JSONObject): Media? {
+        val content = event.optJSONObject("content") ?: return null
+        val kind = if (event.optString("type") == "m.sticker") "m.image" else content.optString("msgtype")
+        if (kind != "m.image" && kind != "m.video") return null
+        val url = content.optString("url").ifBlank { return null }
+        val preview = content.optJSONObject("info")?.optString("thumbnail_url")?.ifBlank { null }
+        return Media(url, kind == "m.video", preview)
+    }
 
     /** A voice message: its address, length, loudness bars (if the phone sent them) and when it was sent. */
     class Voice(val url: String, val durationMs: Long, val wave: IntArray?, val sentAt: Long)
@@ -195,7 +207,7 @@ object FamilyChat {
         if (on) start(c)
     }
 
-    class Line(val id: String, val name: String, val text: String, val mine: Boolean, val voice: Voice?, val time: Long)
+    class Line(val id: String, val name: String, val text: String, val mine: Boolean, val voice: Voice?, val time: Long, val media: Media? = null)
 
     /** Blocking. One batch of messages, oldest first, and where the older ones start (null = no more). */
     fun page(c: Context, from: String?): Pair<List<Line>, String?> {
@@ -217,6 +229,7 @@ object FamilyChat {
                 val content = e.optJSONObject("content")
                 val text = when (e.optString("type")) {
                     "m.room.encrypted" -> "Encrypted message"
+                    "m.sticker" -> "Sticker"
                     "m.room.message" -> when (content?.optString("msgtype")) {
                         "m.image" -> "Photo"
                         "m.video" -> "Video"
@@ -228,7 +241,7 @@ object FamilyChat {
                 if (text.isBlank() || text.trim().equals("!ping", ignoreCase = true)) continue
                 val sender = e.optString("sender")
                 found.add(Line(e.optString("event_id"), sender.removePrefix("@").substringBefore(':'), text.take(2000),
-                    sender == p.getString("me", ""), voiceOf(e), e.optLong("origin_server_ts")))
+                    sender == p.getString("me", ""), voiceOf(e), e.optLong("origin_server_ts"), mediaOf(e)))
             }
             next = if (events.length() == 0) null else r.optString("end").ifEmpty { null }
         } while (found.isEmpty() && next != null && ++tries < 5)
@@ -303,7 +316,7 @@ object FamilyChat {
                 val open = live
                 // history() and the reply box follow one room, the latest one.
                 if (open != null) {
-                    open(Message(e.optString("event_id"), name, text, false, voiceOf(e)))
+                    open(Message(e.optString("event_id"), name, text, false, voiceOf(e), mediaOf(e)))
                     FamilyBanner.chime(c)
                     continue
                 }

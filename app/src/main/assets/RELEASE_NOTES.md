@@ -1,6 +1,10 @@
-# Glass 2.22.5
+# Glass 2.22.7
 
 ## New in this version
+- Family chat shows photos and GIFs and plays videos and voice messages.
+- New dark look with a shared media panel.
+
+## New in 2.22.5
 - ADB settings: Connect by IP address, with your Wi-Fi address filled in.
 
 ## New in 2.22.4
