@@ -49,7 +49,7 @@ fun WeatherPillBody(weather: Weather, ink: Color = Color.White, shadow: Boolean 
         BasicText(icon, style = txt(ink, 17.sp, FontWeight.Medium))
         Spacer(Modifier.width(8.dp))
         BasicText(
-            "${weather.tempC}\u00B0C",
+            "${TempUnit.value(weather.tempC)}${TempUnit.symbol}",
             style = txt(ink, 15.sp, FontWeight.SemiBold).let { if (sh != null) it.copy(shadow = sh) else it },
         )
         Spacer(Modifier.width(8.dp))

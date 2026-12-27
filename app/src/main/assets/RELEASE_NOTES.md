@@ -1,6 +1,12 @@
-# Glass 2.18.10
+# Glass 2.20.0
 
 ## New in this version
+- The video wallpaper now plays your own video. The built-in video was removed.
+- Choose Celsius or Fahrenheit under Settings, Display & sound.
+- Live TV shows an animated channel number when you press Up or Down.
+- Press OK while watching to see the channel nameplate.
+
+## New in 2.18.10
 - Choose the Live TV video quality under Playlists.
 
 ## New in 2.18.9

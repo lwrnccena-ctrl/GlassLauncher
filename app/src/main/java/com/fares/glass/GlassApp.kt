@@ -17,6 +17,7 @@ class GlassApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.fares.glass.ui.TempUnit.load(this)
         val system = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             val restarted = runCatching { saveAndRestart(error) }.getOrDefault(false)

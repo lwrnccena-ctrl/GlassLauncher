@@ -51,7 +51,7 @@ fun WeatherWidget(weather: Weather, modifier: Modifier = Modifier) {
     val now = System.currentTimeMillis()
     val day = weather.sunrise == 0L || now in weather.sunrise..weather.sunset
     val (icon, words) = weatherDescribe(weather.code, day)
-    val temp = if (noData) "--\u00B0C" else "${weather.tempC}\u00B0C"
+    val temp = if (noData) "--${TempUnit.symbol}" else "${TempUnit.value(weather.tempC)}${TempUnit.symbol}"
     val line = if (noData || words.isEmpty()) temp else "$temp $words"
 
     Column(modifier) {

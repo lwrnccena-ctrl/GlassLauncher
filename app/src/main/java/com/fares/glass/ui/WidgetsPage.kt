@@ -1048,7 +1048,7 @@ private fun WeatherCard(backdrop: Backdrop, weather: Weather?, focused: Boolean,
                             // The temperature could not be read from Weather: use the same weather text as the home screen.
                             // (no weather icon: the home screen already shows it)
                             val words = weatherDescribe(weather.code, !night).second
-                            BasicText("${weather.tempC}\u00B0", style = txt(Color.White, 58.sp, FontWeight.Light))
+                            BasicText("${TempUnit.value(weather.tempC)}\u00B0", style = txt(Color.White, 58.sp, FontWeight.Light))
                             if (words.isNotEmpty()) BasicText(words, style = txt(Color.White, 16.sp, FontWeight.Medium))
                         }
                         else -> BasicText("Weather isn't available yet", style = txt(Color.White.copy(alpha = 0.7f), 14.sp, FontWeight.Medium))
@@ -1218,12 +1218,12 @@ private fun Any?.asNumber(): Double? = when (this) {
     else -> null
 }
 
-private fun degrees(v: Any?): String? = v.asNumber()?.let { "${it.roundToInt()}\u00B0" }
+private fun degrees(v: Any?): String? = v.asNumber()?.let { "${TempUnit.value(it)}\u00B0" }
 
 /** The four readings on the right of the sun card, as (label, value). A reading that Weather does not have shows "--". */
 private fun weatherStats(w: Weather?): List<Pair<String, String>> {
     fun reading(unit: String, key: String, avoid: List<String>, vararg names: String): String =
-        (w.peek(*names) ?: w.fuzzy(listOf(key), avoid))?.asNumber()?.let { "${it.roundToInt()}$unit" } ?: "--"
+        (w.peek(*names) ?: w.fuzzy(listOf(key), avoid))?.asNumber()?.let { if (unit == "\u00B0C") "${TempUnit.value(it)}${TempUnit.symbol}" else "${it.roundToInt()}$unit" } ?: "--"
     return listOf(
         "Wind" to reading(" km/h", "wind", listOf("dir", "deg", "gust"), "windSpeed", "wind", "windKph", "windKmh", "wind_speed"),
         "Humidity" to reading("%", "humid", emptyList(), "humidity", "relativeHumidity", "humid"),

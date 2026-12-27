@@ -700,8 +700,8 @@ class ControlCenter(
         }
         VideoPicker.show(context) { uri ->
             VideoSettings.setCustom(context, uri?.toString())
-            VideoSettings.set(context, true)
-            toast(if (uri == null) "Using the built-in video" else "Video saved")
+            VideoSettings.set(context, uri != null)
+            if (uri != null) toast("Video saved")
             tick++
         }
     }
@@ -802,6 +802,7 @@ class ControlCenter(
                 SetRow("Brightness", if (levels.canSetBrightness) "Left / Right" else "No access", { levels.adjustBrightness(it) }) {},
                 SetRow("Volume", "Left / Right", { levels.adjustVolume(it) }) { levels.toggleMute() },
                 SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
+                SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
             4 -> listOf(
                 SetRow("Hidden apps", "${repo.hiddenCount} hidden, OK shows all") { repo.unhideAll() },
@@ -922,7 +923,7 @@ class ControlCenter(
                 count + 3 -> "Ambient Minecraft"
                 count -> "Auto (sky & weather)"
                 count + 1 -> "Desk (time & weather)"
-                count + 2 -> "Video"
+                count + 2 -> "My video"
                 else -> runCatching { Wallpapers.name(context, i) }.getOrDefault("Wallpaper ${i + 1}")
             }
         }
@@ -1139,7 +1140,7 @@ class ControlCenter(
         SlideSettings.set(context, false)
         if (i == n + 1) { // Video
             // Already the wallpaper: OK again lets you choose which video.
-            if (VideoSettings.active) { openVideoPicker(); return }
+            if (VideoSettings.active || !VideoSettings.hasCustom) { openVideoPicker(); return }
             VideoSettings.set(context, true)
             return
         }
@@ -1166,13 +1167,13 @@ class ControlCenter(
     }
 
     private fun wallpaperStatus(): String {
-        if (VideoSettings.on) return if (VideoSettings.hasCustom) "My video \u00B7 OK to change" else "Video \u00B7 OK to change"
+        if (VideoSettings.on) return "My video \u00B7 OK to change"
         return wallpaperNames.getOrNull(currentWallpaper())?.substringBefore(" (") ?: "Auto"
     }
 
     /** Name on a wallpaper card: the video card says "My video" once you chose your own. */
     private fun wallpaperLabel(i: Int, n: Int): String =
-        if (wallpaperNames[i].startsWith("Video") && VideoSettings.hasCustom) "My video" else wallpaperNames[i].substringBefore(" (")
+        wallpaperNames[i].substringBefore(" (")
 
     private fun animStatus(): String {
         @Suppress("UNUSED_EXPRESSION") tick
@@ -2627,7 +2628,7 @@ class ControlCenter(
     /** One frame of the video wallpaper. */
     private fun videoFrame(): Bitmap? {
         val own = VideoSettings.customUri
-        val uri = Uri.parse(own ?: "android.resource://${context.packageName}/${R.raw.wallpaper_video}")
+        val uri = Uri.parse(own ?: return null)
         val reader = MediaMetadataRetriever()
         return try {
             reader.setDataSource(context, uri)

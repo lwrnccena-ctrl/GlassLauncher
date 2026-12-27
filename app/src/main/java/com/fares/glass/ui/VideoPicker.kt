@@ -94,10 +94,9 @@ object VideoPicker {
         this.onPicked = onPicked
         val appContext = context.applicationContext
         this.appContext = appContext
-        val builtIn = Item(null, "Built-in video", "Comes with Glass")
         // The second card is a switch (Smooth loop), not a video: OK flips it and the grid stays open.
         val smooth = Item(null, "Smooth loop", "Fades the end into the start", toggle = true)
-        val fixed = listOf(builtIn, smooth)
+        val fixed = listOf(smooth)
         thumbs.clear()
         pending.clear()
         items = fixed
@@ -173,7 +172,7 @@ object VideoPicker {
         if (bmp == null) {
             val r = MediaMetadataRetriever()
             try {
-                r.setDataSource(context, uri ?: Uri.parse("android.resource://${context.packageName}/${R.raw.wallpaper_video}"))
+                r.setDataSource(context, uri ?: return null)
                 bmp = r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?.let { Bitmap.createScaledBitmap(it, 320, 180, true) }
             } catch (e: Exception) {

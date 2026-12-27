@@ -87,6 +87,10 @@ class IptvActivity : Activity(), Player.Listener {
     private var swallowOk = false
     private var jumpedAt = 0L
     private val jumper = Runnable { jump() }
+    private var zapper: FrameLayout? = null
+    private val zapHide = Runnable { zapper?.animate()?.alpha(0f)?.setDuration(250)?.start() }
+    private var plate: View? = null
+    private val plateHide = Runnable { hidePlate() }
     private val number by lazy {
         text("", 48f).apply {
             setShadowLayer(12f, 0f, 2f, Color.BLACK)
@@ -547,6 +551,96 @@ class IptvActivity : Activity(), Player.Listener {
             }.show()
     }
 
+    /** Up and Down: changes channel and rolls its number in between two lines at the middle right. */
+    private fun step(by: Int) {
+        hidePlate()
+        play(current + by)
+        val n = numbers[playing?.url] ?: return
+        val box = zapper ?: FrameLayout(this).also { box ->
+            for (edge in listOf(Gravity.TOP, Gravity.BOTTOM))
+                box.addView(View(this).apply { setBackgroundColor(Color.WHITE) }, FrameLayout.LayoutParams(-1, dp(3), edge))
+            addContentView(box, FrameLayout.LayoutParams(dp(130), dp(96), Gravity.CENTER_VERTICAL or Gravity.END)
+                .apply { rightMargin = dp(48) })
+            zapper = box
+        }
+        val old = (2 until box.childCount).map { box.getChildAt(it) }
+        val travel = dp(60).toFloat() * by
+        val next = text("$n", 46f).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(12f, 0f, 2f, Color.BLACK)
+            translationY = travel
+            alpha = 0f
+        }
+        box.addView(next, FrameLayout.LayoutParams(-1, -1))
+        next.animate().translationY(0f).alpha(1f).setDuration(280).start()
+        old.forEach { v -> v.animate().translationY(-travel).alpha(0f).setDuration(280).withEndAction { box.removeView(v) }.start() }
+        box.animate().cancel()
+        box.alpha = 1f
+        box.removeCallbacks(zapHide)
+        box.postDelayed(zapHide, 2000)
+    }
+
+    /** The nameplate along the bottom: what is being watched, and the time. */
+    private fun showPlate() {
+        val ch = playing ?: return
+        hidePlate()
+        zapper?.alpha = 0f
+        val now = System.currentTimeMillis()
+        val shows = guide[ch.url].orEmpty().filter { it.stop > now }.sortedBy { it.start }
+        val on = shows.firstOrNull { it.start <= now }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(16))
+            background = round(0xE6181A20.toInt())
+        }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val mark = FrameLayout(this)
+        val word = text(ch.name.take(3), 16f).apply { gravity = Gravity.CENTER }
+        val image = ImageView(this)
+        mark.addView(word, FrameLayout.LayoutParams(-1, -1))
+        mark.addView(image, FrameLayout.LayoutParams(-1, -1))
+        logo(ch.logo, image, word)
+        head.addView(mark, LinearLayout.LayoutParams(dp(84), dp(48)).apply { rightMargin = dp(16) })
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(text("${numbers[ch.url] ?: ""}  ${ch.name}", 24f))
+        val tags = LinearLayout(this)
+        tags.addView(pill("LIVE", 0xFFE5383B.toInt()), gap())
+        if (ch.group.isNotEmpty()) tags.addView(pill(ch.group, 0x33FFFFFF), gap())
+        if (quality.isNotEmpty()) tags.addView(pill(quality, 0x33FFFFFF), gap())
+        names.addView(tags)
+        head.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(text(clock(now), 20f))
+        card.addView(head)
+        card.addView(text(on?.title ?: "No guide data", 16f).apply { setPadding(0, dp(8), 0, 0) })
+        if (on != null) {
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            line.addView(text(clock(on.start), 13f), gap())
+            val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+            bar.progress = ((now - on.start) * 100 / maxOf(1L, on.stop - on.start)).toInt()
+            bar.progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            line.addView(bar, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+            line.addView(text(clock(on.stop), 13f))
+            card.addView(line)
+        }
+        shows.firstOrNull { it.start > now }?.let {
+            card.addView(text("Next ${clock(it.start)}: ${it.title}", 13f).apply { alpha = 0.7f })
+        }
+        addContentView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+            .apply { setMargins(dp(40), 0, dp(40), dp(24)) })
+        card.alpha = 0f
+        card.translationY = dp(40).toFloat()
+        card.animate().alpha(1f).translationY(0f).setDuration(220).start()
+        plate = card
+        card.postDelayed(plateHide, 5000)
+    }
+
+    private fun hidePlate() {
+        val v = plate ?: return
+        plate = null
+        v.removeCallbacks(plateHide)
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+    }
+
     private fun favorite() {
         val url = channels.getOrNull(pick)?.url ?: return
         favs = if (url in favs) favs - url else favs + url
@@ -556,6 +650,8 @@ class IptvActivity : Activity(), Player.Listener {
     }
 
     private fun showPanel() {
+        hidePlate()
+        zapper?.alpha = 0f
         pick = maxOf(current, 0)
         val opening = !shown()
         closing = false
@@ -866,11 +962,13 @@ class IptvActivity : Activity(), Player.Listener {
             else if (!down) swallowOk = false
             return true
         }
-        if (key == KeyEvent.KEYCODE_CHANNEL_UP || (hidden && up)) { if (down) play(current + 1); return true }
-        if (key == KeyEvent.KEYCODE_CHANNEL_DOWN || (hidden && dn)) { if (down) play(current - 1); return true }
+        if (key == KeyEvent.KEYCODE_CHANNEL_UP || (hidden && up)) { if (down) step(1); return true }
+        if (key == KeyEvent.KEYCODE_CHANNEL_DOWN || (hidden && dn)) { if (down) step(-1); return true }
+        if (key == KeyEvent.KEYCODE_BACK && plate != null) { if (!down) hidePlate(); return true }
         if (hidden) {
             if (!ok && !left) return super.dispatchKeyEvent(event)
-            if (!down) showPanel()
+            // First OK shows what is on; a second OK (or Left) opens the channel list
+            if (!down) { if (ok && plate == null && playing != null) showPlate() else showPanel() }
             return true
         }
         if (!(ok || up || dn || left || right)) return super.dispatchKeyEvent(event)

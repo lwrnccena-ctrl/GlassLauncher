@@ -194,7 +194,7 @@ fun HomeScreen(
     onSetLocation: (Locator.Place?) -> Unit = {},
 ) {
     androidx.compose.runtime.LaunchedEffect(DockSettings.iconStyle) { repo.rebuildTiles() }
-    // The video wallpaper (res/raw/wallpaper_video.mp4). Simple mode (depth wallpaper) wins over it.
+    // The video wallpaper. Simple mode (depth wallpaper) wins over it.
     val videoOn = VideoSettings.on && !DepthSettings.on
     val photosContext = LocalContext.current
     remember { SlideSettings.load(photosContext); true }
@@ -1294,7 +1294,7 @@ fun HomeScreen(
             .focusable()
             .onPreviewKeyEvent(::onKey),
     ) {
-        // The video wallpaper (res/raw/wallpaper_video.mp4) sits BEHIND the scene. A video cannot be drawn
+        // The video wallpaper sits BEHIND the scene. A video cannot be drawn
         // reliably inside the recorded / blurred scene layer, so it is not part of it. It loops, is muted,
         // and pauses by itself while an app is open.
         if (videoOn) {

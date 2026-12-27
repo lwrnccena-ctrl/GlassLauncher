@@ -30,7 +30,7 @@ import com.fares.glass.R
 
 /**
  * Looping, muted video wallpaper: the video the user chose from the TV, or the built-in one
- * (res/raw/wallpaper_video.mp4).
+ *.
  *
  * Two ways to loop:
  *  - Simple loop: two copies of the video are queued, so there is no black frame at the loop point.
@@ -104,7 +104,7 @@ class VideoWallpaperView @JvmOverloads constructor(
                 usingCustom -> {
                     // The chosen video is gone or unreadable: forget it, the home screen then rebuilds this view
                     // with the built-in video.
-                    Toast.makeText(context, "Couldn't play that video, using the built-in one", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Couldn't play that video", Toast.LENGTH_LONG).show()
                     VideoSettings.setCustom(context, null)
                 }
                 else -> Toast.makeText(context, "Video wallpaper error: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
@@ -174,11 +174,10 @@ class VideoWallpaperView @JvmOverloads constructor(
             resume()
             return
         }
-        usingCustom = customUri != null
+        if (customUri == null) return
+        usingCustom = true
         smooth = smoothLoop && usingCustom
-        // R.raw makes the build fail if the built-in file is missing, instead of failing silently.
-        val uri = if (customUri != null) Uri.parse(customUri)
-        else Uri.parse("android.resource://${context.packageName}/${R.raw.wallpaper_video}")
+        val uri = Uri.parse(customUri)
         val item = MediaItem.fromUri(uri)
         val count = if (smooth) 2 else 1
         for (i in 0 until count) {

@@ -162,7 +162,7 @@ private fun IslandContent(weather: Weather, days: List<DayForecast>, selected: I
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                BasicText("${weather.tempC}\u00B0", style = txt(IslandWhite, 104.sp, FontWeight.SemiBold))
+                BasicText("${TempUnit.value(weather.tempC)}\u00B0", style = txt(IslandWhite, 104.sp, FontWeight.SemiBold))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText(icon, style = txt(IslandWhite, 30.sp, FontWeight.Medium))
                     Spacer(Modifier.width(10.dp))
@@ -203,7 +203,7 @@ private fun IslandContent(weather: Weather, days: List<DayForecast>, selected: I
                     ) {
                         BasicText(hourLabel(h.hour), style = txt(IslandWhite.copy(alpha = 0.7f), 12.sp, FontWeight.Medium))
                         BasicText(hIcon, style = txt(IslandWhite, 24.sp, FontWeight.Medium))
-                        BasicText("${h.tempC}\u00B0", style = txt(IslandWhite, 16.sp, FontWeight.SemiBold))
+                        BasicText("${TempUnit.value(h.tempC)}\u00B0", style = txt(IslandWhite, 16.sp, FontWeight.SemiBold))
                     }
                 }
             }

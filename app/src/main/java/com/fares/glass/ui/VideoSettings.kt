@@ -18,7 +18,7 @@ object VideoSettings {
     private const val KEY_SMOOTH = "video_smooth_loop"
 
     /** true = the video is the wallpaper until the user picks another one (this is the "default" switch). */
-    private const val DEFAULT_ON = true
+    private const val DEFAULT_ON = false
 
     var on by mutableStateOf(DEFAULT_ON)
         private set
@@ -43,8 +43,9 @@ object VideoSettings {
 
     fun load(context: Context) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        on = p.getBoolean(KEY, DEFAULT_ON)
         customUri = p.getString(KEY_URI, null)
+        // Glass ships no video: it can only be the wallpaper once the user has chosen one
+        on = customUri != null && p.getBoolean(KEY, DEFAULT_ON)
         smoothLoop = p.getBoolean(KEY_SMOOTH, true)
     }
 
@@ -56,6 +57,7 @@ object VideoSettings {
     /** Remembers the chosen video (null = go back to the built-in one). */
     fun setCustom(context: Context, uri: String?) {
         customUri = uri
+        if (uri == null) set(context, false)
         val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         if (uri == null) e.remove(KEY_URI) else e.putString(KEY_URI, uri)
         e.apply()
