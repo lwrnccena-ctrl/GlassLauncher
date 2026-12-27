@@ -43,7 +43,7 @@ class TileFactory(context: Context) {
 
 
     fun build(e: AppEntry): AppVisual {
-        val component = ComponentName(e.pkg, e.activity)
+        val component = ComponentName(e.pkg.substringBefore('#'), e.activity)
         val info = runCatching { pm.getActivityInfo(component, 0) }.getOrNull()
         // ComponentInfo.loadBanner falls back to the application banner when the activity has none.
         val banner = info?.loadBanner(pm)

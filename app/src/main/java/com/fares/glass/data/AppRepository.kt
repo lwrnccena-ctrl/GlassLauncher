@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 data class AppEntry(val pkg: String, val activity: String, val label: String, val isTv: Boolean) {
     fun launchIntent(): Intent = Intent(Intent.ACTION_MAIN)
         .addCategory(if (isTv) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER)
-        .setClassName(pkg, activity)
+        .setClassName(pkg.substringBefore('#'), activity)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
 }
 
@@ -105,6 +105,9 @@ class AppRepository(context: Context) {
             }
         }
         byPkg[app.packageName] = AppEntry(app.packageName, "com.fares.glass.IptvActivity", "Live TV", true)
+        // Built into Glass; "#" gives it its own key for order and hiding
+        val tongits = app.packageName + "#tongits"
+        byPkg[tongits] = AppEntry(tongits, "com.vclwrnz.tongitstv.MainActivity", "Tongits TV", true)
         return byPkg.values.toList()
     }
 

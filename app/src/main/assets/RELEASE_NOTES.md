@@ -1,6 +1,9 @@
-# Glass 2.18.8
+# Glass 2.19.0
 
 ## New in this version
+- Tongits TV is now built into Glass, with its own tile.
+
+## New in 2.18.8
 - Live TV fetches TV guides by itself for the countries in your playlist, where a public guide exists.
 - Typing a channel number and pressing OK no longer opens the channel list.
 - Software Update stays open so you can press Install now.
