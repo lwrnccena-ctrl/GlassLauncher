@@ -94,6 +94,8 @@ class FamilyConvoActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(paper) }
         setContentView(root)
+        // The area beside a narrow TV keyboard shows the window, not the page: paint it too.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(paper))
         if (FamilyChat.prefs(this).getString("token", null) == null) signIn() else chat()
     }
 
