@@ -1,6 +1,13 @@
-# Glass 2.22.0
+# Glass 2.22.2
 
 ## New in this version
+- Pair ADB without typing: Glass reads the code and port from the pairing box.
+
+## New in 2.22.1
+- Family chat opens in landscape and finds your server more reliably.
+- ADB finds its own address and port.
+
+## New in 2.22.0
 - Family chat has its own tile, with sign-in on first use and older messages.
 - Sent messages spring into the conversation.
 - Turn Messaging on or off under Settings, Apps & permissions.

@@ -29,16 +29,30 @@ object FamilyChat {
                 con.setRequestProperty("Content-Type", "application/json")
                 con.outputStream.use { it.write(body.toString().toByteArray()) }
             }
-            if (con.responseCode != 200) throw IllegalStateException("Server said ${con.responseCode}")
+            if (con.responseCode != 200) {
+                val why = runCatching { JSONObject(con.errorStream.bufferedReader().use { it.readText() }).optString("error") }.getOrDefault("")
+                throw IllegalStateException("Server said ${con.responseCode} $why".trim())
+            }
             return JSONObject(con.inputStream.bufferedReader().use { it.readText() })
         } finally {
             con.disconnect()
         }
     }
 
+    /** Turns what was typed into the server's real address (follows Matrix .well-known). */
+    private fun findServer(typed: String): String {
+        var s = typed.trim().replace(" ", "").trimEnd('/')
+        val scheme = if (s.startsWith("http://", true)) "http://" else "https://"
+        s = s.substringAfter("://").lowercase()
+        val base = scheme + s
+        return runCatching {
+            call("$base/.well-known/matrix/client", null).getJSONObject("m.homeserver").getString("base_url").trimEnd('/')
+        }.getOrDefault(base)
+    }
+
     /** Blocking. The password is used once and never saved. */
     fun login(c: Context, server: String, user: String, password: String) {
-        val base = "https://" + server.trim().removePrefix("https://").trimEnd('/')
+        val base = findServer(server)
         val body = JSONObject()
             .put("type", "m.login.password")
             .put("identifier", JSONObject().put("type", "m.id.user").put("user", user.trim()))

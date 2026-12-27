@@ -238,6 +238,18 @@
             </intent-filter>
         </service>
         <activity android:name=".IptvActivity" android:screenOrientation="sensorLandscape" android:label="Live TV" android:banner="@drawable/banner_iptv" android:icon="@drawable/banner_iptv" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.fares.glass.iptv" android:enableOnBackInvokedCallback="false" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-        <activity android:name=".FamilyConvoActivity" android:label="Family chat" android:banner="@drawable/banner_family_chat" android:icon="@drawable/banner_family_chat" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.fares.glass.chat" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity android:name=".FamilyConvoActivity" android:screenOrientation="sensorLandscape" android:label="Family chat" android:banner="@drawable/banner_family_chat" android:icon="@drawable/banner_family_chat" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.fares.glass.chat" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <service
+            android:name=".sys.PairingService"
+            android:exported="false"
+            android:label="Glass pairing"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/glass_pairing" />
+        </service>
     </application>
 </manifest>

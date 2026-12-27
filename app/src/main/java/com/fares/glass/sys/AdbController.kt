@@ -76,6 +76,7 @@ object AdbController {
     // Accessibility services declared in the manifest (package/full class name).
     const val HOME_SERVICE = "$PKG/$PKG.HomeAccessibilityService"          // Home button opens Glass
     const val PREVIEW_SERVICE = "$PKG/$PKG.sys.GlassAccessibilityService"  // Recent apps screenshots
+    const val PAIRING_SERVICE = "$PKG/$PKG.sys.PairingService"
     const val OVERLAY_SERVICE = "$PKG/$PKG.GlassOverlayService"            // Control Center over other apps
 
     /** Makes Glass the default launcher (the second command is a fallback for other builds). */
@@ -106,6 +107,11 @@ object AdbController {
             var lastErr: Throwable? = null
             for (h in hosts) {
                 try { m.connect(h, 5555) } catch (t: Throwable) { lastErr = t }
+                if (m.isConnected) { lastHost = h; return@withContext Result(true, "Connected") }
+            }
+            // Wireless debugging uses a random port: find it on the network.
+            for ((h, port) in AdbDiscovery.find(ctx, AdbDiscovery.CONNECT)) {
+                try { m.connect(h, port) } catch (t: Throwable) { lastErr = t }
                 if (m.isConnected) { lastHost = h; return@withContext Result(true, "Connected") }
             }
             runCatching { m.autoConnect(ctx, 3000) }
