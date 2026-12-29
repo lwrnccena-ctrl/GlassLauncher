@@ -2289,11 +2289,14 @@ class ControlCenter(
     private fun SmartTile(focused: Boolean, modifier: Modifier) {
         val f = focusAmount(focused)
         val shape = RoundedCornerShape(30.dp)
-        val big = txt(White, 14.sp, FontWeight.SemiBold)
-        val small = txt(White.copy(alpha = 0.8f), 11.sp, FontWeight.Medium)
+        val big = txt(White, 14.sp, FontWeight.SemiBold).shade(true)
+        val small = txt(White.copy(alpha = 0.8f), 11.sp, FontWeight.Medium).shade(true)
         Column(
             modifier.graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
-                .clip(shape).background(lerp(restFill(true, 0.12f), White.copy(alpha = 0.34f), f))
+                .clip(shape).background(restFill(true, 0.12f))
+                // Glass like the other tiles, lightened a little when focused.
+                .glassEdge(true, 0f, shape)
+                .background(White.copy(alpha = 0.18f * f), shape)
                 .border(2.dp, White.copy(alpha = 0.9f * f), shape).padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -2314,7 +2317,7 @@ class ControlCenter(
             } else {
                 val day = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
                 BasicText(w.place, style = small, maxLines = 1)
-                BasicText("${TempUnit.value(w.tempC)}\u00B0", style = txt(White, 36.sp, FontWeight.SemiBold))
+                BasicText("${TempUnit.value(w.tempC)}\u00B0", style = txt(White, 36.sp, FontWeight.SemiBold).shade(true))
                 BasicText(weatherDescribe(w.code, day).second, style = big, maxLines = 1)
                 BasicText("${w.days.firstOrNull()?.rainPct ?: 0}% chance of rain", style = small, maxLines = 1)
             }

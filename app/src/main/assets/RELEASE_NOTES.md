@@ -1,6 +1,9 @@
-# Glass 2.34.0
+# Glass 2.35.0
 
 ## New in this version
+- The weather and now playing tile in Control Center is glass too.
+
+## New in 2.34.0
 - The Wi-Fi and Bluetooth panels use Liquid or Frosted glass, like Control Center.
 
 ## New in 2.33.0
