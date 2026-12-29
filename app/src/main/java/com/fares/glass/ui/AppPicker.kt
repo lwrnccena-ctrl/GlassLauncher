@@ -144,7 +144,7 @@ object AppPicker {
         }
     }
 
-    private val PanelW = 240.dp
+    private val PanelW get() = Metrics.TileW * 1.18f
     private val RowH = 48.dp
     private val Pad = 8.dp
     private const val SHOWN = 3
@@ -169,7 +169,7 @@ object AppPicker {
         // The selector stays on the middle row while the list scrolls; only at the two ends does it move off it.
         val first = (index - 2).coerceIn(0, maxOf(0, list.size - SHOWN))
         val motion = spring<Float>(dampingRatio = 1f, stiffness = 380f)
-        val at = animateFloatAsState((index - 1).coerceAtLeast(0).toFloat(), motion, label = "pick")
+        val at = animateFloatAsState(index.toFloat(), motion, label = "pick")
         val top = animateFloatAsState(first.toFloat(), motion, label = "scroll")
 
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
@@ -198,10 +198,21 @@ object AppPicker {
                     .background(Color(0xF2F2F4F8))
                     .padding(Pad),
             ) {
+                // One selector for Overview and the apps, gliding the same way through both.
+                Box(
+                    Modifier.fillMaxWidth().height(RowH)
+                        .graphicsLayer {
+                            val a = at.value
+                            val gap = 9.dp.toPx()
+                            translationY = if (a < 1f) a * (RowH.toPx() + gap)
+                                else RowH.toPx() + gap + (a - 1f - top.value).coerceAtLeast(0f) * RowH.toPx()
+                        }
+                        .clip(RoundedCornerShape(14.dp)).background(Color.White),
+                )
                 Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().height(RowH).clip(RoundedCornerShape(14.dp))
-                        .background(if (index == 0) Color.White else Color(0x14000000))
+                        .background(if (index == 0) Color.Transparent else Color(0x14000000))
                         .pointerInput(Unit) { detectTapGestures(onTap = { details = true }) }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -221,11 +232,6 @@ object AppPicker {
                 if (list.isEmpty()) {
                     BasicText("No streaming apps found", Modifier.align(Alignment.Center), style = style(14))
                 } else Box(Modifier.fillMaxSize().clipToBounds()) {
-                    Box(
-                        Modifier.fillMaxWidth().height(RowH)
-                            .graphicsLayer { translationY = (at.value - top.value) * RowH.toPx() }
-                            .clip(RoundedCornerShape(14.dp)).background(if (index > 0) Color.White else Color.Transparent),
-                    )
                     list.forEachIndexed { i, service ->
                         Row(
                             Modifier.fillMaxWidth().height(RowH)

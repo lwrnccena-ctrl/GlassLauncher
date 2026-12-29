@@ -1,6 +1,9 @@
-# Glass 2.28.0
+# Glass 2.29.0
 
 ## New in this version
+- The app panel is as wide as the card, and its selector glides from Overview into the apps.
+
+## New in 2.28.0
 - Liquid glass bends the wallpaper at the edges of each tile.
 
 ## New in 2.27.0
