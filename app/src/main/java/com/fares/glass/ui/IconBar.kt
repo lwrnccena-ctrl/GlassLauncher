@@ -1,5 +1,8 @@
 package com.fares.glass.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -107,12 +110,14 @@ private fun BarIcon(
         contentAlignment = Alignment.Center,
     ) {
         if (!plain) {
-            Glass(
-                backdrop,
-                Modifier.matchParentSize(),
-                shape = CircleShape,
-                tint = Color.White.copy(alpha = 0.10f + 0.80f * f),
-            )
+            // The same Liquid or Frosted glass as the Control Center; solid white when selected.
+            CompositionLocalProvider(LocalTileBackdrop provides backdrop) {
+                Box(
+                    Modifier.matchParentSize().clip(CircleShape)
+                        .background(lerp(restFill(true, 0.12f), Color.White.copy(alpha = 0.90f), f), CircleShape)
+                        .glassEdge(true, f, CircleShape),
+                )
+            }
         } else {
             // Simple mode: no circle, just a thin white ring while the icon is selected.
             Box(

@@ -1,5 +1,9 @@
 package com.fares.glass.ui
 
+import android.graphics.Bitmap
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.unit.IntSize
+import com.fares.glass.gfx.Blur
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
@@ -40,20 +44,37 @@ object SlideSettings {
     }
 
     @Composable
-    fun Wallpaper(modifier: Modifier) {
+    fun Wallpaper(backdrop: Backdrop, modifier: Modifier) {
         val context = LocalContext.current
         var picture by remember { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(version) {
+        // Leaving "My photos" gives the glass its normal wallpaper back.
+        DisposableEffect(Unit) { onDispose { backdrop.photo = null } }
+        LaunchedEffect(version, backdrop.screen) {
             val files = files(context)
             var i = 0
             while (files.isNotEmpty()) {
                 val next = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(files[i % files.size].path) }
-                if (next != null) picture = next.asImageBitmap()
+                if (next != null) {
+                    picture = next.asImageBitmap()
+                    val screen = backdrop.screen
+                    backdrop.photo = withContext(Dispatchers.Default) { blurred(next, screen) }
+                }
                 if (files.size == 1) break
                 i++
                 delay(SECONDS * 1000)
             }
         }
         picture?.let { SceneWipe(it, false, modifier) }
+    }
+
+    /** The photo cropped the way it is shown (centred, filling the screen), then blurred for the glass. */
+    private fun blurred(photo: Bitmap, screen: IntSize): Pair<ImageBitmap, ImageBitmap> {
+        val aspect = if (screen.width > 0 && screen.height > 0) screen.width.toFloat() / screen.height else 16f / 9f
+        val w = minOf(photo.width, (photo.height * aspect).toInt()).coerceAtLeast(1)
+        val h = minOf(photo.height, (photo.width / aspect).toInt()).coerceAtLeast(1)
+        val crop = Bitmap.createBitmap(photo, (photo.width - w) / 2, (photo.height - h) / 2, w, h)
+        fun blur(sigma: Float, saturation: Float) =
+            Blur.frosted(crop.copy(Bitmap.Config.ARGB_8888, false), 480, sigma, saturation, 1.0f).asImageBitmap()
+        return blur(3.5f, 1.3f) to blur(10f, 1.45f)
     }
 }

@@ -30,9 +30,17 @@ import kotlin.math.roundToInt
 
 /** What sits behind the glass: the pre-blurred wallpaper and the screen size. */
 class Backdrop {
-    var frosted by mutableStateOf<ImageBitmap?>(null)
+    private var wallFrosted by mutableStateOf<ImageBitmap?>(null)
+    private var wallSoft by mutableStateOf<ImageBitmap?>(null)
+    /** The "My photos" picture on screen (light blur to heavy blur). While set, it replaces the wallpaper's. */
+    var photo by mutableStateOf<Pair<ImageBitmap, ImageBitmap>?>(null)
+    var frosted: ImageBitmap?
+        get() = photo?.second ?: wallFrosted
+        set(value) { wallFrosted = value }
     /** A lighter blur of the same picture, for the Glass icon tiles. */
-    var soft by mutableStateOf<ImageBitmap?>(null)
+    var soft: ImageBitmap?
+        get() = photo?.first ?: wallSoft
+        set(value) { wallSoft = value }
     var screen by mutableStateOf(IntSize.Zero)
 }
 

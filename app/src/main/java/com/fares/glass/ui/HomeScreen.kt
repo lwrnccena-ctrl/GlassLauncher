@@ -1404,7 +1404,14 @@ fun HomeScreen(
             } else if (videoOn) {
                 // The video wallpaper is drawn behind the scene (see above), so nothing is drawn here.
             } else if (photosOn) {
-                SlideSettings.Wallpaper(Modifier.fillMaxSize())
+                SlideSettings.Wallpaper(backdrop, Modifier.fillMaxSize())
+                // Blurred behind the apps and Control Center, like the other wallpapers.
+                backdrop.frosted?.let {
+                    Image(
+                        it, null, Modifier.fillMaxSize().graphicsLayer { alpha = blur },
+                        contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low,
+                    )
+                }
             } else {
                 if (wallpaper != null && wallpaper === com.fares.glass.gfx.McSettings.shown) {
                     SceneWipe(wallpaper, com.fares.glass.gfx.McSettings.raining, Modifier.fillMaxSize())

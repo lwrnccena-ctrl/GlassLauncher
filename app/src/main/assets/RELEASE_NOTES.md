@@ -1,6 +1,10 @@
-# Glass 2.37.0
+# Glass 2.38.0
 
 ## New in this version
+- With My photos on, the glass and blur show your photo.
+- The icon bar follows the Liquid or Frosted setting.
+
+## New in 2.37.0
 - Fixed: notifications on the living room TV now blur behind Control Center on older Android.
 
 ## New in 2.36.0
