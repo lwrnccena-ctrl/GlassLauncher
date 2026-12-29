@@ -280,8 +280,8 @@ private val LocalClear = compositionLocalOf { false }
  */
 /** True on the Settings screen: flat solid tiles instead of glass. */
 private val LocalSolid = compositionLocalOf { false }
-private fun restFill(clear: Boolean, normal: Float, solid: Boolean = false): Color =
-    if (solid) Color(0xFF3A3A3C) else White.copy(alpha = 0.16f + normal * 0.5f)
+internal fun restFill(clear: Boolean, normal: Float, solid: Boolean = false): Color =
+    if (solid) Color(0xFF3A3A3C) else TileGlass.fill(normal)
 
 /**
  * Liquid-glass finish, drawn on top of the fill: a soft highlight on the top half, a slight darkening
@@ -289,21 +289,30 @@ private fun restFill(clear: Boolean, normal: Float, solid: Boolean = false): Col
  * top-left, faint in the middle and medium at the bottom-right. Fades out when the tile is focused
  * (the focused tile turns solid white instead).
  */
-private fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, solid: Boolean = false): Modifier = if (solid) this else this
+internal fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, solid: Boolean = false): Modifier = if (solid) this else this
     .background(
         Brush.verticalGradient(
-            0f to White.copy(alpha = 0.20f * (1f - focus)),
-            0.45f to White.copy(alpha = 0.03f * (1f - focus)),
+            0f to White.copy(alpha = (0.20f * TileGlass.shine).coerceAtMost(1f) * (1f - focus)),
+            0.45f to White.copy(alpha = 0.03f * TileGlass.shine * (1f - focus)),
             1f to Color.Black.copy(alpha = 0.10f * (1f - focus)),
+        ),
+        shape,
+    )
+    .background(
+        Brush.linearGradient(
+            0f to White.copy(alpha = 0.12f * TileGlass.shine * (1f - focus)),
+            0.4f to Color.Transparent,
+            0.75f to Color.Transparent,
+            1f to TileGlass.color.copy(alpha = 0.14f * TileGlass.shine * (1f - focus)),
         ),
         shape,
     )
     .border(
         1.2.dp,
         Brush.linearGradient(
-            0f to White.copy(alpha = 0.90f * (1f - 0.7f * focus)),
+            0f to White.copy(alpha = (0.90f * TileGlass.shine).coerceAtMost(1f) * (1f - 0.7f * focus)),
             0.5f to White.copy(alpha = 0.12f),
-            1f to White.copy(alpha = 0.55f * (1f - 0.7f * focus)),
+            1f to White.copy(alpha = (0.55f * TileGlass.shine).coerceAtMost(1f) * (1f - 0.7f * focus)),
         ),
         shape,
     )
@@ -763,6 +772,8 @@ class ControlCenter(
 
     // ---- Settings categories ----
 
+    init { TileGlass.load(context) }
+
     private class SetRow(
         val title: String,
         val status: String,
@@ -803,6 +814,8 @@ class ControlCenter(
             3 -> listOf(
                 SetRow("Brightness", if (levels.canSetBrightness) "Left / Right" else "No access", { levels.adjustBrightness(it) }) {},
                 SetRow("Volume", "Left / Right", { levels.adjustVolume(it) }) { levels.toggleMute() },
+                SetRow("Tile glass strength", "${TileGlass.strength}%", { TileGlass.adjust(context, it) }) {},
+                SetRow("Tile glass tint", TileGlass.tintName, { TileGlass.nextTint(context, it) }) { TileGlass.nextTint(context) },
                 SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )

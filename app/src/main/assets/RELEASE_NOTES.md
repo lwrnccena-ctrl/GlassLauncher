@@ -1,6 +1,9 @@
-# Glass 2.25.0
+# Glass 2.26.0
 
 ## New in this version
+- Liquid glass tiles in Control Center, music and sound output, with strength and tint under Display & sound.
+
+## New in 2.25.0
 - Badges for TMDB score, age rating, Movie or Series, New or Trending, and the studio or network.
 
 ## New in 2.24.1

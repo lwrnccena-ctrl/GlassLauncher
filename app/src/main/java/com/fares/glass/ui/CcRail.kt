@@ -119,7 +119,6 @@ object CcRail {
     }
 }
 
-private val Glass = Color.White.copy(alpha = 0.22f)
 private val Dim = Color.White.copy(alpha = 0.65f)
 
 @Composable
@@ -226,7 +225,7 @@ fun CcMusicPage() {
         fun font(px: Int) = with(density) { u(px).toSp() }
         fun spot(x: Int, y: Int) = Modifier.offset(u(x), u(y))
         val card = RoundedCornerShape(u(72))
-        Box(Modifier.size(u(570), u(1016)).clip(card).background(Glass).border(1.dp, Color.White.copy(alpha = 0.6f), card)) {
+        Box(Modifier.size(u(570), u(1016)).clip(card).background(restFill(false, 0.12f), card).glassEdge(false, 0f, card)) {
             Box(spot(43, 42).size(u(485)).clip(RoundedCornerShape(u(18))).background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
                 val art = NowPlaying.art
                 if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -300,7 +299,8 @@ fun CcOutputPage() {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 6.dp).height(52.dp)
                         .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
-                        .background(if (on) Color.White else Glass, RoundedCornerShape(26.dp))
+                        .background(androidx.compose.ui.graphics.lerp(restFill(false, 0.12f), Color.White, f.coerceIn(0f, 1f)), RoundedCornerShape(26.dp))
+                        .glassEdge(false, f.coerceIn(0f, 1f), RoundedCornerShape(26.dp))
                         .padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
