@@ -333,6 +333,14 @@ fun HomeScreen(
     // Control Center open / close progress (0 = closed, 1 = open). It is only read while drawing
     // (inside graphicsLayer blocks), so animating it never recomposes this big screen.
     val ccOpen = state.mode == Mode.Control
+    LaunchedEffect(weather) { CcBridge.weather = weather }
+    cc.onWeather = { cc.close(); state.mode = Mode.Browse; forecastDay = 0; forecastOpen = true }
+    LaunchedEffect(CcBridge.openWeather, forecastDays.size) {
+        if (CcBridge.openWeather && forecastDays.isNotEmpty()) {
+            CcBridge.openWeather = false
+            state.mode = Mode.Browse; forecastDay = 0; forecastOpen = true
+        }
+    }
     val ccAnim = animateFloatAsState(
         if (ccOpen) 1f else 0f,
         if (ccOpen) tween(CcOpenMs, easing = LinearEasing) else tween(CcCloseMs, easing = LinearEasing),

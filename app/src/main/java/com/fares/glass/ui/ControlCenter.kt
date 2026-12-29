@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -530,6 +531,7 @@ class ControlCenter(
     }
     /** Selected button of the now playing tile: 0 = previous, 1 = play/pause, 2 = next. */
     var mediaSub by mutableIntStateOf(1)
+    var onWeather: () -> Unit = {}
     /**
      * Where the Wi-Fi row and the Miracast row sit on the screen (pixels, only the vertical part: the panel
      * never slides up or down). The now playing tile lines up with them: it starts level with Wi-Fi and
@@ -1437,7 +1439,9 @@ class ControlCenter(
         when (index) {
             WIFI -> { page = CcPage.Wifi; rowKey = "toggle"; askPermissions() }
             BLUETOOTH -> { page = CcPage.Bluetooth; rowKey = "toggle"; askPermissions() }
-            MIRACAST -> openMiracast()
+            MIRACAST -> if (NowPlaying.active) {
+                CcRail.saved = MIRACAST; CcRail.tab = 1; CcRail.focus = 1; CcRail.onRail = false; CcRail.readVolume(context)
+            } else onWeather()
             HIDDEN -> repo.unhideAll()
             BRIGHTNESS -> Unit // Up / Down change it
             VOLUME -> levels.toggleMute()
@@ -1453,7 +1457,7 @@ class ControlCenter(
             ADB_BTN -> open(Section.All)
             else -> {
                 val s = bottom.getOrNull(index - FIRST_BOTTOM)
-                if (s == null) openGlassSettings() else open(s)
+                if (s == null) openGlassSettings() else if (s == Section.Accessibility) repo.unhideAll() else open(s)
             }
         }
     }
@@ -1486,7 +1490,7 @@ class ControlCenter(
             MIRACAST -> when {
                 dx > 0 -> BRIGHTNESS
                 dy < 0 -> WIFI
-                dy > 0 -> HIDDEN
+                dy > 0 -> DIM
                 else -> i
             }
             HIDDEN -> when {
@@ -1504,7 +1508,7 @@ class ControlCenter(
             DIM, SHOT, SLEEP, SHUTDOWN -> when {
                 dx < 0 && i > DIM -> i - 1
                 dx > 0 && i < SHUTDOWN -> i + 1
-                dy < 0 -> when (i) { SLEEP -> BRIGHTNESS; SHUTDOWN -> VOLUME; else -> HIDDEN }
+                dy < 0 -> when (i) { SLEEP -> BRIGHTNESS; SHUTDOWN -> VOLUME; else -> MIRACAST }
                 dy > 0 -> FIRST_BOTTOM + (i - DIM).coerceAtMost(bottom.lastIndex)
                 else -> i
             }
@@ -2000,7 +2004,7 @@ class ControlCenter(
         val clear = LocalClear.current
         val (time, date) = rememberClock(rememberNow())
         val t = tiles()
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).width((PanelHeight - 16.dp) * (570f / 1016f))) {
             // Clock on the left, round ADB button on the right.
             Row(
                 Modifier.fillMaxWidth().revealFromCorner(host, reveal, 0),
@@ -2039,13 +2043,7 @@ class ControlCenter(
                 Modifier.fillMaxWidth().height(TileHeight * 2 + 8.dp).onGloballyPositioned { row2Top = it.boundsInRoot().top },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModuleTile(
-                        placeholder(IosIcons.Cast, "Miracast", WifiBlue, "Cast screen"),
-                        index == MIRACAST, Modifier.fillMaxWidth().revealFromCorner(host, reveal, 4),
-                    )
-                    ModuleTile(t[2], index == HIDDEN, Modifier.fillMaxWidth().revealFromCorner(host, reveal, 5))
-                }
+                SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight().revealFromCorner(host, reveal, 4))
                 // Up / Down change the level, OK on the volume mutes.
                 Row(
                     Modifier.weight(1f).fillMaxHeight().revealFromCorner(host, reveal, 3),
@@ -2058,7 +2056,7 @@ class ControlCenter(
                     )
                     VerticalLevelSlider(
                         if (levels.volume == 0) IosIcons.SpeakerOff else IosIcons.Speaker,
-                        WifiBlue, levels.volume, null, index == VOLUME,
+                        SunYellow, levels.volume, null, index == VOLUME,
                         Modifier.weight(1f),
                     )
                 }
@@ -2074,7 +2072,7 @@ class ControlCenter(
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(8.dp))
             Row(
                 Modifier.fillMaxWidth().revealFromCorner(host, reveal, 10),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2087,10 +2085,10 @@ class ControlCenter(
                                     null -> IosIcons.Sliders
                                     Section.Display -> IosIcons.Tv
                                     Section.Apps -> IosIcons.Grid
-                                    Section.Accessibility -> IosIcons.Accessibility
+                                    Section.Accessibility -> IosIcons.Eye
                                     else -> section.icon
                                 },
-                                index == FIRST_BOTTOM + k, 52.dp,
+                                index == FIRST_BOTTOM + k, TileHeight,
                             )
                             if (section == null && updateUrl != null) {
                                 Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(CircleShape).background(Color(0xFFFF453A)))
@@ -2104,14 +2102,14 @@ class ControlCenter(
             BasicText(
                 when {
                     index == ADB_BTN -> str(Section.All.title)
-                    index == CcMediaTile -> "Now playing"
+                    index == MIRACAST -> if (NowPlaying.active) "Now playing" else "Weather"
                     index == DIM -> if (DimOverlay.on) "Screen dim \u00B7 On" else "Screen dim \u00B7 Off"
                     index == SHOT -> "Screenshot"
                     index == SLEEP -> "Sleep"
                     index == SHUTDOWN -> "Power"
                     k in bottom.indices -> {
                         val s = bottom[k]
-                        if (s == null) (if (updateUrl != null) "Glass settings \u00B7 Update available" else "Glass settings") else str(s.title)
+                        if (s == Section.Accessibility) str(R.string.cc_hidden_apps) else if (s == null) (if (updateUrl != null) "Glass settings \u00B7 Update available" else "Glass settings") else str(s.title)
                     }
                     else -> " "
                 },
@@ -2289,6 +2287,42 @@ class ControlCenter(
      * sits at the top and the icon at the bottom. Up / Down change it.
      */
     @Composable
+    private fun SmartTile(focused: Boolean, modifier: Modifier) {
+        val f = focusAmount(focused)
+        val shape = RoundedCornerShape(30.dp)
+        val big = txt(White, 14.sp, FontWeight.SemiBold)
+        val small = txt(White.copy(alpha = 0.8f), 11.sp, FontWeight.Medium)
+        Column(
+            modifier.graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
+                .clip(shape).background(lerp(restFill(true, 0.12f), White.copy(alpha = 0.34f), f))
+                .border(2.dp, White.copy(alpha = 0.9f * f), shape).padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val w = CcBridge.weather
+            if (NowPlaying.active) {
+                Box(Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+                    val art = NowPlaying.art
+                    if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Icon(Icons.Rounded.MusicNote, White, 28)
+                }
+                Column {
+                    BasicText(NowPlaying.title, style = big, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(NowPlaying.artist, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else if (w == null || w.isPlaceholder) {
+                BasicText("Weather", style = big)
+                BasicText("Not loaded yet", style = small)
+            } else {
+                val day = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
+                BasicText(w.place, style = small, maxLines = 1)
+                BasicText("${TempUnit.value(w.tempC)}\u00B0", style = txt(White, 36.sp, FontWeight.SemiBold))
+                BasicText(weatherDescribe(w.code, day).second, style = big, maxLines = 1)
+                BasicText("${w.days.firstOrNull()?.rainPct ?: 0}% chance of rain", style = small, maxLines = 1)
+            }
+        }
+    }
+
+    @Composable
     private fun VerticalLevelSlider(
         icon: ImageVector, tint: Color, percent: Int, note: String?, focused: Boolean, modifier: Modifier,
     ) {
@@ -2312,15 +2346,15 @@ class ControlCenter(
                     .fillMaxHeight(fill.coerceIn(0f, 1f))
                     .background(lerp(White.copy(alpha = 0.78f), White, f)),
             )
-            BasicText(
-                note ?: "$percent%",
+            if (note != null) BasicText(
+                note,
                 Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
                 style = txt(White, 11.sp, FontWeight.SemiBold)
                     .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     .shade(clear),
                 maxLines = 1,
             )
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) { Icon(icon, tint, 18) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) { Icon(icon, tint, 30) }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.fares.glass
 
+import com.fares.glass.ui.CcBridge
+import android.content.Intent
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Bitmap
@@ -199,6 +201,11 @@ class GlassOverlayService : AccessibilityService() {
         hideTask?.let(handler::removeCallbacks)
         hideTask = null
         shown = true
+        cc.onWeather = {
+            CcBridge.openWeather = true
+            startActivity(Intent(this@GlassOverlayService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            cc.close()
+        }
         cc.open(CcPage.Main)
         wm.updateViewLayout(root, shownParams())
         root.requestFocus()
