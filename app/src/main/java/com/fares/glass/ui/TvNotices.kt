@@ -1,6 +1,19 @@
 package com.fares.glass.ui
 
 import android.app.Activity
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,6 +84,23 @@ fun TvNotices(modifier: Modifier = Modifier, blurAmount: Float = 0f) {
     BoxWithConstraints(modifier) {
         val tv = TvScreen.bounds(constraints.maxWidth, constraints.maxHeight)
         val density = LocalDensity.current
+        // Android 7-11 can't blur live: a soft copy of the cards is made and faded in over them.
+        val layer = rememberGraphicsLayer()
+        var soft by remember { mutableStateOf<ImageBitmap?>(null) }
+        val blurred = Build.VERSION.SDK_INT < 31 && blurAmount > 0.01f
+        LaunchedEffect(blurred, shown.map { it.id }) {
+            if (!blurred) { soft = null; return@LaunchedEffect }
+            suspend fun snap() {
+                runCatching {
+                    val shot = layer.toImageBitmap().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+                    soft = withContext(Dispatchers.Default) { soften(shot).asImageBitmap() }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+            snap()
+            // Again once a card that just arrived has finished sliding in.
+            delay(600)
+            snap()
+        }
         Box(
             Modifier
                 .offset { IntOffset(tv.left, tv.top) }
@@ -81,17 +111,42 @@ fun TvNotices(modifier: Modifier = Modifier, blurAmount: Float = 0f) {
                     } else Modifier,
                 )
                 .graphicsLayer { alpha = 1f - 0.3f * blurAmount }
-                .clipToBounds()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.TopCenter,
+                .clipToBounds(),
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                shown.forEach { n ->
-                    androidx.compose.runtime.key(n.id) { NoticeCard(n, now, shown.size) }
+            Box(
+                Modifier.fillMaxSize()
+                    // Never quite zero, so the cards keep being recorded for the next copy.
+                    .graphicsLayer { alpha = if (soft == null) 1f else (1f - blurAmount).coerceAtLeast(0.004f) }
+                    .drawWithContent {
+                        layer.record { this@drawWithContent.drawContent() }
+                        drawLayer(layer)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    shown.forEach { n ->
+                        androidx.compose.runtime.key(n.id) { NoticeCard(n, now, shown.size) }
+                    }
                 }
+            }
+            soft?.let {
+                Image(it, null, Modifier.fillMaxSize().graphicsLayer { alpha = blurAmount }, contentScale = ContentScale.FillBounds)
             }
         }
     }
+}
+
+/** A cheap blur that keeps transparency: shrink in halves, then grow back in halves. */
+private fun soften(source: Bitmap): Bitmap {
+    var b = source
+    val sizes = mutableListOf<Pair<Int, Int>>()
+    repeat(3) {
+        sizes.add(b.width to b.height)
+        b = Bitmap.createScaledBitmap(b, maxOf(1, b.width / 2), maxOf(1, b.height / 2), true)
+    }
+    for ((w, h) in sizes.asReversed()) b = Bitmap.createScaledBitmap(b, w, h, true)
+    return b
 }
 
 @Composable

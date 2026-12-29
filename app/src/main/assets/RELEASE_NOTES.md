@@ -1,6 +1,9 @@
-# Glass 2.36.0
+# Glass 2.37.0
 
 ## New in this version
+- Fixed: notifications on the living room TV now blur behind Control Center on older Android.
+
+## New in 2.36.0
 - Fixed: an expanded Wi-Fi or Bluetooth tile no longer flashes when Control Center is reopened.
 
 ## New in 2.35.0
