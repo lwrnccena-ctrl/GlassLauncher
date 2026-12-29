@@ -1,6 +1,9 @@
-# Glass 2.27.0
+# Glass 2.28.0
 
 ## New in this version
+- Liquid glass bends the wallpaper at the edges of each tile.
+
+## New in 2.27.0
 - Control Center tiles show the wallpaper through them, as Liquid or Frosted glass.
 
 ## New in 2.26.0
