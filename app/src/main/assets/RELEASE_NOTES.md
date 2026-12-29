@@ -1,6 +1,10 @@
-# Glass 2.29.0
+# Glass 2.29.1
 
 ## New in this version
+- Full app names in the For you app panel.
+- Continue watching and Recommended titles now show at the top, like For you titles.
+
+## New in 2.29.0
 - The app panel is as wide as the card, and its selector glides from Overview into the apps.
 
 ## New in 2.28.0

@@ -39,6 +39,8 @@ jobs:
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             echo "Release v$VERSION already exists, skipping"
           else
+            # Only the newest section goes on the release page; the app keeps the whole list.
+            awk '/^## /{n++} n==1' app/src/main/assets/RELEASE_NOTES.md > "$RUNNER_TEMP/notes.md"
             gh release create "v$VERSION" app/build/outputs/apk/release/*.apk \
-              --title "Glass $VERSION" --notes-file app/src/main/assets/RELEASE_NOTES.md
+              --title "Glass $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi

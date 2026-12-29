@@ -94,7 +94,7 @@ object UpdateChecker {
                 val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
                     .firstOrNull { it.getString("name").endsWith(".apk") }
                 val found = if (apk != null && isNewer(latest, current)) {
-                    Release(latest, apk.getString("browser_download_url"), apk.optLong("size", 0L), parseNotes(json.optString("body", "")))
+                    Release(latest, apk.getString("browser_download_url"), apk.optLong("size", 0L), fullNotes(json.getString("tag_name")) ?: parseNotes(json.optString("body", "")))
                 } else null
                 current to found
             }
@@ -154,6 +154,16 @@ object UpdateChecker {
         }
         return false
     }
+
+    /** Every changelog entry as of [tag]. The release description only has the newest ones. */
+    private fun fullNotes(tag: String): List<String>? = runCatching {
+        val link = API.replace("https://api.github.com/repos/", "https://raw.githubusercontent.com/")
+            .substringBefore("/releases") + "/$tag/app/src/main/assets/RELEASE_NOTES.md"
+        val conn = URL(link).openConnection()
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
+        parseNotes(conn.getInputStream().bufferedReader().use { it.readText() }).takeIf { it.isNotEmpty() }
+    }.getOrNull()
 
     /** The release description as a list of short lines (the lines that start with "-", "*" or a bullet). */
     fun parseNotes(body: String): List<String> {

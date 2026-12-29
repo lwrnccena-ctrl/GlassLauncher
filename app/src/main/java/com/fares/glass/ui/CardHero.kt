@@ -174,9 +174,9 @@ fun CardHero(mix: State<Float>) {
                 BasicText(movie.overview, Modifier.padding(top = 8.dp).height(66.dp), style = text(14), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         } else {
-            // Other rows: the name at the bottom left, just above the card row.
-            Box(Modifier.fillMaxSize().padding(start = Metrics.RowStart, bottom = Metrics.TileH + 112.dp)) {
-                Column(Modifier.align(androidx.compose.ui.Alignment.BottomStart).width(600.dp).then(fade)) {
+            // Other rows: the name sits at the top left, in the same place as a For you title.
+            Box(Modifier.padding(start = Metrics.RowStart, top = 36.dp).width(600.dp).height(104.dp)) {
+                Column(Modifier.align(androidx.compose.ui.Alignment.BottomStart).then(fade)) {
                     BasicText(shown.title, style = text(36, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     BasicText(shown.source, style = text(16))
                 }

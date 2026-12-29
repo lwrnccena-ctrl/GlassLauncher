@@ -148,6 +148,8 @@ object AppPicker {
     private val RowH = 48.dp
     private val Pad = 8.dp
     private const val SHOWN = 3
+    /** A quarter of the row height, so the names keep their proportion to the panel. */
+    private val NameSize = (RowH.value / 4).toInt()
 
     @Composable
     fun Layer() {
@@ -224,7 +226,7 @@ object AppPicker {
                         drawLine(ink, Offset(center.x, size.height * 0.46f), Offset(center.x, size.height * 0.70f), w, androidx.compose.ui.graphics.StrokeCap.Round)
                         drawCircle(ink, w * 0.7f, Offset(center.x, size.height * 0.30f))
                     }
-                    BasicText("Overview", Modifier.padding(start = 12.dp).weight(1f), style = style(15))
+                    BasicText("Overview", Modifier.padding(start = 8.dp).weight(1f), style = style(NameSize))
                     BasicText("\u203A", style = style(20))
                 }
                 Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Color(0x33000000)))
@@ -237,12 +239,13 @@ object AppPicker {
                             Modifier.fillMaxWidth().height(RowH)
                                 .graphicsLayer { translationY = (i - top.value) * RowH.toPx() }
                                 .pointerInput(service.pkg) { detectTapGestures(onTap = { choose(context, i) }) }
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            service.icon?.let { Image(it, null, Modifier.size(30.dp).clip(RoundedCornerShape(8.dp))) }
-                            BasicText(service.name, Modifier.padding(start = 12.dp), style = style(15),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            service.icon?.let { Image(it, null, Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))) }
+                            BasicText(service.name, Modifier.padding(start = 8.dp),
+                                style = style(NameSize).copy(lineHeight = (NameSize * 1.15f).sp),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
