@@ -75,6 +75,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -176,6 +177,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import com.fares.glass.R
 import com.fares.glass.UpdateChecker
@@ -1974,18 +1976,24 @@ class ControlCenter(
         var originY by remember { mutableFloatStateOf(0f) }
         val top = remember { row1Top }
         Box(modifier.onGloballyPositioned { originY = it.positionInRoot().y }) {
+            val shape = RoundedCornerShape(44.dp)
+            // A moving video has no blurred picture to look through, so the panel stays dark there.
+            val glass = if (VideoSettings.active) Modifier.background(Color(0xE61E1E28))
+                // The same Liquid or Frosted glass as the tiles, shaded so the white text stays readable.
+                else Modifier.glassEdge(true, 0f, shape).background(Color.Black.copy(alpha = 0.35f), shape)
             Box(
                 Modifier.padding(end = 74.dp)
+                    // Placed by layout, not by the layer, so the glass knows where it is on screen.
+                    .offset { IntOffset(0, (top - originY).coerceAtLeast(0f).toInt()) }
                     .size((PanelHeight - 16.dp) * (570f / 1016f), 410.dp)
                     .graphicsLayer {
                         val v = morph.value.coerceIn(0f, 1f)
-                        translationY = (top - originY).coerceAtLeast(0f)
                         alpha = v
                         val k = if (page == p) 0.88f + 0.12f * v else 1f
                         scaleX = k; scaleY = k
                     }
-                    .clip(RoundedCornerShape(44.dp))
-                    .background(Color(0xE61E1E28)),
+                    .clip(shape)
+                    .then(glass),
             ) { DetailPage(p) }
         }
     }

@@ -1,6 +1,9 @@
-# Glass 2.33.0
+# Glass 2.34.0
 
 ## New in this version
+- The Wi-Fi and Bluetooth panels use Liquid or Frosted glass, like Control Center.
+
+## New in 2.33.0
 - Choose which apps the For you app picker lists, under Settings, Home content.
 
 ## New in 2.32.0
