@@ -272,17 +272,34 @@ object AppPicker {
             BasicText(movie.title, style = white(30, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicText(listOf(if (movie.rating.isEmpty()) "" else "TMDB " + movie.rating, movie.date, movie.length, movie.genres)
                 .filter { it.isNotEmpty() }.joinToString("  \u00b7  "), Modifier.padding(top = 6.dp), style = white(14))
-            BasicText(movie.overview, Modifier.padding(top = 14.dp).width(720.dp), style = white(14), maxLines = 8, overflow = TextOverflow.Ellipsis)
+            BasicText(movie.overview, Modifier.padding(top = 14.dp).width(720.dp), style = white(14), maxLines = 6, overflow = TextOverflow.Ellipsis)
             if (movie.director.isNotEmpty()) BasicText("Directed by " + movie.director, Modifier.padding(top = 12.dp), style = white(14, FontWeight.Medium))
             val cast = movie.cast.split("\n").filter { it.isNotEmpty() }
             if (cast.isNotEmpty()) BasicText("Cast", Modifier.padding(top = 16.dp, bottom = 4.dp), style = white(17, FontWeight.Bold))
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 cast.chunked(4).forEach { column ->
                     Column(Modifier.width(360.dp)) {
-                        column.forEach { BasicText(it, Modifier.padding(top = 4.dp), style = white(14), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        column.forEach { Person(it, white(14)) }
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun Person(line: String, look: TextStyle) {
+        val path = line.substringAfter('\t', "")
+        val photo by produceState<ImageBitmap?>(null, path) {
+            value = if (path.isEmpty()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { android.graphics.BitmapFactory.decodeFile(Uri.parse(path).path)?.asImageBitmap() }.getOrNull()
+            }
+        }
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A plain circle stands in when TMDB has no photo.
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).background(Color(0x33FFFFFF))) {
+                photo?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            }
+            BasicText(line.substringBefore('\t'), Modifier.padding(start = 12.dp), style = look, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 

@@ -1,6 +1,9 @@
-# Glass 2.24.0
+# Glass 2.24.1
 
 ## New in this version
+- Cast photos on the Overview page.
+
+## New in 2.24.0
 - For you starts at the first card each time you come back, and its details stay in place.
 - The app panel has an Overview button with the full story and cast.
 

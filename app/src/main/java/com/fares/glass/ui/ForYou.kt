@@ -53,7 +53,7 @@ object ForYou {
             .setTitle("TMDB API key (empty turns For you off)")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
-                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_cast").apply()
+                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_face").apply()
                 triedAt = 0L
                 hasKey = input.text.isNotBlank()
                 if (!hasKey) movies = emptyList()
@@ -71,7 +71,7 @@ object ForYou {
         hasKey = key.isNotEmpty()
         if (key.isEmpty()) return
         val day = today()
-        val fresh = p.getString("day_cast", "") == day
+        val fresh = p.getString("day_face", "") == day
         val now = android.os.SystemClock.elapsedRealtime()
         if (busy || (fresh && movies.isNotEmpty())) return
         busy = true
@@ -84,7 +84,7 @@ object ForYou {
                 runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }
                     .getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->
                         write(app, list)
-                        p.edit().putString("day_cast", day).apply()
+                        p.edit().putString("day_face", day).apply()
                         main.post { if (hasKey) { movies = list; done() } }
                     }
             }
@@ -185,7 +185,9 @@ object ForYou {
                     (d.optJSONObject("credits")?.items("crew").orEmpty().filter { it.optString("job") == "Director" } +
                         d.items("created_by")).joinToString(", ") { it.optString("name") },
                     d.optJSONObject("credits")?.items("cast").orEmpty().take(8).joinToString("\n") {
-                        it.optString("name") + it.optString("character").let { r -> if (r.isEmpty()) "" else " as $r" }
+                        // One person per line: the name and role, a tab, then the saved photo (empty if none).
+                        it.optString("name") + it.optString("character").let { r -> if (r.isEmpty()) "" else " as $r" } +
+                            "\t" + face(c, it.optString("profile_path"))
                     },
                 ))
                 Unit
@@ -193,11 +195,24 @@ object ForYou {
         }
         // Yesterday's pictures are removed only after today's list is complete.
         if (out.size >= minOf(max, 3)) {
-            val keep = out.flatMap { listOf(it.art, it.logo) }.map { Uri.parse(it).lastPathSegment }.toSet() + "list.json"
+            val keep = out.flatMap { m -> listOf(m.art, m.logo) + m.cast.split("\n").map { it.substringAfter('\t', "") } }.map { Uri.parse(it).lastPathSegment }.toSet() + "list.json"
             dir(c).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
         }
         return out
     }
+
+    private fun face(c: Context, path: String): String = if (!path.startsWith("/")) "" else runCatching {
+        val file = File(dir(c), "face_" + path.trim('/'))
+        if (!file.exists()) {
+            val part = File(file.path + ".part")
+            val link = URL("https://image.tmdb.org/t/p/w185$path").openConnection()
+            link.connectTimeout = 10_000
+            link.readTimeout = 20_000
+            link.getInputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            check(part.renameTo(file))
+        }
+        Uri.fromFile(file).toString()
+    }.getOrDefault("")
 
     private fun write(c: Context, list: List<Movie>) = runCatching {
         val a = JSONArray()
