@@ -297,15 +297,15 @@ internal fun restFill(clear: Boolean, normal: Float, solid: Boolean = false): Co
  */
 internal fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, solid: Boolean = false): Modifier = if (solid) this else this
     .tileBackdrop(focus, shape)
-    .background(
+    // Lite skips the two sheen layers and keeps only the picture and the rim.
+    .then(if (TileGlass.lite) Modifier else Modifier.background(
         Brush.verticalGradient(
             0f to White.copy(alpha = (0.20f * TileGlass.shine).coerceAtMost(1f) * (1f - focus)),
             0.45f to White.copy(alpha = 0.03f * TileGlass.shine * (1f - focus)),
             1f to Color.Black.copy(alpha = 0.10f * (1f - focus)),
         ),
         shape,
-    )
-    .background(
+    ).background(
         Brush.linearGradient(
             0f to White.copy(alpha = 0.12f * TileGlass.shine * (1f - focus)),
             0.4f to Color.Transparent,
@@ -313,7 +313,7 @@ internal fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, soli
             1f to TileGlass.color.copy(alpha = 0.14f * TileGlass.shine * (1f - focus)),
         ),
         shape,
-    )
+    ))
     .border(
         1.2.dp,
         Brush.linearGradient(
@@ -834,7 +834,7 @@ class ControlCenter(
                 SetRow("Brightness", if (levels.canSetBrightness) "Left / Right" else "No access", { levels.adjustBrightness(it) }) {},
                 SetRow("Volume", "Left / Right", { levels.adjustVolume(it) }) { levels.toggleMute() },
                 SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
-                SetRow("Tile glass style", TileGlass.styleName, { TileGlass.toggleStyle(context) }) { TileGlass.toggleStyle(context) },
+                SetRow("Tile glass style", TileGlass.styleName, { TileGlass.toggleStyle(context, it) }) { TileGlass.toggleStyle(context) },
                 SetRow("Tile glass strength", "${TileGlass.strength}%", { TileGlass.adjust(context, it) }) {},
                 SetRow("Tile glass tint", TileGlass.tintName, { TileGlass.nextTint(context, it) }) { TileGlass.nextTint(context) },
                 SetRow("Reduce transparency", if (TileGlass.reduce) "On" else "Off", { TileGlass.toggleReduce(context) }) { TileGlass.toggleReduce(context) },

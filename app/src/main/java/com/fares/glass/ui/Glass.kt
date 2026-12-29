@@ -144,7 +144,8 @@ fun Glass(
                                 )
                             }
                             drawRect(tint)
-                            drawRect(innerGlow)
+                            // Lite leaves out the glow, one full-size layer less to paint.
+                            if (!(followStyle && TileGlass.lite)) drawRect(innerGlow)
                             drawRect(specular)
                         }
                     }

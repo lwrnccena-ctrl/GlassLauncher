@@ -51,7 +51,7 @@ internal fun Modifier.tileBackdrop(focus: Float, shape: Shape): Modifier = compo
             else refract(lens, image.asAndroidBitmap(), origin, backdrop.screen, TileGlass.strength / 100f, alpha)
             val fill = TileGlass.fill(if (frosted) 0.12f else 0f)
             drawRect(fill, alpha = alpha)
-            if (frosted) drawRect(Color.White, alpha = 0.08f * alpha)
+            if (frosted && !TileGlass.lite) drawRect(Color.White, alpha = 0.08f * alpha)
         }
     }
 }

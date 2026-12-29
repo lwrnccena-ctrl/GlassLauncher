@@ -28,9 +28,16 @@ object TileGlass {
             ?: Color.White.copy(alpha = alpha)
     }
 
-    /** Liquid: a clearer, slightly magnified wallpaper. Frosted: a heavy, milky blur. */
-    var frosted by mutableStateOf(false); private set
-    val styleName get() = if (frosted) "Frosted" else "Liquid"
+    /**
+     * Liquid: a clearer wallpaper, bent at the rim. Frosted: a heavy, milky blur.
+     * Lite, for weak TVs: the blurred picture with a tint and a rim, and fewer layers on top.
+     */
+    private var style by mutableIntStateOf(0)
+    private val styles = listOf("Liquid", "Frosted", "Lite")
+    /** True for every style that draws the heavy blur without bending it. */
+    val frosted get() = style != 0
+    val lite get() = style == 2
+    val styleName get() = styles[style]
 
     /** Solid panels instead of glass, for devices that can't keep up with it. */
     var reduce by mutableStateOf(false); private set
@@ -40,9 +47,9 @@ object TileGlass {
         prefs(c).edit().putBoolean("reduce", reduce).apply()
     }
 
-    fun toggleStyle(c: Context) {
-        frosted = !frosted
-        prefs(c).edit().putBoolean("frosted", frosted).apply()
+    fun toggleStyle(c: Context, step: Int = 1) {
+        style = (style + step).mod(styles.size)
+        prefs(c).edit().putInt("style", style).apply()
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences("tile_glass", Context.MODE_PRIVATE)
@@ -50,7 +57,8 @@ object TileGlass {
     fun load(c: Context) {
         strength = prefs(c).getInt("strength", 50).coerceIn(0, 100)
         tint = prefs(c).getInt("tint", 0).coerceIn(0, tints.lastIndex)
-        frosted = prefs(c).getBoolean("frosted", false)
+        // Before there were three styles this was an on/off "frosted" setting.
+        style = prefs(c).getInt("style", if (prefs(c).getBoolean("frosted", false)) 1 else 0).coerceIn(0, styles.lastIndex)
         reduce = prefs(c).getBoolean("reduce", false)
     }
 

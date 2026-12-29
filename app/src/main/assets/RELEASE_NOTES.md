@@ -1,6 +1,9 @@
-# Glass 2.39.0
+# Glass 2.40.0
 
 ## New in this version
+- A Lite glass style for weaker TVs, under Tile glass style.
+
+## New in 2.39.0
 - The dock, pop-ups, dialogs, widgets and the For you panel follow Liquid or Frosted.
 
 ## New in 2.38.0
