@@ -114,7 +114,7 @@ class WifiController(context: Context) {
                     ssid = name,
                     level = WifiManager.calculateSignalLevel(best.level, 5),
                     secure = best.capabilities.contains("WPA") || best.capabilities.contains("WEP"),
-                    saved = name in saved,
+                    saved = name in saved || name in savedIds,
                     connected = name == ssid,
                 )
             }
@@ -158,7 +158,96 @@ class WifiController(context: Context) {
     }
 
     /** Saved or open network: connect directly. Otherwise a password is needed. */
-    fun needsPassword(net: WifiNet) = net.secure && !net.saved
+    fun needsPassword(net: WifiNet) = net.secure && if (viaAdb) passwords.getString(net.ssid, null) == null else !net.saved
+
+    // ---- Android 11+: apps can't manage networks, but the ADB shell can ----
+
+    val viaAdb get() = android.os.Build.VERSION.SDK_INT >= 30
+    /** Saved networks and their ids, as the shell lists them. */
+    private var savedIds by mutableStateOf<Map<String, Int>>(emptyMap())
+    /** Passwords typed in Glass. The shell needs one even to reconnect a saved network. */
+    private val passwords = app.getSharedPreferences("wifi_keys", Context.MODE_PRIVATE)
+
+    /** Quotes a value for the shell. Network names are chosen by strangers. */
+    private fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
+    private suspend fun shell(command: String): String? {
+        var r = AdbController.run(app, command)
+        if (!r.ok) {
+            // The ADB link often drops when the network changes: reconnect once.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { GlassAdb.get(app).disconnect() } }
+            r = AdbController.run(app, command)
+        }
+        if (!r.ok) status = "Set up ADB first (Settings, ADB). ${r.output}"
+        return r.output.takeIf { r.ok }
+    }
+
+    suspend fun loadSaved() {
+        val out = shell("cmd wifi list-networks") ?: return
+        val row = Regex("""^\s*(\d+)\s+(.*?)\s+(open|owe|wep|wpa\S*)\s*$""")
+        savedIds = out.lines().mapNotNull { row.find(it) }.associate { it.groupValues[2] to it.groupValues[1].toInt() }
+        refresh()
+    }
+
+    suspend fun turnAdb(on: Boolean) {
+        shell("svc wifi " + if (on) "enable" else "disable") ?: return
+        kotlinx.coroutines.delay(1500)
+        refresh()
+        scan()
+    }
+
+    suspend fun connectAdb(net: WifiNet, typed: String?) {
+        val pass = typed ?: passwords.getString(net.ssid, null)
+        val caps = runCatching { wm.scanResults.firstOrNull { it.SSID == net.ssid }?.capabilities }.getOrNull().orEmpty()
+        val type = when {
+            "SAE" in caps && "PSK" !in caps -> "wpa3"
+            "OWE" in caps -> "owe"
+            net.secure -> "wpa2"
+            else -> "open"
+        }
+        val keyed = type == "wpa2" || type == "wpa3"
+        if (keyed && (pass == null || pass.length < 8)) {
+            status = "The password needs at least 8 characters."
+            return
+        }
+        status = app.getString(R.string.wifi_connecting, net.ssid)
+        val out = shell("cmd wifi connect-network ${quote(net.ssid)} $type" + if (keyed) " ${quote(pass!!)}" else "") ?: return
+        if ("Exception" in out || "Unknown" in out || "Invalid" in out) {
+            status = app.getString(R.string.wifi_connect_failed, net.ssid)
+            return
+        }
+        repeat(15) {
+            kotlinx.coroutines.delay(1000)
+            refresh()
+            if (current == net.ssid) {
+                if (keyed) passwords.edit().putString(net.ssid, pass).apply()
+                status = null
+                loadSaved()
+                return
+            }
+        }
+        passwords.edit().remove(net.ssid).apply()
+        status = app.getString(R.string.wifi_connect_failed, net.ssid)
+        loadSaved()
+    }
+
+    /** Removes a saved network, which also disconnects it. */
+    suspend fun forget(ssid: String) {
+        passwords.edit().remove(ssid).apply()
+        if (viaAdb) {
+            loadSaved()
+            val id = savedIds[ssid] ?: run { status = "That network isn't saved."; return }
+            shell("cmd wifi forget-network $id") ?: return
+            kotlinx.coroutines.delay(1000)
+            loadSaved()
+        } else {
+            val ok = runCatching {
+                wm.configuredNetworks.orEmpty().filter { it.SSID == "\"$ssid\"" }.all { wm.removeNetwork(it.networkId) }
+            }.getOrDefault(false)
+            status = if (ok) null else "Android didn't allow forgetting $ssid."
+            refresh()
+        }
+    }
 
     fun connect(net: WifiNet, password: String? = null) {
         status = app.getString(R.string.wifi_connecting, net.ssid)

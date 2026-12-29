@@ -134,6 +134,30 @@ class BluetoothController(context: Context) {
         status = app.getString(if (dev.createBond()) R.string.bt_pairing else R.string.bt_pair_failed, dev.name)
     }
 
+    /** Connects or disconnects audio. These are hidden Android calls, so some TVs refuse them. */
+    fun link(address: String, on: Boolean) {
+        val a = adapter ?: return
+        val dev = a.bondedDevices?.firstOrNull { it.address == address } ?: return
+        status = (if (on) "Connecting " else "Disconnecting ") + (dev.name ?: "device") + "\u2026"
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        for (profile in listOf(android.bluetooth.BluetoothProfile.A2DP, android.bluetooth.BluetoothProfile.HEADSET)) {
+            a.getProfileProxy(app, object : android.bluetooth.BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(p: Int, proxy: android.bluetooth.BluetoothProfile) {
+                    runCatching {
+                        proxy.javaClass.getMethod(if (on) "connect" else "disconnect", BluetoothDevice::class.java).invoke(proxy, dev)
+                    }.onFailure { status = "This TV doesn't let Glass do that." }
+                    main.postDelayed({
+                        a.closeProfileProxy(p, proxy)
+                        refresh()
+                        if (paired.firstOrNull { it.address == address }?.connected == on) status = null
+                    }, 4000)
+                }
+
+                override fun onServiceDisconnected(p: Int) {}
+            }, profile)
+        }
+    }
+
     /** Forgets a paired device (hidden removeBond method, reachable on Android 7). */
     fun forget(address: String) {
         val dev = adapter?.bondedDevices?.firstOrNull { it.address == address } ?: return

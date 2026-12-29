@@ -1,6 +1,11 @@
-# Glass 2.29.1
+# Glass 2.30.0
 
 ## New in this version
+- New Control Center layout with round buttons and iOS-style icons.
+- Connect to and forget Wi-Fi networks inside Glass (Android 11 and up needs ADB set up).
+- Pair, connect and unpair Bluetooth devices from buttons under each name.
+
+## New in 2.29.1
 - Full app names in the For you app panel.
 - Continue watching and Recommended titles now show at the top, like For you titles.
 

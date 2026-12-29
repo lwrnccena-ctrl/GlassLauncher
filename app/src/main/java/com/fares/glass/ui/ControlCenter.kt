@@ -480,6 +480,9 @@ class ControlCenter(
 
     var page by mutableStateOf(CcPage.Main)
     var index by mutableIntStateOf(0)
+    /** The network or device whose buttons are showing (its row key), and the chosen button. */
+    private var expanded by mutableStateOf<String?>(null)
+    private var choice by mutableIntStateOf(0)
     /** The selected card in the notification list (the number of cards = "Clear all"), or -1. */
     private var logIndex by mutableIntStateOf(-1)
     private var beforeLog = 0
@@ -647,8 +650,8 @@ class ControlCenter(
 
     /** The round buttons at the bottom. A null entry is the "Glass settings" button, which sits in the middle. */
     private val bottom: List<Section?> by lazy {
-        val base = shortcuts.filter { it != Section.All } // Android settings is at the top now
-        base.take(2) + listOf<Section?>(null) + base.drop(2).takeLast(2)
+        val base = shortcuts.filter { it != Section.All } // Android settings is at the top now; Devices is left out
+        base.take(1) + listOf<Section?>(null) + base.drop(2).takeLast(2)
     }
 
     private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
@@ -749,6 +752,7 @@ class ControlCenter(
         wifi.stop()
         bt.stop()
         passwordFor = null
+        expanded = null
         pairStep = 0
         pairText = ""
         onClose()
@@ -1373,9 +1377,9 @@ class ControlCenter(
     private fun tiles(): List<Tile> {
         @Suppress("UNUSED_EXPRESSION") tick
         return listOf(
-            Tile(if (wifi.enabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, "Wi-Fi",
+            Tile(if (wifi.enabled) IosIcons.Wifi else IosIcons.WifiOff, "Wi-Fi",
                 if (!wifi.enabled) str(R.string.cc_off) else wifi.current ?: str(R.string.cc_not_connected), wifi.enabled && wifi.current != null, WifiBlue),
-            Tile(if (bt.enabled) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled, "Bluetooth",
+            Tile(IosIcons.Bluetooth, "Bluetooth",
                 when {
                     !bt.available -> str(R.string.cc_unavailable)
                     !bt.enabled -> str(R.string.cc_off)
@@ -1383,7 +1387,7 @@ class ControlCenter(
                         if (it == 0) str(R.string.cc_no_devices) else context.resources.getQuantityString(R.plurals.cc_connected_count, it, it)
                     }
                 }, bt.enabled, WifiBlue),
-            Tile(Icons.Rounded.Visibility, str(R.string.cc_hidden_apps),
+            Tile(IosIcons.Eye, str(R.string.cc_hidden_apps),
                 if (repo.hiddenCount == 0) str(R.string.cc_hidden_none) else str(R.string.cc_hidden_count, repo.hiddenCount),
                 repo.hiddenCount > 0, Green),
         )
@@ -1445,7 +1449,6 @@ class ControlCenter(
         // The two sliders are vertical: Up / Down change the value, Left / Right move the selection.
         if (dy != 0 && i == BRIGHTNESS) { levels.adjustBrightness(-dy); return }
         if (dy != 0 && i == VOLUME) { levels.adjustVolume(-dy); return }
-        val mid = bottom.size / 2
         index = when (i) {
             WIFI -> when {
                 dx > 0 -> BLUETOOTH
@@ -1477,28 +1480,11 @@ class ControlCenter(
                 else -> i
             }
             VOLUME -> if (dx < 0) BRIGHTNESS else i
-            DIM -> when {
-                dx > 0 -> SHOT
-                dy < 0 -> HIDDEN
-                dy > 0 -> SLEEP
-                else -> i
-            }
-            SHOT -> when {
-                dx < 0 -> DIM
-                dy < 0 -> VOLUME
-                dy > 0 -> SHUTDOWN
-                else -> i
-            }
-            SLEEP -> when {
-                dx > 0 -> SHUTDOWN
-                dy < 0 -> DIM
-                dy > 0 -> FIRST_BOTTOM + mid
-                else -> i
-            }
-            SHUTDOWN -> when {
-                dx < 0 -> SLEEP
-                dy < 0 -> SHOT
-                dy > 0 -> FIRST_BOTTOM + bottom.lastIndex
+            DIM, SHOT, SLEEP, SHUTDOWN -> when {
+                dx < 0 && i > DIM -> i - 1
+                dx > 0 && i < SHUTDOWN -> i + 1
+                dy < 0 -> when (i) { SLEEP -> BRIGHTNESS; SHUTDOWN -> VOLUME; else -> HIDDEN }
+                dy > 0 -> FIRST_BOTTOM + (i - DIM).coerceAtMost(bottom.lastIndex)
                 else -> i
             }
             else -> {
@@ -1506,7 +1492,7 @@ class ControlCenter(
                 when {
                     dx < 0 && k > 0 -> i - 1
                     dx > 0 && k < bottom.lastIndex -> i + 1
-                    dy < 0 -> if (k > mid) SHUTDOWN else SLEEP
+                    dy < 0 -> DIM + k.coerceIn(0, 3)
                     else -> i
                 }
             }
@@ -1633,7 +1619,9 @@ class ControlCenter(
         when (r) {
             is Line.Toggle -> if (page == CcPage.Wifi) {
                 // Android 10+ doesn't let apps turn Wi-Fi on or off: open the system screen.
-                if (!wifi.turn(!r.on)) open(Section.Network)
+                if (!wifi.turn(!r.on)) {
+                    if (wifi.viaAdb) scope.launch { wifi.turnAdb(!r.on) } else open(Section.Network)
+                }
             } else {
                 // Android 13+: turn on through the standard system dialog, turn off in Settings.
                 if (!bt.turn(!r.on)) {
@@ -1641,18 +1629,9 @@ class ControlCenter(
                     else open(Section.Devices)
                 }
             }
-            is Line.Network -> when {
-                r.net.connected -> Unit
-                !wifi.canConnect -> open(Section.Network) // Android 10+: connect from the system screen
-                wifi.needsPassword(r.net) -> { password = ""; passwordFor = r.net }
-                else -> wifi.connect(r.net)
-            }
-            is Line.Device -> when {
-                !r.bonded -> bt.pair(r.address)
-                bt.paired.firstOrNull { it.address == r.address }?.protected == true ->
-                    bt.status = str(R.string.bt_protected)
-                forgetArmed == r.address -> { forgetArmed = null; bt.forget(r.address) }
-                else -> { forgetArmed = r.address; bt.status = str(R.string.bt_forget_confirm, r.name) }
+            is Line.Network, is Line.Device -> {
+                if (options(r).isEmpty()) bt.status = str(R.string.bt_protected)
+                else { expanded = r.key; choice = 0 }
             }
             is Line.Action -> when (page) {
                 CcPage.Wifi -> wifi.scan()
@@ -1679,10 +1658,41 @@ class ControlCenter(
         }
     }
 
+    /** The buttons that open under a network or device. */
+    private fun options(r: Line): List<Pair<String, () -> Unit>> = buildList {
+        if (r is Line.Network) {
+            val net = r.net
+            val join: () -> Unit = {
+                when {
+                    !wifi.viaAdb && !wifi.canConnect -> open(Section.Network) // Android 10
+                    wifi.needsPassword(net) -> { password = ""; passwordFor = net }
+                    wifi.viaAdb -> { scope.launch { wifi.connectAdb(net, null) } }
+                    else -> wifi.connect(net)
+                }
+            }
+            val forget: () -> Unit = { scope.launch { wifi.forget(net.ssid) } }
+            if (net.connected) add("Disconnect & forget" to forget)
+            else {
+                add("Connect" to join)
+                if (net.saved) add("Forget" to forget)
+            }
+        } else if (r is Line.Device) {
+            val dev = (bt.paired + bt.found).firstOrNull { it.address == r.address }
+            if (!r.bonded) add("Pair" to { bt.pair(r.address) })
+            else {
+                if (dev?.kind == BtKind.Audio) add((if (r.connected) "Disconnect" else "Connect") to { bt.link(r.address, !r.connected) })
+                if (dev?.protected != true) add("Unpair" to { bt.forget(r.address) })
+            }
+        }
+    }
+
     fun submitPassword() {
         val net = passwordFor ?: return
         passwordFor = null
-        if (password.isNotEmpty()) wifi.connect(net, password)
+        val typed = password
+        if (typed.isNotEmpty()) {
+            if (wifi.viaAdb) scope.launch { wifi.connectAdb(net, typed) } else wifi.connect(net, typed)
+        }
         password = ""
     }
 
@@ -1709,6 +1719,19 @@ class ControlCenter(
             AndroidKey.KEYCODE_DPAD_UP -> 0 to -1
             AndroidKey.KEYCODE_DPAD_DOWN -> 0 to 1
             else -> 0 to 0
+        }
+        val menu = expanded
+        if (menu != null && (page == CcPage.Wifi || page == CcPage.Bluetooth)) {
+            val buttons = rows().firstOrNull { it.key == menu }?.let { options(it) }.orEmpty()
+            when (e.keyCode) {
+                AndroidKey.KEYCODE_DPAD_LEFT -> choice = (choice - 1).coerceAtLeast(0)
+                AndroidKey.KEYCODE_DPAD_RIGHT -> choice = (choice + 1).coerceAtMost((buttons.size - 1).coerceAtLeast(0))
+                AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
+                    if (e.repeatCount == 0) { expanded = null; buttons.getOrNull(choice)?.second?.invoke() }
+                AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_DPAD_UP, AndroidKey.KEYCODE_DPAD_DOWN -> if (e.repeatCount == 0) expanded = null
+                AndroidKey.KEYCODE_MENU -> close()
+            }
+            return true
         }
         if (page == CcPage.Personalization && updatePage) {
             when (e.keyCode) {
@@ -1912,7 +1935,7 @@ class ControlCenter(
                     BasicText(time, style = txt(White, 28.sp, FontWeight.Bold).shade(clear))
                     BasicText(date, style = txt(White.copy(alpha = 0.7f), 13.sp, FontWeight.Medium).shade(clear))
                 }
-                RoundButton(Icons.Rounded.Settings, index == ADB_BTN)
+                RoundButton(IosIcons.Gear, index == ADB_BTN)
             }
             Spacer(Modifier.height(8.dp))
 
@@ -1937,7 +1960,7 @@ class ControlCenter(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModuleTile(
-                        placeholder(Icons.Rounded.Cast, "Miracast", WifiBlue, "Cast screen"),
+                        placeholder(IosIcons.Cast, "Miracast", WifiBlue, "Cast screen"),
                         index == MIRACAST, Modifier.fillMaxWidth().revealFromCorner(host, reveal, 4),
                     )
                     ModuleTile(t[2], index == HIDDEN, Modifier.fillMaxWidth().revealFromCorner(host, reveal, 5))
@@ -1948,12 +1971,12 @@ class ControlCenter(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     VerticalLevelSlider(
-                        Icons.Rounded.BrightnessHigh, SunYellow, levels.brightness,
+                        IosIcons.Sun, SunYellow, levels.brightness,
                         if (levels.canSetBrightness) null else "No access", index == BRIGHTNESS,
                         Modifier.weight(1f),
                     )
                     VerticalLevelSlider(
-                        if (levels.volume == 0) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                        if (levels.volume == 0) IosIcons.SpeakerOff else IosIcons.Speaker,
                         WifiBlue, levels.volume, null, index == VOLUME,
                         Modifier.weight(1f),
                     )
@@ -1961,47 +1984,36 @@ class ControlCenter(
             }
             Spacer(Modifier.height(8.dp))
 
-            // Row 4: Screen dim | Screenshot
+            // Row 4: four round, icon-only controls, one under each column.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModuleTile(
-                    placeholder(
-                        Icons.Rounded.BrightnessMedium, "Screen dim", Orange,
-                        if (DimOverlay.on) "On" else "Off", DimOverlay.on,
-                    ),
-                    index == DIM, Modifier.weight(1f).revealFromCorner(host, reveal, 7),
-                )
-                ModuleTile(
-                    placeholder(Icons.Rounded.CropFree, "Screenshot", WifiBlue, "Capture screen"),
-                    index == SHOT, Modifier.weight(1f).revealFromCorner(host, reveal, 6),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-
-            // Row 5: Sleep | Shutdown
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModuleTile(
-                    placeholder(Icons.Rounded.NightsStay, "Sleep", Purple, "Screen off"),
-                    index == SLEEP, Modifier.weight(1f).revealFromCorner(host, reveal, 8),
-                )
-                ModuleTile(
-                    placeholder(
-                        Icons.Rounded.PowerSettingsNew, "Power", Color(0xFFFF453A),
-                        "Sleep", false,
-                    ),
-                    index == SHUTDOWN, Modifier.weight(1f).revealFromCorner(host, reveal, 9),
-                )
+                listOf(IosIcons.Dim, IosIcons.Screenshot, IosIcons.Moon, IosIcons.Power).forEachIndexed { k, icon ->
+                    Box(Modifier.weight(1f).revealFromCorner(host, reveal, 6 + k), contentAlignment = Alignment.Center) {
+                        RoundButton(icon, index == DIM + k, TileHeight, if (k == 0 && DimOverlay.on) Orange else null)
+                    }
+                }
             }
 
             Spacer(Modifier.weight(1f))
             Row(
                 Modifier.fillMaxWidth().revealFromCorner(host, reveal, 10),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                bottom.forEachIndexed { k, s ->
-                    Box {
-                        RoundButton(if (s == null) Icons.Rounded.Tune else s.icon, index == FIRST_BOTTOM + k)
-                        if (s == null && updateUrl != null) {
-                            Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                bottom.forEachIndexed { k, section ->
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Box {
+                            RoundButton(
+                                when (section) {
+                                    null -> IosIcons.Sliders
+                                    Section.Display -> IosIcons.Tv
+                                    Section.Apps -> IosIcons.Grid
+                                    Section.Accessibility -> IosIcons.Accessibility
+                                    else -> section.icon
+                                },
+                                index == FIRST_BOTTOM + k, 52.dp,
+                            )
+                            if (section == null && updateUrl != null) {
+                                Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                            }
                         }
                     }
                 }
@@ -2012,6 +2024,10 @@ class ControlCenter(
                 when {
                     index == ADB_BTN -> str(Section.All.title)
                     index == CcMediaTile -> "Now playing"
+                    index == DIM -> if (DimOverlay.on) "Screen dim \u00B7 On" else "Screen dim \u00B7 Off"
+                    index == SHOT -> "Screenshot"
+                    index == SLEEP -> "Sleep"
+                    index == SHUTDOWN -> "Power"
                     k in bottom.indices -> {
                         val s = bottom[k]
                         if (s == null) (if (updateUrl != null) "Glass settings \u00B7 Update available" else "Glass settings") else str(s.title)
@@ -2228,19 +2244,19 @@ class ControlCenter(
     }
 
     @Composable
-    private fun RoundButton(icon: ImageVector, focused: Boolean) {
+    private fun RoundButton(icon: ImageVector, focused: Boolean, diameter: androidx.compose.ui.unit.Dp = 44.dp, accent: Color? = null) {
         val clear = LocalClear.current
         val f = focusAmount(focused)
         Box(
             Modifier
-                .size(44.dp)
+                .size(diameter)
                 .graphicsLayer { scaleX = 1f + 0.1f * f; scaleY = 1f + 0.1f * f }
                 .clip(CircleShape)
-                .background(lerp(restFill(clear, 0.12f), White.copy(alpha = 0.95f), f))
+                .background(lerp(accent ?: restFill(clear, 0.12f), White.copy(alpha = 0.95f), f))
                 .glassEdge(clear, f, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Image(rememberVectorPainter(icon), null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(lerp(White, Ink, f)))
+            Image(rememberVectorPainter(icon), null, Modifier.size(if (diameter > 44.dp) 24.dp else 20.dp), colorFilter = ColorFilter.tint(lerp(White, Ink, f)))
         }
     }
 
@@ -3097,6 +3113,7 @@ class ControlCenter(
     private fun DetailPage(p: CcPage) {
         val clear = LocalClear.current
         val list = rows()
+        if (p == CcPage.Wifi && wifi.viaAdb) LaunchedEffect(Unit) { wifi.loadSaved() }
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(rememberVectorPainter(Icons.Rounded.ChevronLeft), null, Modifier.size(26.dp), colorFilter = ColorFilter.tint(White.copy(alpha = 0.7f)))
@@ -3107,7 +3124,7 @@ class ControlCenter(
             }
             Spacer(Modifier.height(12.dp))
             // Sliding window: the selected row stays visible.
-            val window = 10
+            val window = if (expanded == null) 10 else 9
             val current = rowIndex(list)
             val start = (current - 3).coerceIn(0, (list.size - window).coerceAtLeast(0))
             list.drop(start).take(window).forEachIndexed { k, r -> DetailRow(r, start + k == current) }
@@ -3126,7 +3143,7 @@ class ControlCenter(
                 val f = focusAmount(focused)
                 val fg = lerp(White, Ink, f)
                 val shape = RoundedCornerShape(16.dp)
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .padding(vertical = 2.dp)
@@ -3134,8 +3151,8 @@ class ControlCenter(
                         .background(lerp(restFill(clear, 0.08f), White.copy(alpha = 0.95f), f), shape)
                         .glassEdge(clear, f, shape)
                         .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     when (r) {
                         is Line.Toggle -> {
                             BasicText(r.title, Modifier.weight(1f), style = txt(fg, 14.sp, FontWeight.SemiBold))
@@ -3204,6 +3221,22 @@ class ControlCenter(
                         }
                         else -> Unit
                     }
+                }
+                if (expanded == r.key) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options(r).forEachIndexed { k, (name, _) ->
+                        val on = k == choice
+                        val red = name == "Forget" || name == "Unpair" || name.endsWith("forget")
+                        BasicText(
+                            name,
+                            Modifier.weight(1f)
+                                .background(if (on) (if (red) Color(0xFFFF3B30) else WifiBlue) else Ink.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                                .padding(vertical = 7.dp),
+                            style = txt(if (on) White else if (red) Color(0xFFD70015) else Ink, 13.sp, FontWeight.SemiBold)
+                                .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                            maxLines = 1,
+                        )
+                    }
+                }
                 }
             }
         }
