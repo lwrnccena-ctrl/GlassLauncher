@@ -29,6 +29,7 @@ object ForYou {
         val length: String, val genres: String, val overview: String, val art: String,
         /** The title as a transparent PNG; empty when TMDB has none. */
         val logo: String,
+        val director: String = "", val cast: String = "",
     )
 
     private val io = Executors.newSingleThreadExecutor()
@@ -52,7 +53,7 @@ object ForYou {
             .setTitle("TMDB API key (empty turns For you off)")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
-                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_logo").apply()
+                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_cast").apply()
                 triedAt = 0L
                 hasKey = input.text.isNotBlank()
                 if (!hasKey) movies = emptyList()
@@ -70,7 +71,7 @@ object ForYou {
         hasKey = key.isNotEmpty()
         if (key.isEmpty()) return
         val day = today()
-        val fresh = p.getString("day_logo", "") == day
+        val fresh = p.getString("day_cast", "") == day
         val now = android.os.SystemClock.elapsedRealtime()
         if (busy || (fresh && movies.isNotEmpty())) return
         busy = true
@@ -83,7 +84,7 @@ object ForYou {
                 runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }
                     .getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->
                         write(app, list)
-                        p.edit().putString("day_logo", day).apply()
+                        p.edit().putString("day_cast", day).apply()
                         main.post { if (hasKey) { movies = list; done() } }
                     }
             }
@@ -132,7 +133,7 @@ object ForYou {
         for (id in ordered) {
             if (out.size >= max) break
             runCatching {
-                val d = get(key, "$id?append_to_response=images&include_image_language=en,null")
+                val d = get(key, "$id?append_to_response=images,credits&include_image_language=en,null")
                 val backdrop = d.optString("backdrop_path")
                 if (backdrop.isEmpty() || backdrop == "null") return@runCatching
                 val file = File(dir(c), backdrop.trim('/'))
@@ -180,6 +181,12 @@ object ForYou {
                     if (score > 0) String.format(Locale.US, "%.1f", score) else "",
                     shown, length, d.items("genres").take(3).joinToString(", ") { it.optString("name") },
                     d.optString("overview"), Uri.fromFile(file).toString(), logo,
+                    // Films list a director; series list their creators.
+                    (d.optJSONObject("credits")?.items("crew").orEmpty().filter { it.optString("job") == "Director" } +
+                        d.items("created_by")).joinToString(", ") { it.optString("name") },
+                    d.optJSONObject("credits")?.items("cast").orEmpty().take(8).joinToString("\n") {
+                        it.optString("name") + it.optString("character").let { r -> if (r.isEmpty()) "" else " as $r" }
+                    },
                 ))
                 Unit
             }
@@ -196,7 +203,8 @@ object ForYou {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("id", it.id).put("title", it.title).put("rating", it.rating).put("date", it.date)
-                .put("length", it.length).put("genres", it.genres).put("overview", it.overview).put("art", it.art).put("logo", it.logo))
+                .put("length", it.length).put("genres", it.genres).put("overview", it.overview).put("art", it.art).put("logo", it.logo)
+                .put("director", it.director).put("cast", it.cast))
         }
         File(dir(c), "list.json").writeText(a.toString())
     }
@@ -206,7 +214,7 @@ object ForYou {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             Movie(o.getString("id"), o.getString("title"), o.getString("rating"), o.getString("date"),
-                o.getString("length"), o.getString("genres"), o.getString("overview"), o.getString("art"), o.optString("logo"))
+                o.getString("length"), o.getString("genres"), o.getString("overview"), o.getString("art"), o.optString("logo"), o.optString("director"), o.optString("cast"))
         }
     }.getOrDefault(emptyList())
 }

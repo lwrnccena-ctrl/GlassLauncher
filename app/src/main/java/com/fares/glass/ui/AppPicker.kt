@@ -55,6 +55,7 @@ object AppPicker {
     private var card by mutableStateOf<MediaRows.Card?>(null)
     private var index by mutableIntStateOf(0)
     var open by mutableStateOf(false); private set
+    private var details by mutableStateOf(false)
 
     /** Where the selected card is on screen, set by the card row. */
     var anchor: (() -> Rect?)? = null
@@ -91,6 +92,7 @@ object AppPicker {
         from = at
         card = picked
         index = 0
+        details = false
         open = true
         // Apps installed since the last look are picked up for next time.
         val app = c.applicationContext
@@ -101,13 +103,20 @@ object AppPicker {
 
     fun onKey(c: Context, e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
+        // On the details page only Back does something; volume and the like still pass through.
+        if (details) return when (e.keyCode) {
+            KeyEvent.KEYCODE_BACK -> { if (!down) details = false; true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> true
+            else -> false
+        }
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> if (down) index = (index - 1).coerceAtLeast(0)
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (down) index = (index + 1).coerceAtMost(maxOf(0, services.lastIndex))
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (down) index = (index + 1).coerceAtMost(services.size)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
             KeyEvent.KEYCODE_BACK -> if (!down) close()
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_BUTTON_A -> if (!down) choose(c, index)
+            KeyEvent.KEYCODE_BUTTON_A -> if (!down) { if (index == 0) details = true else choose(c, index - 1) }
             // Volume and the like keep working.
             else -> return false
         }
@@ -155,11 +164,12 @@ object AppPicker {
         var origin by remember { mutableStateOf(Offset.Zero) }
         val list = services
         val rows = list.size.coerceIn(1, SHOWN)
-        val height = RowH * rows + Pad * 2
+        // Overview row, divider, then the apps.
+        val height = RowH * (rows + 1) + 9.dp + Pad * 2
         // The selector stays on the middle row while the list scrolls; only at the two ends does it move off it.
-        val first = (index - 1).coerceIn(0, maxOf(0, list.size - SHOWN))
+        val first = (index - 2).coerceIn(0, maxOf(0, list.size - SHOWN))
         val motion = spring<Float>(dampingRatio = 1f, stiffness = 380f)
-        val at = animateFloatAsState(index.toFloat(), motion, label = "pick")
+        val at = animateFloatAsState((index - 1).coerceAtLeast(0).toFloat(), motion, label = "pick")
         val top = animateFloatAsState(first.toFloat(), motion, label = "scroll")
 
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
@@ -188,13 +198,33 @@ object AppPicker {
                     .background(Color(0xF2F2F4F8))
                     .padding(Pad),
             ) {
+                Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().height(RowH).clip(RoundedCornerShape(14.dp))
+                        .background(if (index == 0) Color.White else Color(0x14000000))
+                        .pointerInput(Unit) { detectTapGestures(onTap = { details = true }) }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+                        val ink = Color(0xFF15171C)
+                        val w = 1.6.dp.toPx()
+                        drawCircle(ink, size.minDimension / 2 - w, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                        drawLine(ink, Offset(center.x, size.height * 0.46f), Offset(center.x, size.height * 0.70f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawCircle(ink, w * 0.7f, Offset(center.x, size.height * 0.30f))
+                    }
+                    BasicText("Overview", Modifier.padding(start = 12.dp).weight(1f), style = style(15))
+                    BasicText("\u203A", style = style(20))
+                }
+                Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Color(0x33000000)))
+                Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (list.isEmpty()) {
                     BasicText("No streaming apps found", Modifier.align(Alignment.Center), style = style(14))
                 } else Box(Modifier.fillMaxSize().clipToBounds()) {
                     Box(
                         Modifier.fillMaxWidth().height(RowH)
                             .graphicsLayer { translationY = (at.value - top.value) * RowH.toPx() }
-                            .clip(RoundedCornerShape(14.dp)).background(Color.White),
+                            .clip(RoundedCornerShape(14.dp)).background(if (index > 0) Color.White else Color.Transparent),
                     )
                     list.forEachIndexed { i, service ->
                         Row(
@@ -209,6 +239,8 @@ object AppPicker {
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
+                }
                 }
             }
 
@@ -227,6 +259,29 @@ object AppPicker {
                     .background(Color(0xFF2E3035)),
             ) {
                 MediaRows.cardImage(picked.art)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            }
+
+            picked.movie?.let { if (details && open) Details(it) }
+        }
+    }
+
+    @Composable
+    private fun Details(movie: ForYou.Movie) {
+        fun white(size: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(Color.White, size.sp, weight, fontFamily = Typo.family)
+        Column(Modifier.fillMaxSize().background(Color(0xF20B0D12)).padding(horizontal = 56.dp, vertical = 36.dp)) {
+            BasicText(movie.title, style = white(30, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(listOf(if (movie.rating.isEmpty()) "" else "TMDB " + movie.rating, movie.date, movie.length, movie.genres)
+                .filter { it.isNotEmpty() }.joinToString("  \u00b7  "), Modifier.padding(top = 6.dp), style = white(14))
+            BasicText(movie.overview, Modifier.padding(top = 14.dp).width(720.dp), style = white(14), maxLines = 8, overflow = TextOverflow.Ellipsis)
+            if (movie.director.isNotEmpty()) BasicText("Directed by " + movie.director, Modifier.padding(top = 12.dp), style = white(14, FontWeight.Medium))
+            val cast = movie.cast.split("\n").filter { it.isNotEmpty() }
+            if (cast.isNotEmpty()) BasicText("Cast", Modifier.padding(top = 16.dp, bottom = 4.dp), style = white(17, FontWeight.Bold))
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                cast.chunked(4).forEach { column ->
+                    Column(Modifier.width(360.dp)) {
+                        column.forEach { BasicText(it, Modifier.padding(top = 4.dp), style = white(14), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
             }
         }
     }

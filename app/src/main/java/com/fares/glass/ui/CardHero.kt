@@ -142,20 +142,23 @@ fun CardHero(mix: State<Float>) {
             Column(Modifier.padding(start = Metrics.RowStart, top = 36.dp).width(470.dp).then(fade)) {
                 val ready = logo?.takeIf { it.first == movie.logo }
                 val image = ready?.second
-                when {
-                    image != null -> Image(image, movie.title, Modifier.width(340.dp).height(104.dp),
+                // Every block has a fixed height, so the details stay put from title to title.
+                Box(Modifier.width(470.dp).height(104.dp), contentAlignment = androidx.compose.ui.Alignment.BottomStart) {
+                    if (image != null) Image(image, movie.title, Modifier.width(340.dp).height(104.dp),
                         contentScale = ContentScale.Fit, alignment = androidx.compose.ui.Alignment.BottomStart)
-                    // Holds the space while the logo loads, so the text below does not jump.
-                    movie.logo.isNotEmpty() && ready == null -> Spacer(Modifier.height(104.dp))
-                    else -> BasicText(movie.title, style = text(38, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    else if (movie.logo.isEmpty() || ready != null)
+                        BasicText(movie.title, style = text(34, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (movie.rating.isNotEmpty()) BasicText("\u2605 " + movie.rating, style = text(16, FontWeight.Bold, Color(0xFFFFD35A)))
+                Row(Modifier.padding(top = 6.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (movie.rating.isNotEmpty()) BasicText("TMDB " + movie.rating,
+                        Modifier.background(Color(0xFF0D253F), androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp), style = text(13, FontWeight.Bold, Color(0xFF90CEA1)))
                     if (movie.date.isNotEmpty()) BasicText(movie.date, style = text(16))
                     if (movie.length.isNotEmpty()) BasicText(movie.length, style = text(16))
                 }
-                BasicText(movie.genres, Modifier.padding(top = 6.dp), style = text(15))
-                BasicText(movie.overview, Modifier.padding(top = 8.dp), style = text(14), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                BasicText(movie.genres, Modifier.padding(top = 6.dp).height(22.dp), style = text(15), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(movie.overview, Modifier.padding(top = 8.dp).height(66.dp), style = text(14), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         } else {
             // Other rows: the name at the bottom left, just above the card row.

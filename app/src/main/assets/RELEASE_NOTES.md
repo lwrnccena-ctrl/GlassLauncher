@@ -1,6 +1,10 @@
-# Glass 2.23.0
+# Glass 2.24.0
 
 ## New in this version
+- For you starts at the first card each time you come back, and its details stay in place.
+- The app panel has an Overview button with the full story and cast.
+
+## New in 2.23.0
 - For you row from TMDB, refreshed every day. Add your key under Settings.
 - The selected card's picture fills the screen, with movie details for For you.
 - The app rows glide out of the way while you browse the cards.

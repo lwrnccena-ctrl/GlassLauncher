@@ -72,7 +72,7 @@ object MediaRows {
 
     private fun focus(r: Int) {
         val (name, cards) = rows.getOrNull(r) ?: return
-        col = (places[name] ?: 0).coerceIn(0, maxOf(0, cards.lastIndex))
+        col = (if (name == "For you") 0 else places[name] ?: 0).coerceIn(0, maxOf(0, cards.lastIndex))
         row = r
     }
 
