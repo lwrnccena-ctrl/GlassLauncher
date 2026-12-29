@@ -27,6 +27,8 @@ object ForYou {
     class Movie(
         val id: String, val title: String, val rating: String, val date: String,
         val length: String, val genres: String, val overview: String, val art: String,
+        /** The title as a transparent PNG; empty when TMDB has none. */
+        val logo: String,
     )
 
     private val io = Executors.newSingleThreadExecutor()
@@ -50,7 +52,7 @@ object ForYou {
             .setTitle("TMDB API key (empty turns For you off)")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
-                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day").apply()
+                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_logo").apply()
                 triedAt = 0L
                 hasKey = input.text.isNotBlank()
                 if (!hasKey) movies = emptyList()
@@ -68,7 +70,7 @@ object ForYou {
         hasKey = key.isNotEmpty()
         if (key.isEmpty()) return
         val day = today()
-        val fresh = p.getString("day", "") == day
+        val fresh = p.getString("day_logo", "") == day
         val now = android.os.SystemClock.elapsedRealtime()
         if (busy || (fresh && movies.isNotEmpty())) return
         busy = true
@@ -81,7 +83,7 @@ object ForYou {
                 runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }
                     .getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->
                         write(app, list)
-                        p.edit().putString("day", day).apply()
+                        p.edit().putString("day_logo", day).apply()
                         main.post { if (hasKey) { movies = list; done() } }
                     }
             }
@@ -130,7 +132,7 @@ object ForYou {
         for (id in ordered) {
             if (out.size >= max) break
             runCatching {
-                val d = get(key, id)
+                val d = get(key, "$id?append_to_response=images&include_image_language=en,null")
                 val backdrop = d.optString("backdrop_path")
                 if (backdrop.isEmpty() || backdrop == "null") return@runCatching
                 val file = File(dir(c), backdrop.trim('/'))
@@ -142,6 +144,24 @@ object ForYou {
                     link.getInputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
                     if (!part.renameTo(file)) return@runCatching
                 }
+                // The best voted logo, English first. Only PNG: Android can't draw TMDB's SVG ones directly.
+                val logoPath = d.optJSONObject("images")?.items("logos").orEmpty()
+                    .filter { it.optString("file_path").endsWith(".png") }
+                    .sortedWith(compareByDescending<JSONObject> { it.optString("iso_639_1") == "en" }
+                        .thenByDescending { it.optDouble("vote_average", 0.0) })
+                    .firstOrNull()?.optString("file_path").orEmpty()
+                val logo = if (logoPath.isEmpty()) "" else runCatching {
+                    val png = File(dir(c), "logo_" + logoPath.trim('/'))
+                    if (!png.exists()) {
+                        val part = File(png.path + ".part")
+                        val link = URL("https://image.tmdb.org/t/p/w500$logoPath").openConnection()
+                        link.connectTimeout = 10_000
+                        link.readTimeout = 20_000
+                        link.getInputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+                        check(part.renameTo(png))
+                    }
+                    Uri.fromFile(png).toString()
+                }.getOrDefault("")
                 val date = d.optString("release_date").ifEmpty { d.optString("first_air_date") }
                 val shown = runCatching {
                     SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
@@ -159,14 +179,14 @@ object ForYou {
                     id, d.optString("title").ifEmpty { d.optString("name") },
                     if (score > 0) String.format(Locale.US, "%.1f", score) else "",
                     shown, length, d.items("genres").take(3).joinToString(", ") { it.optString("name") },
-                    d.optString("overview"), Uri.fromFile(file).toString(),
+                    d.optString("overview"), Uri.fromFile(file).toString(), logo,
                 ))
                 Unit
             }
         }
         // Yesterday's pictures are removed only after today's list is complete.
         if (out.size >= minOf(max, 3)) {
-            val keep = out.map { Uri.parse(it.art).lastPathSegment }.toSet() + "list.json"
+            val keep = out.flatMap { listOf(it.art, it.logo) }.map { Uri.parse(it).lastPathSegment }.toSet() + "list.json"
             dir(c).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
         }
         return out
@@ -176,7 +196,7 @@ object ForYou {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("id", it.id).put("title", it.title).put("rating", it.rating).put("date", it.date)
-                .put("length", it.length).put("genres", it.genres).put("overview", it.overview).put("art", it.art))
+                .put("length", it.length).put("genres", it.genres).put("overview", it.overview).put("art", it.art).put("logo", it.logo))
         }
         File(dir(c), "list.json").writeText(a.toString())
     }
@@ -186,7 +206,7 @@ object ForYou {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             Movie(o.getString("id"), o.getString("title"), o.getString("rating"), o.getString("date"),
-                o.getString("length"), o.getString("genres"), o.getString("overview"), o.getString("art"))
+                o.getString("length"), o.getString("genres"), o.getString("overview"), o.getString("art"), o.optString("logo"))
         }
     }.getOrDefault(emptyList())
 }

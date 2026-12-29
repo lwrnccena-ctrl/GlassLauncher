@@ -78,6 +78,10 @@ private object HeroPictures {
     }.getOrNull()
 }
 
+private fun loadLogo(path: String): ImageBitmap? = runCatching {
+    BitmapFactory.decodeFile(Uri.parse(path).path)?.also { it.prepareToDraw() }?.asImageBitmap()
+}.getOrNull()
+
 private fun text(size: Int, weight: FontWeight = FontWeight.Normal, color: Color = Color.White) =
     TextStyle(color, size.sp, weight, fontFamily = Typo.family, shadow = Shadow(Color.Black, blurRadius = 8f))
 
@@ -129,9 +133,22 @@ fun CardHero(mix: State<Float>) {
         }
         val fade = Modifier.graphicsLayer { alpha = words.value * mix.value; translationY = (1f - words.value) * 14.dp.toPx() }
         val movie = shown.movie
+        // Kept with its path, so one title's logo is never shown for the next.
+        val logo by produceState<Pair<String, ImageBitmap?>?>(null, movie?.logo) {
+            val from = movie?.logo.orEmpty()
+            value = if (from.isEmpty()) null else from to withContext(Dispatchers.IO) { loadLogo(from) }
+        }
         if (movie != null) {
             Column(Modifier.padding(start = Metrics.RowStart, top = 36.dp).width(470.dp).then(fade)) {
-                BasicText(movie.title, style = text(38, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val ready = logo?.takeIf { it.first == movie.logo }
+                val image = ready?.second
+                when {
+                    image != null -> Image(image, movie.title, Modifier.width(340.dp).height(104.dp),
+                        contentScale = ContentScale.Fit, alignment = androidx.compose.ui.Alignment.BottomStart)
+                    // Holds the space while the logo loads, so the text below does not jump.
+                    movie.logo.isNotEmpty() && ready == null -> Spacer(Modifier.height(104.dp))
+                    else -> BasicText(movie.title, style = text(38, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (movie.rating.isNotEmpty()) BasicText("\u2605 " + movie.rating, style = text(16, FontWeight.Bold, Color(0xFFFFD35A)))
                     if (movie.date.isNotEmpty()) BasicText(movie.date, style = text(16))
