@@ -29,6 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,12 +41,13 @@ import java.util.concurrent.Executors
 
 /** Continue watching and Recommended: what other apps share with Android TV, plus Glass Live TV. */
 object MediaRows {
-    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null)
+    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null, val movie: ForYou.Movie? = null)
 
     val apps = listOf("nuvio" to "Nuvio", "cloudstream" to "CloudStream", "youtube" to "YouTube", "tizentube" to "TizenTube", "iptv" to "Live TV")
     private const val PERMISSION = "android.permission.READ_TV_LISTINGS"
     private val io = Executors.newSingleThreadExecutor()
     private val art = android.util.LruCache<String, ImageBitmap>(40)
+    fun cardImage(path: String?): ImageBitmap? = path?.let { art.get(it) }
 
     var continueOn by mutableStateOf(false); private set
     var recommendOn by mutableStateOf(false); private set
@@ -54,6 +59,11 @@ object MediaRows {
     private var rows by mutableStateOf(listOf<Pair<String, List<Card>>>())
     var row by mutableStateOf(-1); private set
     val rowCount get() = rows.size
+    val focusedCard: Card? get() = rows.getOrNull(row)?.second?.getOrNull(col)
+    /** Where each row ends inside the panel, in pixels: used to hold the selected row at the bottom. */
+    private val bottoms = mutableStateMapOf<Int, Float>()
+    val selectedBottom: Float? get() = bottoms[row]
+    val firstBottom: Float? get() = bottoms[0]
     private var col by mutableStateOf(0)
     /** The card last selected in each row, by row name. */
     private val places = HashMap<String, Int>()
@@ -185,8 +195,10 @@ object MediaRows {
         val wantRecommend = recommendOn
         val max = count
         val skipped = off
-        if (!wantContinue && !wantRecommend && !wantChannels) { rows = emptyList(); row = -1; return }
+        val wantForYou = app.getSharedPreferences("for_you", Context.MODE_PRIVATE).getString("key", "").orEmpty().isNotEmpty()
+        if (!wantContinue && !wantRecommend && !wantChannels && !wantForYou) { rows = emptyList(); row = -1; return }
         io.execute {
+            if (wantForYou) runCatching { AppPicker.refresh(app) }
             val live = if ("iptv" in skipped) emptyList() else p.getString("tv", "").orEmpty().split("\n")
                 .filter { '\t' in it }.map { Card(it.substringBefore('\t'), "Live TV", null, null, 0f, it.substringAfter('\t')) }
             val result = ArrayList<Pair<String, List<Card>>>()
@@ -204,9 +216,19 @@ object MediaRows {
                 if (cards.isNotEmpty()) result.add("Live TV channels" to cards)
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                rows = result
-                if (row >= result.size) row = -1
-                result.getOrNull(row)?.let { col = col.coerceIn(0, it.second.lastIndex) }
+                val seeds = result.firstOrNull { it.first == "Continue watching" }?.second.orEmpty()
+                    .filter { it.channel == null && !it.source.endsWith("Last played") }.map { it.title }
+                fun show() {
+                    val picks = ForYou.movies.take(max).map { Card(it.title, "TMDB", it.art, null, 0f, movie = it) }
+                    val all = if (wantForYou && picks.isNotEmpty()) listOf("For you" to picks) + result else result
+                    // A row may arrive while cards are selected: stay on the same one.
+                    val selected = rows.getOrNull(row)?.first
+                    rows = all
+                    if (selected != null) row = all.indexOfFirst { it.first == selected }
+                    all.getOrNull(row)?.let { col = col.coerceIn(0, it.second.lastIndex) }
+                }
+                show()
+                ForYou.load(app, seeds, max) { load(app) }
             }
         }
     }
@@ -291,7 +313,7 @@ object MediaRows {
             if (rows.isEmpty() || count == 0) return false
             val lastFavorite = minOf(1, (count - 1) / Metrics.COLS)
             if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && state.row == lastFavorite) {
-                if (down) focus(0)
+                if (down) { load(c); focus(0) }
                 return true
             }
             if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && state.row == 2) {
@@ -317,7 +339,10 @@ object MediaRows {
                 }
             }
             KeyEvent.KEYCODE_BACK -> if (!down) { keep(row); row = -1 }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let { keep(row); row = -1; open(c, it) }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let {
+                // A "For you" title asks which app to use; the other cards open where they came from.
+                if (it.movie != null) AppPicker.show(c, it) else { keep(row); row = -1; open(c, it) }
+            }
         }
         return true
     }
@@ -333,25 +358,40 @@ object MediaRows {
         val edge = 8.dp
         val step = with(androidx.compose.ui.platform.LocalDensity.current) { (Metrics.TileW + Metrics.Gap).toPx() }
         Column(modifier.fillMaxWidth().padding(start = Metrics.RowStart - edge)) {
-            rows.forEachIndexed { r, (name, cards) ->
+            rows.forEachIndexed { r, (name, cards) -> key(name) {
+                // While a row is selected, the other rows stay out of the way of the big picture.
+                val shown = animateFloatAsState(if (row < 0 || row == r) 1f else 0f, androidx.compose.animation.core.tween(280), label = "row")
+                Column(Modifier
+                    .onPlaced { bottoms[r] = it.positionInParent().y + it.size.height }
+                    .graphicsLayer { alpha = shown.value }) {
                 BasicText(name, Modifier.padding(start = edge), style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 val scroll = rememberLazyListState()
+                val pinned = name == "For you"
                 var first by remember { mutableIntStateOf(0) }
                 // Scrolls one card early, so the next one is already in view.
                 LaunchedEffect(row, col, cards.size) {
                     if (row != r) return@LaunchedEffect
-                    if (col > first + Metrics.COLS - 2) first = col - Metrics.COLS + 2
-                    if (col < first + 1) first = col - 1
-                    first = first.coerceIn(0, maxOf(0, cards.size - Metrics.COLS))
+                    if (pinned) {
+                        // "For you": the selection stays in the first column and the cards slide under it.
+                        first = col
+                    } else {
+                        if (col > first + Metrics.COLS - 2) first = col - Metrics.COLS + 2
+                        if (col < first + 1) first = col - 1
+                        first = first.coerceIn(0, maxOf(0, cards.size - Metrics.COLS))
+                    }
                     val now = scroll.firstVisibleItemIndex * step + scroll.firstVisibleItemScrollOffset
-                    scroll.animateScrollBy(first * step - now, spring(dampingRatio = 1f, stiffness = 300f))
+                    scroll.animateScrollBy(first * step - now, spring(dampingRatio = 1f, stiffness = 220f))
                 }
                 LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
-                    contentPadding = PaddingValues(horizontal = edge),
+                    // Extra room after the last "For you" card, so that it can reach the first column too.
+                    contentPadding = PaddingValues(start = edge,
+                        end = if (pinned) edge + (Metrics.TileW + Metrics.Gap) * (Metrics.COLS - 1) else edge),
                     // Exactly as wide as the app grid: first column to last column.
                     modifier = Modifier.padding(vertical = 8.dp).width(Metrics.TileW * Metrics.COLS + Metrics.Gap * (Metrics.COLS - 1) + edge * 2)) {
                     itemsIndexed(cards) { i, card -> Tile(c, card, r == row && i == col) }
                 }
+                }
+            }
             }
         }
     }
@@ -386,8 +426,18 @@ object MediaRows {
             }
         }
         val lift by animateFloatAsState(if (focused) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "lift")
+        // Where this card is, so the app picker can come out from behind it.
+        val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        val tile = with(androidx.compose.ui.platform.LocalDensity.current) {
+            androidx.compose.ui.geometry.Size(Metrics.TileW.toPx(), Metrics.TileH.toPx())
+        }
+        SideEffect {
+            if (focused) AppPicker.anchor = {
+                place[0]?.takeIf { it.isAttached }?.let { androidx.compose.ui.geometry.Rect(it.positionInRoot(), tile) }
+            }
+        }
         // Each card keeps its own drawing commands; scrolling only moves the layer.
-        Column(Modifier.width(Metrics.TileW).graphicsLayer {}) {
+        Column(Modifier.width(Metrics.TileW).onGloballyPositioned { place[0] = it }.graphicsLayer {}) {
             Box(Modifier.size(Metrics.TileW, Metrics.TileH).graphicsLayer {
                 scaleX = 1f + 0.08f * lift
                 scaleY = 1f + 0.08f * lift
