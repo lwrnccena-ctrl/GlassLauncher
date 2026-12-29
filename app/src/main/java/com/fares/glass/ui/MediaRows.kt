@@ -366,18 +366,26 @@ object MediaRows {
                     .graphicsLayer { alpha = shown.value }) {
                 BasicText(name, Modifier.padding(start = edge), style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 val scroll = rememberLazyListState()
+                val pinned = name == "For you"
                 var first by remember { mutableIntStateOf(0) }
                 // Scrolls one card early, so the next one is already in view.
                 LaunchedEffect(row, col, cards.size) {
                     if (row != r) return@LaunchedEffect
-                    if (col > first + Metrics.COLS - 2) first = col - Metrics.COLS + 2
-                    if (col < first + 1) first = col - 1
-                    first = first.coerceIn(0, maxOf(0, cards.size - Metrics.COLS))
+                    if (pinned) {
+                        // "For you": the selection stays in the first column and the cards slide under it.
+                        first = col
+                    } else {
+                        if (col > first + Metrics.COLS - 2) first = col - Metrics.COLS + 2
+                        if (col < first + 1) first = col - 1
+                        first = first.coerceIn(0, maxOf(0, cards.size - Metrics.COLS))
+                    }
                     val now = scroll.firstVisibleItemIndex * step + scroll.firstVisibleItemScrollOffset
                     scroll.animateScrollBy(first * step - now, spring(dampingRatio = 1f, stiffness = 220f))
                 }
                 LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
-                    contentPadding = PaddingValues(horizontal = edge),
+                    // Extra room after the last "For you" card, so that it can reach the first column too.
+                    contentPadding = PaddingValues(start = edge,
+                        end = if (pinned) edge + (Metrics.TileW + Metrics.Gap) * (Metrics.COLS - 1) else edge),
                     // Exactly as wide as the app grid: first column to last column.
                     modifier = Modifier.padding(vertical = 8.dp).width(Metrics.TileW * Metrics.COLS + Metrics.Gap * (Metrics.COLS - 1) + edge * 2)) {
                     itemsIndexed(cards) { i, card -> Tile(c, card, r == row && i == col) }
