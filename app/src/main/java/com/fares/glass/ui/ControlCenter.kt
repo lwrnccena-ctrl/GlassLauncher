@@ -491,7 +491,7 @@ class ControlCenter(
     private var choice by mutableIntStateOf(0)
     /** The page growing out of its tile (kept while it shrinks back), its progress, and where the tiles are. */
     private var morphPage by mutableStateOf<CcPage?>(null)
-    private val morph = androidx.compose.animation.core.Animatable(0f)
+    private var morph by mutableStateOf(androidx.compose.animation.core.Animatable(0f))
     private var wifiRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     private var btRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     /** The selected card in the notification list (the number of cards = "Clear all"), or -1. */
@@ -733,6 +733,10 @@ class ControlCenter(
 
     fun open(target: CcPage) {
         fromSettings = false
+        // Forget a tile left expanded last time. The panel can redraw while closing and bring
+        // morphPage back after close() has cleared it, so this is reset here, on the way in.
+        morphPage = null
+        morph = androidx.compose.animation.core.Animatable(0f)
         when (target) {
             CcPage.Personalization -> openPersonalization(0)
             CcPage.Wallpapers -> openPersonalization(0)

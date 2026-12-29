@@ -1,6 +1,9 @@
-# Glass 2.35.0
+# Glass 2.36.0
 
 ## New in this version
+- Fixed: an expanded Wi-Fi or Bluetooth tile no longer flashes when Control Center is reopened.
+
+## New in 2.35.0
 - The weather and now playing tile in Control Center is glass too.
 
 ## New in 2.34.0
