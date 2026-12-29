@@ -149,15 +149,28 @@ fun CardHero(mix: State<Float>) {
                     else if (movie.logo.isEmpty() || ready != null)
                         BasicText(movie.title, style = text(34, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Row(Modifier.padding(top = 6.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    if (movie.rating.isNotEmpty()) BasicText("TMDB " + movie.rating,
-                        Modifier.background(Color(0xFF0D253F), androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp), style = text(13, FontWeight.Bold, Color(0xFF90CEA1)))
-                    if (movie.date.isNotEmpty()) BasicText(movie.date, style = text(16))
-                    if (movie.length.isNotEmpty()) BasicText(movie.length, style = text(16))
+                val studio by produceState<Pair<String, ImageBitmap?>?>(null, movie.studio) {
+                    value = if (movie.studio.isEmpty()) null else movie.studio to withContext(Dispatchers.IO) { loadLogo(movie.studio) }
                 }
-                BasicText(movie.genres, Modifier.padding(top = 6.dp).height(22.dp), style = text(15), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 6.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    val chip = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)
+                    @Composable fun badge(words: String, fill: Color, ink: Color = Color.White) {
+                        if (words.isNotEmpty()) BasicText(words, Modifier.background(fill, chip).padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = text(13, FontWeight.Bold, ink))
+                    }
+                    if (movie.rating.isNotEmpty()) badge("TMDB " + movie.rating, Color(0xFF0D253F), Color(0xFF90CEA1))
+                    badge(movie.age, Color(0x66000000))
+                    badge(movie.kind, Color(0x33FFFFFF))
+                    badge(movie.status, Color(0xFFB3261E))
+                    // On white, because many studio logos are black.
+                    studio?.takeIf { it.first == movie.studio }?.second?.let {
+                        Image(it, null, Modifier.width(64.dp).height(24.dp).background(Color.White, chip).padding(horizontal = 6.dp, vertical = 3.dp),
+                            contentScale = ContentScale.Fit)
+                    }
+                }
+                BasicText(listOf(movie.date, movie.length, movie.genres).filter { it.isNotEmpty() }.joinToString("  \u00b7  "),
+                    Modifier.padding(top = 6.dp).height(22.dp), style = text(15), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(movie.overview, Modifier.padding(top = 8.dp).height(66.dp), style = text(14), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         } else {

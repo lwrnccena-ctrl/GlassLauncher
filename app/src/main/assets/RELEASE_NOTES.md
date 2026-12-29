@@ -1,6 +1,9 @@
-# Glass 2.24.1
+# Glass 2.25.0
 
 ## New in this version
+- Badges for TMDB score, age rating, Movie or Series, New or Trending, and the studio or network.
+
+## New in 2.24.1
 - Cast photos on the Overview page.
 
 ## New in 2.24.0

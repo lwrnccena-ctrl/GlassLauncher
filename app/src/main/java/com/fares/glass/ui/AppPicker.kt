@@ -270,7 +270,7 @@ object AppPicker {
         fun white(size: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(Color.White, size.sp, weight, fontFamily = Typo.family)
         Column(Modifier.fillMaxSize().background(Color(0xF20B0D12)).padding(horizontal = 56.dp, vertical = 36.dp)) {
             BasicText(movie.title, style = white(30, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(listOf(if (movie.rating.isEmpty()) "" else "TMDB " + movie.rating, movie.date, movie.length, movie.genres)
+            BasicText(listOf(if (movie.rating.isEmpty()) "" else "TMDB " + movie.rating, movie.age, movie.kind, movie.status, movie.date, movie.length, movie.genres)
                 .filter { it.isNotEmpty() }.joinToString("  \u00b7  "), Modifier.padding(top = 6.dp), style = white(14))
             BasicText(movie.overview, Modifier.padding(top = 14.dp).width(720.dp), style = white(14), maxLines = 6, overflow = TextOverflow.Ellipsis)
             if (movie.director.isNotEmpty()) BasicText("Directed by " + movie.director, Modifier.padding(top = 12.dp), style = white(14, FontWeight.Medium))

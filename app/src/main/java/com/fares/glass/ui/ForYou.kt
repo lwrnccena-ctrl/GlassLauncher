@@ -30,7 +30,10 @@ object ForYou {
         /** The title as a transparent PNG; empty when TMDB has none. */
         val logo: String,
         val director: String = "", val cast: String = "",
-    )
+        val age: String = "", val status: String = "", val studio: String = "",
+    ) {
+        val kind get() = if (id.startsWith("tv/")) "Series" else "Movie"
+    }
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -53,7 +56,7 @@ object ForYou {
             .setTitle("TMDB API key (empty turns For you off)")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
-                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_face").apply()
+                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_badge").apply()
                 triedAt = 0L
                 hasKey = input.text.isNotBlank()
                 if (!hasKey) movies = emptyList()
@@ -71,7 +74,7 @@ object ForYou {
         hasKey = key.isNotEmpty()
         if (key.isEmpty()) return
         val day = today()
-        val fresh = p.getString("day_face", "") == day
+        val fresh = p.getString("day_badge", "") == day
         val now = android.os.SystemClock.elapsedRealtime()
         if (busy || (fresh && movies.isNotEmpty())) return
         busy = true
@@ -84,7 +87,7 @@ object ForYou {
                 runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }
                     .getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->
                         write(app, list)
-                        p.edit().putString("day_face", day).apply()
+                        p.edit().putString("day_badge", day).apply()
                         main.post { if (hasKey) { movies = list; done() } }
                     }
             }
@@ -133,7 +136,7 @@ object ForYou {
         for (id in ordered) {
             if (out.size >= max) break
             runCatching {
-                val d = get(key, "$id?append_to_response=images,credits&include_image_language=en,null")
+                val d = get(key, "$id?append_to_response=images,credits,release_dates,content_ratings&include_image_language=en,null")
                 val backdrop = d.optString("backdrop_path")
                 if (backdrop.isEmpty() || backdrop == "null") return@runCatching
                 val file = File(dir(c), backdrop.trim('/'))
@@ -189,23 +192,46 @@ object ForYou {
                         it.optString("name") + it.optString("character").let { r -> if (r.isEmpty()) "" else " as $r" } +
                             "\t" + face(c, it.optString("profile_path"))
                     },
+                    age(d),
+                    when {
+                        date >= SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 60L * 86_400_000)) &&
+                            date <= SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) -> "New"
+                        id in trending -> "Trending"
+                        score >= 7.5 && d.optInt("vote_count") >= 500 -> "Top Rated"
+                        else -> ""
+                    },
+                    // A series shows its network, a film its studio.
+                    (d.items("networks") + d.items("production_companies")).map { it.optString("logo_path") }
+                        .firstOrNull { it.endsWith(".png") }?.let { face(c, it, "w154") }.orEmpty(),
                 ))
                 Unit
             }
         }
         // Yesterday's pictures are removed only after today's list is complete.
         if (out.size >= minOf(max, 3)) {
-            val keep = out.flatMap { m -> listOf(m.art, m.logo) + m.cast.split("\n").map { it.substringAfter('\t', "") } }.map { Uri.parse(it).lastPathSegment }.toSet() + "list.json"
+            val keep = out.flatMap { m -> listOf(m.art, m.logo, m.studio) + m.cast.split("\n").map { it.substringAfter('\t', "") } }.map { Uri.parse(it).lastPathSegment }.toSet() + "list.json"
             dir(c).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
         }
         return out
     }
 
-    private fun face(c: Context, path: String): String = if (!path.startsWith("/")) "" else runCatching {
+    /** The age rating in the device's country, else the US one. */
+    private fun age(d: JSONObject): String {
+        val countries = listOf(Locale.getDefault().country, "US")
+        val films = d.optJSONObject("release_dates")?.items().orEmpty()
+        val shows = d.optJSONObject("content_ratings")?.items().orEmpty()
+        return countries.firstNotNullOfOrNull { country ->
+            (films.firstOrNull { it.optString("iso_3166_1") == country }?.items("release_dates")?.map { it.optString("certification") }.orEmpty() +
+                shows.filter { it.optString("iso_3166_1") == country }.map { it.optString("rating") })
+                .firstOrNull { it.isNotEmpty() }
+        }.orEmpty()
+    }
+
+    private fun face(c: Context, path: String, size: String = "w185"): String = if (!path.startsWith("/")) "" else runCatching {
         val file = File(dir(c), "face_" + path.trim('/'))
         if (!file.exists()) {
             val part = File(file.path + ".part")
-            val link = URL("https://image.tmdb.org/t/p/w185$path").openConnection()
+            val link = URL("https://image.tmdb.org/t/p/$size$path").openConnection()
             link.connectTimeout = 10_000
             link.readTimeout = 20_000
             link.getInputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
@@ -219,7 +245,8 @@ object ForYou {
         list.forEach {
             a.put(JSONObject().put("id", it.id).put("title", it.title).put("rating", it.rating).put("date", it.date)
                 .put("length", it.length).put("genres", it.genres).put("overview", it.overview).put("art", it.art).put("logo", it.logo)
-                .put("director", it.director).put("cast", it.cast))
+                .put("director", it.director).put("cast", it.cast)
+                .put("age", it.age).put("status", it.status).put("studio", it.studio))
         }
         File(dir(c), "list.json").writeText(a.toString())
     }
@@ -229,7 +256,8 @@ object ForYou {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             Movie(o.getString("id"), o.getString("title"), o.getString("rating"), o.getString("date"),
-                o.getString("length"), o.getString("genres"), o.getString("overview"), o.getString("art"), o.optString("logo"), o.optString("director"), o.optString("cast"))
+                o.getString("length"), o.getString("genres"), o.getString("overview"), o.getString("art"), o.optString("logo"), o.optString("director"), o.optString("cast"),
+                o.optString("age"), o.optString("status"), o.optString("studio"))
         }
     }.getOrDefault(emptyList())
 }
