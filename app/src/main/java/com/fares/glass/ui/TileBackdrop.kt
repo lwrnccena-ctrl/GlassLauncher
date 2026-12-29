@@ -59,7 +59,7 @@ internal fun Modifier.tileBackdrop(focus: Float, shape: Shape): Modifier = compo
 private const val CELLS = 24
 
 /** The piece of wallpaper around one tile, kept until the tile moves. */
-private class Lens {
+internal class Lens {
     var source: android.graphics.Bitmap? = null
     val area = android.graphics.Rect()
     var piece: android.graphics.Bitmap? = null
@@ -71,7 +71,7 @@ private class Lens {
  * Edge refraction without a shader (so it works before Android 13): the wallpaper is drawn as a mesh.
  * The middle stays true; near the rim, a little of what lies outside the tile is squeezed into it.
  */
-private fun DrawScope.refract(lens: Lens, image: android.graphics.Bitmap, origin: Offset, screen: IntSize, power: Float, alpha: Float) {
+internal fun DrawScope.refract(lens: Lens, image: android.graphics.Bitmap, origin: Offset, screen: IntSize, power: Float, alpha: Float) {
     if (screen.width <= 0 || screen.height <= 0 || size.minDimension <= 0f) return
     val band = minOf(22.dp.toPx(), size.minDimension / 2f)
     val reach = band * (0.25f + 0.9f * power)

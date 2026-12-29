@@ -1,6 +1,9 @@
-# Glass 2.38.0
+# Glass 2.39.0
 
 ## New in this version
+- The dock, pop-ups, dialogs, widgets and the For you panel follow Liquid or Frosted.
+
+## New in 2.38.0
 - With My photos on, the glass and blur show your photo.
 - The icon bar follows the Liquid or Frosted setting.
 

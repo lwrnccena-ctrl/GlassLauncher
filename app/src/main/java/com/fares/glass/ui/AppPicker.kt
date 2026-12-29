@@ -196,7 +196,7 @@ object AppPicker {
     private val NameSize = (RowH.value / 4).toInt()
 
     @Composable
-    fun Layer() {
+    fun Layer(backdrop: Backdrop) {
         val progress = remember { Animatable(0f) }
         LaunchedEffect(open) {
             if (open) progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 320f, visibilityThreshold = 0.001f))
@@ -221,6 +221,17 @@ object AppPicker {
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) * 0.4f }.background(Color.Black))
 
+            // Where the panel comes to rest, so its glass lines up with the wallpaper.
+            val rest = with(androidx.compose.ui.platform.LocalDensity.current) {
+                Offset(
+                    origin.x + (from.center.x - origin.x - PanelW.toPx() / 2)
+                        .coerceIn(16.dp.toPx(), 960.dp.toPx() - PanelW.toPx() - 16.dp.toPx()),
+                    from.top - height.toPx() - 14.dp.toPx(),
+                )
+            }
+            // A light solid panel when glass is off, because the names are dark.
+            val solid = TileGlass.reduce || VideoSettings.active
+
             Box(
                 Modifier
                     .offset {
@@ -241,9 +252,12 @@ object AppPicker {
                         alpha = (p * 3f).coerceIn(0f, 1f)
                     }
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xF2F2F4F8))
-                    .padding(Pad),
+                    .background(if (solid) Color(0xF2F2F4F8) else Color.Transparent),
             ) {
+                // Milky enough for the dark names to stay readable on any wallpaper.
+                if (!solid) Glass(backdrop, Modifier.matchParentSize(), RoundedCornerShape(22.dp),
+                    tint = Color.White.copy(alpha = 0.62f), fixedOrigin = rest)
+                Box(Modifier.fillMaxSize().padding(Pad)) {
                 // One selector for Overview and the apps, gliding the same way through both.
                 Box(
                     Modifier.fillMaxWidth().height(RowH)
@@ -291,6 +305,7 @@ object AppPicker {
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
                 }
                 }
                 }

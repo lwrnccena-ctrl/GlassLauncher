@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,10 +71,13 @@ fun Glass(
     fixedOrigin: Offset? = null,
     /** False = draw nothing behind the content (no panel, no rim). The content is still shown. */
     showPanel: Boolean = true,
+    /** False = always frosted, whatever "Tile glass style" says. */
+    followStyle: Boolean = true,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     val fixed = rememberUpdatedState(fixedOrigin)
+    val lens = remember { Lens() }
     Box(
         modifier
             .onGloballyPositioned { origin = it.positionInRoot() }
@@ -126,7 +130,12 @@ fun Glass(
                             drawRect(Color.White.copy(alpha = 0.10f + tint.alpha * 0.6f))
                             drawRect(videoSheen)
                         } else {
-                            (source ?: backdrop.frosted)?.let { img ->
+                            val clear = if (followStyle && source == null && !TileGlass.frosted) backdrop.soft else null
+                            if (clear != null) {
+                                // Liquid: the clearer picture, bent at the rim, shaded so text stays readable.
+                                refract(lens, clear.asAndroidBitmap(), o, backdrop.screen, TileGlass.strength / 100f, 1f)
+                                drawRect(Color.Black.copy(alpha = 0.12f))
+                            } else (source ?: backdrop.frosted)?.let { img ->
                                 drawImage(
                                     img,
                                     dstOffset = IntOffset(-o.x.roundToInt(), -o.y.roundToInt()),

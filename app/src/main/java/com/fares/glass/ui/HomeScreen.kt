@@ -1714,7 +1714,7 @@ fun HomeScreen(
 
             // The picker belongs to the card rows: it closes if they are left some other way (the Home button).
             LaunchedEffect(inCards) { if (!inCards) AppPicker.close() }
-            AppPicker.Layer()
+            AppPicker.Layer(backdrop)
 
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Color.Black))
 

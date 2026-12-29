@@ -241,7 +241,7 @@ fun VideoPickerOverlay(backdrop: Backdrop) {
         VideoPicker.loadThumbs(context, startRow * cols, (startRow + rowsShown) * cols - 1)
     }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-        Glass(backdrop, Modifier.width(640.dp), RoundedCornerShape(32.dp), tint = Color.White.copy(alpha = 0.10f)) {
+        Glass(backdrop, Modifier.width(640.dp), RoundedCornerShape(32.dp), tint = Color.White.copy(alpha = 0.10f), followStyle = false) {
             Column(Modifier.padding(24.dp)) {
                 BasicText("Choose a video wallpaper", style = txt(Color.White, 22.sp, FontWeight.Bold))
                 BasicText(

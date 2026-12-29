@@ -284,7 +284,7 @@ fun ImagePickerOverlay(backdrop: Backdrop) {
     val background = ImagePicker.kind == ImagePicker.Kind.Background
 
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-        Glass(backdrop, Modifier.width(760.dp), RoundedCornerShape(32.dp), tint = Color.White.copy(alpha = 0.10f)) {
+        Glass(backdrop, Modifier.width(760.dp), RoundedCornerShape(32.dp), tint = Color.White.copy(alpha = 0.10f), followStyle = false) {
             Column(Modifier.padding(24.dp)) {
                 BasicText(
                     if (ImagePicker.kind == ImagePicker.Kind.Slides) "My photos" else if (background) "Choose background" else "Choose cutout",
