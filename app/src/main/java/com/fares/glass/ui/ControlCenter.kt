@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.drawBehind
@@ -1884,7 +1885,7 @@ class ControlCenter(
                 LaunchedEffect(growing) {
                     if (morphPage == null) morph.snapTo(0f) else {
                         morph.animateTo(if (growing) 1f else 0f,
-                            spring(dampingRatio = 0.86f, stiffness = 280f, visibilityThreshold = 0.001f))
+                            androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                         if (!growing) morphPage = null
                     }
                 }
@@ -1934,9 +1935,9 @@ class ControlCenter(
                                         // Steps back while a tile is open. Only the layer changes, nothing is laid out again.
                                         Modifier.graphicsLayer {
                                             val v = morph.value.coerceIn(0f, 1f)
-                                            alpha = 1f - 0.85f * v
-                                            scaleX = 1f - 0.07f * v
-                                            scaleY = 1f - 0.07f * v
+                                            alpha = 1f - v
+                            scaleX = 1f - 0.18f * v
+                            scaleY = 1f - 0.18f * v
                                             compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                         },
                                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -1969,33 +1970,22 @@ class ControlCenter(
     /** The Wi-Fi or Bluetooth page, laid out once at full size and uncovered from the shape of its tile. */
     @Composable
     private fun ExpandingPage(p: CcPage, modifier: Modifier) {
-        var origin by remember { mutableStateOf(Offset.Zero) }
-        Box(
-            modifier
-                .requiredSize(PanelWidth, PanelHeight)
-                .onGloballyPositioned { origin = it.positionInRoot() }
-                .graphicsLayer {
-                    val v = morph.value
-                    val tile = (if (p == CcPage.Wifi) wifiRect else btRect)?.translate(-origin.x, -origin.y)
-                    val full = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
-                    val from = tile ?: full
-                    val now = androidx.compose.ui.geometry.lerp(from, full, v)
-                    val round = androidx.compose.ui.util.lerp(from.height / 2, 32.dp.toPx(), v.coerceIn(0f, 1f))
-                    shape = object : Shape {
-                        override fun createOutline(
-                            size: Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density,
-                        ) = androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(now, CornerRadius(round)))
+        var originY by remember { mutableFloatStateOf(0f) }
+        val top = remember { row1Top }
+        Box(modifier.onGloballyPositioned { originY = it.positionInRoot().y }) {
+            Box(
+                Modifier.padding(end = 74.dp)
+                    .size((PanelHeight - 16.dp) * (570f / 1016f), 410.dp)
+                    .graphicsLayer {
+                        val v = morph.value.coerceIn(0f, 1f)
+                        translationY = (top - originY).coerceAtLeast(0f)
+                        alpha = v
+                        val k = if (page == p) 0.88f + 0.12f * v else 1f
+                        scaleX = k; scaleY = k
                     }
-                    clip = true
-                }
-                .drawBehind { drawRect(Color(0xF0261C30), alpha = (morph.value * 4f).coerceIn(0f, 1f)) }
-                .padding(8.dp),
-        ) {
-            Box(Modifier.graphicsLayer {
-                alpha = ((morph.value - 0.3f) / 0.6f).coerceIn(0f, 1f)
-                translationY = -10.dp.toPx() * (1f - morph.value.coerceIn(0f, 1f))
-                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-            }) { DetailPage(p) }
+                    .clip(RoundedCornerShape(44.dp))
+                    .background(Color(0xE61E1E28)),
+            ) { DetailPage(p) }
         }
     }
 
@@ -2029,11 +2019,11 @@ class ControlCenter(
             ) {
                 ModuleTile(t[0], index == WIFI, Modifier.weight(1f)
                     .onGloballyPositioned { wifiRect = it.boundsInRoot() }
-                    .graphicsLayer { alpha = if (morphPage == CcPage.Wifi) 1f - (morph.value * 4f).coerceIn(0f, 1f) else 1f }
+                    .graphicsLayer { alpha = 1f }
                     .revealFromCorner(host, reveal, 2))
                 ModuleTile(t[1], index == BLUETOOTH, Modifier.weight(1f)
                     .onGloballyPositioned { btRect = it.boundsInRoot() }
-                    .graphicsLayer { alpha = if (morphPage == CcPage.Bluetooth) 1f - (morph.value * 4f).coerceIn(0f, 1f) else 1f }
+                    .graphicsLayer { alpha = 1f }
                     .revealFromCorner(host, reveal, 1))
             }
             Spacer(Modifier.height(8.dp))
@@ -3235,7 +3225,7 @@ class ControlCenter(
             wifi.scan()
             if (wifi.viaAdb) wifi.loadSaved()
         }
-        Column {
+        if (p != CcPage.Adb) IosDetail(p, list) else Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(rememberVectorPainter(Icons.Rounded.ChevronLeft), null, Modifier.size(26.dp), colorFilter = ColorFilter.tint(White.copy(alpha = 0.7f)))
                 BasicText(
@@ -3250,6 +3240,76 @@ class ControlCenter(
             val start = (current - 3).coerceIn(0, (list.size - window).coerceAtLeast(0))
             list.drop(start).take(window).forEachIndexed { k, r -> DetailRow(r, start + k == current) }
         }
+    }
+
+    @Composable
+    private fun IosDetail(p: CcPage, list: List<Line>) {
+        val current = list.getOrNull(rowIndex(list))
+        val toggle = list.firstOrNull { it is Line.Toggle } as? Line.Toggle
+        val link = list.lastOrNull() as? Line.Link
+        val body = list.filter { it !is Line.Toggle && it !is Line.Link }
+        val start = (body.indexOf(current) - 3).coerceIn(0, (body.size - 5).coerceAtLeast(0))
+        val on = toggle?.on == true
+        val line = White.copy(alpha = 0.22f)
+        val headFocus = current is Line.Toggle
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(if (headFocus) White else if (on) WifiBlue else White.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(if (p == CcPage.Wifi) IosIcons.Wifi else IosIcons.Bluetooth, if (headFocus) Ink else White, 24) }
+                Spacer(Modifier.height(6.dp))
+                BasicText((if (p == CcPage.Wifi) "Wi-Fi" else "Bluetooth") + (if (on) "" else " \u00B7 Off"),
+                    style = txt(White, 17.sp, FontWeight.SemiBold))
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+            Column(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                body.drop(start).take(7).forEach { IosRow(it, it === current) }
+            }
+            if (link != null) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+                Box(
+                    Modifier.fillMaxWidth().height(50.dp).background(White.copy(alpha = if (current === link) 0.25f else 0f)),
+                    contentAlignment = Alignment.Center,
+                ) { BasicText(link.title + "\u2026", style = txt(White, 14.sp, FontWeight.Medium), maxLines = 1) }
+            }
+        }
+    }
+
+    @Composable
+    private fun IosRow(r: Line, focused: Boolean) {
+        if (expanded == r.key || r is Line.Header || r is Line.Note) {
+            Box(Modifier.padding(horizontal = 8.dp)) { DetailRow(r, focused) }
+            return
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp))
+                .background(White.copy(alpha = if (focused) 0.25f else 0f))
+                .padding(horizontal = 8.dp).height(45.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val checked = (r is Line.Network && r.net.connected) || (r is Line.Device && r.connected)
+            Box(Modifier.width(28.dp)) { if (checked) Icon(Icons.Rounded.Check, White, 18) }
+            when (r) {
+                is Line.Network -> {
+                    BasicText(r.net.ssid, Modifier.weight(1f), style = txt(White, 14.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (r.net.secure) Icon(Icons.Rounded.Lock, White, 13)
+                    Spacer(Modifier.width(8.dp))
+                    SignalBars(r.net.level, White)
+                }
+                is Line.Device -> {
+                    Column(Modifier.weight(1f)) {
+                        BasicText(r.name, style = txt(White, 14.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(r.subtitle, style = txt(White.copy(alpha = 0.6f), 11.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(r.icon, White, 18)
+                }
+                is Line.Action -> BasicText(r.title, style = txt(White, 14.sp, FontWeight.Medium), maxLines = 1)
+                else -> Unit
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(start = 44.dp).height(1.dp).background(White.copy(alpha = 0.15f)))
     }
 
     @Composable
