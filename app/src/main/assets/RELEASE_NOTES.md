@@ -1,6 +1,9 @@
-# Glass 2.40.0
+# Glass 2.41.0
 
 ## New in this version
+- The Pill, Flip, Digital and Calendar clocks follow the glass style.
+
+## New in 2.40.0
 - A Lite glass style for weaker TVs, under Tile glass style.
 
 ## New in 2.39.0

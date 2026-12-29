@@ -199,7 +199,10 @@ class MainActivity : ComponentActivity() {
                         Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.6f)
                     }
                 }
-                CompositionLocalProvider(LocalDensity provides Density(scale, font)) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(scale, font),
+                    com.fares.glass.ui.LocalClockBackdrop provides backdrop,
+                ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Box(Modifier.requiredSize(960.dp, 540.dp)) {
                             HomeScreen(

@@ -295,8 +295,8 @@ internal fun restFill(clear: Boolean, normal: Float, solid: Boolean = false): Co
  * top-left, faint in the middle and medium at the bottom-right. Fades out when the tile is focused
  * (the focused tile turns solid white instead).
  */
-internal fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, solid: Boolean = false): Modifier = if (solid) this else this
-    .tileBackdrop(focus, shape)
+internal fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, solid: Boolean = false, source: Backdrop? = null): Modifier = if (solid) this else this
+    .tileBackdrop(focus, shape, source)
     // Lite skips the two sheen layers and keeps only the picture and the rim.
     .then(if (TileGlass.lite) Modifier else Modifier.background(
         Brush.verticalGradient(
@@ -2946,7 +2946,10 @@ class ControlCenter(
             ) {
                 val now = rememberNow()
                 val (time, date) = rememberClock(now)
-                FitBox(Modifier, maxHeight = 84.dp) { Column { ClockBody(repo.clockStyle, now, time, date) } }
+                // The preview sits on a solid page, so its plates stay plain.
+                CompositionLocalProvider(LocalClockBackdrop provides null) {
+                    FitBox(Modifier, maxHeight = 84.dp) { Column { ClockBody(repo.clockStyle, now, time, date) } }
+                }
             }
             Column(Modifier.weight(1f).verticalScroll(scrollState).padding(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (r in 0 until styleRows) {

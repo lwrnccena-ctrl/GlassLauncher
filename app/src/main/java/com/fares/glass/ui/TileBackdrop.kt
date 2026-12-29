@@ -30,8 +30,8 @@ import kotlin.math.roundToInt
 internal val LocalTileBackdrop = compositionLocalOf<Backdrop?> { null }
 
 /** Draws the part of the pre-blurred wallpaper that is under this tile, so nothing is blurred live. */
-internal fun Modifier.tileBackdrop(focus: Float, shape: Shape): Modifier = composed {
-    val backdrop = LocalTileBackdrop.current
+internal fun Modifier.tileBackdrop(focus: Float, shape: Shape, source: Backdrop? = null): Modifier = composed {
+    val backdrop = source ?: LocalTileBackdrop.current
     var origin by remember { mutableStateOf(Offset.Zero) }
     val lens = remember { Lens() }
     onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {

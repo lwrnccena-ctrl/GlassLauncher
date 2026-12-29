@@ -1,5 +1,7 @@
 package com.fares.glass.ui
 
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.layout
@@ -274,6 +276,18 @@ internal fun FitBox(
 
 // ---- Styles ----
 
+/** The wallpaper behind the clock's plates; null where they should stay plain. */
+internal val LocalClockBackdrop = compositionLocalOf<Backdrop?> { null }
+
+/** The plate behind a clock style: the chosen glass (Liquid, Frosted or Lite) with the style's own tint on top. */
+@Composable
+private fun Th.plate(shape: Shape, tint: Color): Modifier {
+    val backdrop = LocalClockBackdrop.current
+    // "Blend" digits mix with the live wallpaper, so a glass picture underneath would spoil them.
+    return if (backdrop == null || material == 3) Modifier.background(tint, shape)
+    else Modifier.glassEdge(true, 0f, shape, source = backdrop).background(tint, shape)
+}
+
 @Composable
 private fun StackedClock(th: Th, time: String, date: String) {
     val parts = time.split(':')
@@ -383,7 +397,7 @@ private fun PillClock(th: Th, time: String, date: String) {
     Row(
         Modifier
             .padding(top = th.dp(8f))
-            .background(th.ink.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .then(th.plate(RoundedCornerShape(50), th.ink.copy(alpha = 0.16f)))
             .padding(horizontal = th.dp(22f), vertical = th.dp(8f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -411,7 +425,7 @@ private fun FlipClock(th: Th, time: String, date: String) {
                 BasicText(
                     ch.toString(),
                     Modifier
-                        .background(th.ink.copy(alpha = 0.16f), RoundedCornerShape(th.dp(10f)))
+                        .then(th.plate(RoundedCornerShape(th.dp(10f)), th.ink.copy(alpha = 0.16f)))
                         .drawBehind {
                             // The thin "flip" line across the middle of the tile.
                             drawLine(Color.Black.copy(alpha = 0.3f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.dp.toPx())
@@ -437,7 +451,7 @@ private fun DigitalClock(th: Th, now: Long, time: String, date: String) {
         Row(
             Modifier
                 .padding(top = th.dp(6f))
-                .background(Color.Black.copy(alpha = 0.38f), shape)
+                .then(th.plate(shape, Color.Black.copy(alpha = 0.38f)))
                 .border(1.dp, th.accent.copy(alpha = 0.55f), shape)
                 .padding(horizontal = th.dp(20f), vertical = th.dp(8f)),
             verticalAlignment = Alignment.Bottom,
@@ -527,7 +541,7 @@ private fun CalendarClock(th: Th, now: Long, time: String) {
     Row(Modifier.padding(top = th.dp(6f)), verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier
-                .background(th.ink.copy(alpha = 0.16f), RoundedCornerShape(th.dp(18f)))
+                .then(th.plate(RoundedCornerShape(th.dp(18f)), th.ink.copy(alpha = 0.16f)))
                 .padding(horizontal = th.dp(18f), vertical = th.dp(8f)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
