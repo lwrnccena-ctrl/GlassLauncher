@@ -1,6 +1,9 @@
-# Glass 2.31.0
+# Glass 2.32.0
 
 ## New in this version
+- Settings are sorted into clearer categories.
+
+## New in 2.31.0
 - Wi-Fi and Bluetooth grow out of their tiles and shrink back into them.
 - Reduce transparency under Settings, for devices that struggle with glass.
 - A plain white Overview row in the app panel.

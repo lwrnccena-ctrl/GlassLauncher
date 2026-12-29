@@ -796,12 +796,16 @@ class ControlCenter(
 
     private val UPDATE_PANE = 99
 
-    private val groupNames = listOf("Personalization", "Accessibility", "Network", "Display & sound", "Apps & permissions", "App cards", "System", "ADB setup")
+    private val groupNames = listOf("Personalization", "Display & sound", "Network & devices", "Home content", "Apps", "Permissions & setup", "System", "ADB setup")
     private val FRONT_GROUPS = 7
     private var adbFrom = 6
-    private val groupHints = listOf("Look and layout", "Home button, overlay", "Wi-Fi, Bluetooth, Miracast",
-        "Brightness, volume, dim", "Hidden apps, access", "Continue watching, Recommended",
-        "Update, ADB", "Connect once to allow Glass")
+    private val groupHints = listOf("Look and layout", "Brightness, volume, glass", "Wi-Fi, Bluetooth, Miracast",
+        "For you, cards, Live TV", "Hidden apps, messaging", "Launcher, services, ADB",
+        "Updates, units", "Connect once to allow Glass")
+    /** The drawing for each category above. */
+    private val groupGlyphs = listOf(10, 13, 12, 15, 14, 11, 16, 17)
+    /** Personalization in the order it is listed; the numbers are the pages' own ids. */
+    private val personalOrder = listOf(0, 1, 5, 7, 2, 3, 8, 4, 6, 9)
 
     private fun subPage(open: () -> Unit) {
         open()
@@ -817,39 +821,47 @@ class ControlCenter(
     private fun groupRows(g: Int): List<SetRow> {
         fun adb(title: String) = SetRow(title, "Set up") { openAdbSetup() }
         return when (g) {
-            1 -> listOf(adb("Home button"), adb("Control Center overlay"), adb("Default launcher"), adb("Recent apps previews"))
-            2 -> listOf(
-                SetRow("Wi-Fi", "") { subPage { open(CcPage.Wifi) } },
-                SetRow("Bluetooth", "") { subPage { open(CcPage.Bluetooth) } },
-                SetRow("Miracast", "") { openMiracast() },
-                SetRow("Live TV (IPTV)", if (repo.iptvOn) "On" else "Off") { repo.setIptv(!repo.iptvOn) },
-            )
-            3 -> listOf(
+            1 -> listOf(
                 SetRow("Brightness", if (levels.canSetBrightness) "Left / Right" else "No access", { levels.adjustBrightness(it) }) {},
                 SetRow("Volume", "Left / Right", { levels.adjustVolume(it) }) { levels.toggleMute() },
+                SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
                 SetRow("Tile glass style", TileGlass.styleName, { TileGlass.toggleStyle(context) }) { TileGlass.toggleStyle(context) },
                 SetRow("Tile glass strength", "${TileGlass.strength}%", { TileGlass.adjust(context, it) }) {},
                 SetRow("Tile glass tint", TileGlass.tintName, { TileGlass.nextTint(context, it) }) { TileGlass.nextTint(context) },
                 SetRow("Reduce transparency", if (TileGlass.reduce) "On" else "Off", { TileGlass.toggleReduce(context) }) { TileGlass.toggleReduce(context) },
-                SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
-                SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
-            4 -> listOf(
-                SetRow("Messaging", if (repo.messagingOn) "On" else "Off") { repo.setMessaging(!repo.messagingOn) },
-                SetRow("Hidden apps", "${repo.hiddenCount} hidden, OK shows all") { repo.unhideAll() },
-                adb("Secure settings"), adb("Media listener"), adb("Location"), adb("Brightness access"),
+            2 -> listOf(
+                SetRow("Wi-Fi", "") { subPage { open(CcPage.Wifi) } },
+                SetRow("Bluetooth", "") { subPage { open(CcPage.Bluetooth) } },
+                SetRow("Miracast", "") { openMiracast() },
             )
-            5 -> listOf(
+            3 -> listOf(
                 SetRow("For you (TMDB key)", if (ForYou.hasKey) "On" else "Off") { ForYou.editKey(context) },
                 SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
                 SetRow("Recommended", if (MediaRows.recommendOn) "On" else "Off") { MediaRows.toggle(context, true) },
                 SetRow("Cards per row", "${MediaRows.count}") { MediaRows.nextCount(context) },
                 SetRow("Watch apps", "Choose") { MediaRows.chooseApps(context) },
+                SetRow("Live TV (IPTV)", if (repo.iptvOn) "On" else "Off") { repo.setIptv(!repo.iptvOn) },
                 SetRow("All TV channels", if (MediaRows.channelsOn) "On" else "Off") { MediaRows.toggleChannels(context) },
+            )
+            4 -> listOf(
+                SetRow("Hidden apps", "${repo.hiddenCount} hidden, OK shows all") { repo.unhideAll() },
+                SetRow("Messaging", if (repo.messagingOn) "On" else "Off") { repo.setMessaging(!repo.messagingOn) },
+            )
+            5 -> listOf(
+                adb("Default launcher"),
+                adb("Home button"),
+                adb("Control Center overlay"),
+                adb("Recent apps previews"),
+                adb("Secure settings"),
+                adb("Media listener"),
+                adb("Location"),
+                adb("Brightness access"),
+                SetRow("ADB connection", "") { openAdbSetup() },
             )
             6 -> listOf(
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
-                SetRow("ADB connection", "") { openAdbSetup() },
+                SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
             7 -> adbRows()
             else -> emptyList()
@@ -1063,7 +1075,7 @@ class ControlCenter(
     private fun movePersonal(dx: Int, dy: Int) {
         if (personalZone == 0) {
             when {
-                dy != 0 -> personalCat = (personalCat + dy).coerceIn(0, 9)
+                dy != 0 -> personalCat = personalOrder[(personalOrder.indexOf(personalCat) + dy).coerceIn(0, personalOrder.lastIndex)]
                 dx > 0 -> enterPane()
                 dx < 0 -> Unit // only Back leaves Settings
             }
@@ -2545,9 +2557,9 @@ class ControlCenter(
                         PremiumIcon(
                             when {
                                 updatePage -> 30
-                                group < 0 -> 10 + frontRow
+                                group < 0 -> groupGlyphs[frontRow]
                                 group == 0 -> personalCat
-                                else -> 10 + group
+                                else -> groupGlyphs[group]
                             },
                             Modifier.size(168.dp),
                         )
@@ -2616,13 +2628,14 @@ class ControlCenter(
                         } else if (personalZone == 0) {
                             val scroll = rememberScrollState()
                             LaunchedEffect(personalCat, scroll.maxValue) {
-                                scroll.animateScrollTo(scroll.maxValue * personalCat / (cats.size - 1))
+                                scroll.animateScrollTo(scroll.maxValue * personalOrder.indexOf(personalCat) / (cats.size - 1))
                             }
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                cats.forEachIndexed { i, c ->
+                                personalOrder.forEach { i ->
+                                    val c = cats[i]
                                     CategoryRow(c.third, c.first, c.second, personalCat == i, false)
                                 }
                             }
