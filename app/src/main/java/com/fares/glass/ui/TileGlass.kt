@@ -32,6 +32,14 @@ object TileGlass {
     var frosted by mutableStateOf(false); private set
     val styleName get() = if (frosted) "Frosted" else "Liquid"
 
+    /** Solid panels instead of glass, for devices that can't keep up with it. */
+    var reduce by mutableStateOf(false); private set
+
+    fun toggleReduce(c: Context) {
+        reduce = !reduce
+        prefs(c).edit().putBoolean("reduce", reduce).apply()
+    }
+
     fun toggleStyle(c: Context) {
         frosted = !frosted
         prefs(c).edit().putBoolean("frosted", frosted).apply()
@@ -43,6 +51,7 @@ object TileGlass {
         strength = prefs(c).getInt("strength", 50).coerceIn(0, 100)
         tint = prefs(c).getInt("tint", 0).coerceIn(0, tints.lastIndex)
         frosted = prefs(c).getBoolean("frosted", false)
+        reduce = prefs(c).getBoolean("reduce", false)
     }
 
     fun adjust(c: Context, dx: Int) {

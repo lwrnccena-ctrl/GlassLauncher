@@ -1,6 +1,11 @@
-# Glass 2.30.0
+# Glass 2.31.0
 
 ## New in this version
+- Wi-Fi and Bluetooth grow out of their tiles and shrink back into them.
+- Reduce transparency under Settings, for devices that struggle with glass.
+- A plain white Overview row in the app panel.
+
+## New in 2.30.0
 - New Control Center layout with round buttons and iOS-style icons.
 - Connect to and forget Wi-Fi networks inside Glass (Android 11 and up needs ADB set up).
 - Pair, connect and unpair Bluetooth devices from buttons under each name.

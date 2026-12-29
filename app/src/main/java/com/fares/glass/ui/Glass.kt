@@ -106,6 +106,11 @@ fun Glass(
                     val o = fixed.value ?: origin
                     // Read while drawing, so the look switches by itself when the wallpaper changes.
                     val video = source == null && VideoSettings.active
+                    if (TileGlass.reduce) {
+                        drawPath(path, Color(0xF22C2C2E))
+                        drawPath(path, Color.White.copy(alpha = 0.18f), style = Stroke(rimWidth))
+                        return@onDrawBehind
+                    }
                     clipPath(path) {
                         if (video) {
                             // The caller's tint only sets how strong the glass is (the dock's "Dock glass" setting

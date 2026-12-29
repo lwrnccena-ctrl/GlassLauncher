@@ -1,5 +1,7 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
@@ -483,6 +485,11 @@ class ControlCenter(
     /** The network or device whose buttons are showing (its row key), and the chosen button. */
     private var expanded by mutableStateOf<String?>(null)
     private var choice by mutableIntStateOf(0)
+    /** The page growing out of its tile (kept while it shrinks back), its progress, and where the tiles are. */
+    private var morphPage by mutableStateOf<CcPage?>(null)
+    private val morph = androidx.compose.animation.core.Animatable(0f)
+    private var wifiRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    private var btRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     /** The selected card in the notification list (the number of cards = "Clear all"), or -1. */
     private var logIndex by mutableIntStateOf(-1)
     private var beforeLog = 0
@@ -753,6 +760,7 @@ class ControlCenter(
         bt.stop()
         passwordFor = null
         expanded = null
+        morphPage = null
         pairStep = 0
         pairText = ""
         onClose()
@@ -822,6 +830,7 @@ class ControlCenter(
                 SetRow("Tile glass style", TileGlass.styleName, { TileGlass.toggleStyle(context) }) { TileGlass.toggleStyle(context) },
                 SetRow("Tile glass strength", "${TileGlass.strength}%", { TileGlass.adjust(context, it) }) {},
                 SetRow("Tile glass tint", TileGlass.tintName, { TileGlass.nextTint(context, it) }) { TileGlass.nextTint(context) },
+                SetRow("Reduce transparency", if (TileGlass.reduce) "On" else "Off", { TileGlass.toggleReduce(context) }) { TileGlass.toggleReduce(context) },
                 SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
@@ -1414,7 +1423,7 @@ class ControlCenter(
 
     private fun selectMain() {
         when (index) {
-            WIFI -> { page = CcPage.Wifi; rowKey = "toggle"; askPermissions(); wifi.scan() }
+            WIFI -> { page = CcPage.Wifi; rowKey = "toggle"; askPermissions() }
             BLUETOOTH -> { page = CcPage.Bluetooth; rowKey = "toggle"; askPermissions() }
             MIRACAST -> openMiracast()
             HIDDEN -> repo.unhideAll()
@@ -1534,7 +1543,7 @@ class ControlCenter(
 
     // ---- Detail pages (Wi-Fi, Bluetooth, ADB) ----
 
-    private fun rows(): List<Line> = when (page) {
+    private fun rows(page: CcPage = this.page): List<Line> = when (page) {
         CcPage.Wifi -> buildList {
             add(Line.Toggle("Wi-Fi", wifi.enabled))
             if (wifi.enabled) {
@@ -1853,7 +1862,17 @@ class ControlCenter(
                         alpha = fade.coerceIn(0f, 1f)
                     },
             ) {
-                if (page == CcPage.Main) {
+                val growing = (page == CcPage.Wifi || page == CcPage.Bluetooth) && !fromSettings
+                if (growing) morphPage = page
+                val shownPage = if (growing) CcPage.Main else page
+                LaunchedEffect(growing) {
+                    if (morphPage == null) morph.snapTo(0f) else {
+                        morph.animateTo(if (growing) 1f else 0f,
+                            spring(dampingRatio = 0.86f, stiffness = 280f, visibilityThreshold = 0.001f))
+                        if (!growing) morphPage = null
+                    }
+                }
+                if (shownPage == CcPage.Main) {
                     var panelTop by remember { mutableFloatStateOf(0f) }
                     Box(Modifier.fillMaxSize().onGloballyPositioned { panelTop = it.boundsInRoot().top })
                     // Its first card starts level with the Wi-Fi tile.
@@ -1868,7 +1887,7 @@ class ControlCenter(
                     )
                 }
                 AnimatedContent(
-                    page,
+                    shownPage,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
                         val forward = targetState.ordinal > initialState.ordinal
@@ -1895,7 +1914,17 @@ class ControlCenter(
                                             CcRail.reset()
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        // Steps back while a tile is open. Only the layer changes, nothing is laid out again.
+                                        Modifier.graphicsLayer {
+                                            val v = morph.value.coerceIn(0f, 1f)
+                                            alpha = 1f - 0.85f * v
+                                            scaleX = 1f - 0.07f * v
+                                            scaleY = 1f - 0.07f * v
+                                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                                        },
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                                    ) {
                                         Box(Modifier.weight(1f).fillMaxHeight()) {
                                             CcPager { tab ->
                                                 when (tab) {
@@ -1916,7 +1945,41 @@ class ControlCenter(
                         }
                     }
                 }
+                morphPage?.let { p -> ExpandingPage(p, Modifier.align(Alignment.TopEnd)) }
             }
+        }
+    }
+
+    /** The Wi-Fi or Bluetooth page, laid out once at full size and uncovered from the shape of its tile. */
+    @Composable
+    private fun ExpandingPage(p: CcPage, modifier: Modifier) {
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        Box(
+            modifier
+                .requiredSize(PanelWidth, PanelHeight)
+                .onGloballyPositioned { origin = it.positionInRoot() }
+                .graphicsLayer {
+                    val v = morph.value
+                    val tile = (if (p == CcPage.Wifi) wifiRect else btRect)?.translate(-origin.x, -origin.y)
+                    val full = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
+                    val from = tile ?: full
+                    val now = androidx.compose.ui.geometry.lerp(from, full, v)
+                    val round = androidx.compose.ui.util.lerp(from.height / 2, 32.dp.toPx(), v.coerceIn(0f, 1f))
+                    shape = object : Shape {
+                        override fun createOutline(
+                            size: Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density,
+                        ) = androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(now, CornerRadius(round)))
+                    }
+                    clip = true
+                }
+                .drawBehind { drawRect(Color(0xF0261C30), alpha = (morph.value * 4f).coerceIn(0f, 1f)) }
+                .padding(8.dp),
+        ) {
+            Box(Modifier.graphicsLayer {
+                alpha = ((morph.value - 0.3f) / 0.6f).coerceIn(0f, 1f)
+                translationY = -10.dp.toPx() * (1f - morph.value.coerceIn(0f, 1f))
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            }) { DetailPage(p) }
         }
     }
 
@@ -1948,8 +2011,14 @@ class ControlCenter(
                 },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ModuleTile(t[0], index == WIFI, Modifier.weight(1f).revealFromCorner(host, reveal, 2))
-                ModuleTile(t[1], index == BLUETOOTH, Modifier.weight(1f).revealFromCorner(host, reveal, 1))
+                ModuleTile(t[0], index == WIFI, Modifier.weight(1f)
+                    .onGloballyPositioned { wifiRect = it.boundsInRoot() }
+                    .graphicsLayer { alpha = if (morphPage == CcPage.Wifi) 1f - (morph.value * 4f).coerceIn(0f, 1f) else 1f }
+                    .revealFromCorner(host, reveal, 2))
+                ModuleTile(t[1], index == BLUETOOTH, Modifier.weight(1f)
+                    .onGloballyPositioned { btRect = it.boundsInRoot() }
+                    .graphicsLayer { alpha = if (morphPage == CcPage.Bluetooth) 1f - (morph.value * 4f).coerceIn(0f, 1f) else 1f }
+                    .revealFromCorner(host, reveal, 1))
             }
             Spacer(Modifier.height(8.dp))
 
@@ -3112,8 +3181,13 @@ class ControlCenter(
     @Composable
     private fun DetailPage(p: CcPage) {
         val clear = LocalClear.current
-        val list = rows()
-        if (p == CcPage.Wifi && wifi.viaAdb) LaunchedEffect(Unit) { wifi.loadSaved() }
+        val list = rows(p)
+        // Scanning waits until the panel has opened, so it doesn't compete with the animation.
+        if (p == CcPage.Wifi) LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(500)
+            wifi.scan()
+            if (wifi.viaAdb) wifi.loadSaved()
+        }
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(rememberVectorPainter(Icons.Rounded.ChevronLeft), null, Modifier.size(26.dp), colorFilter = ColorFilter.tint(White.copy(alpha = 0.7f)))

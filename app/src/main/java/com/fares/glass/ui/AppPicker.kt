@@ -214,7 +214,6 @@ object AppPicker {
                 Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().height(RowH).clip(RoundedCornerShape(14.dp))
-                        .background(if (index == 0) Color.Transparent else Color(0x14000000))
                         .pointerInput(Unit) { detectTapGestures(onTap = { details = true }) }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,

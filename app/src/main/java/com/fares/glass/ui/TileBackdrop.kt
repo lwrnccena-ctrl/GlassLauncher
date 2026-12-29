@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -36,6 +37,10 @@ internal fun Modifier.tileBackdrop(focus: Float, shape: Shape): Modifier = compo
     onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
         val frosted = TileGlass.frosted
         val image = (if (frosted) backdrop?.frosted else backdrop?.soft ?: backdrop?.frosted)
+        if (TileGlass.reduce) {
+            drawOutline(shape.createOutline(size, layoutDirection, this), Color(0xFF3A3A3C), alpha = (1f - focus).coerceIn(0f, 1f))
+            return@drawBehind
+        }
         // A moving video has no blurred picture, and a focused tile is solid white.
         val alpha = (1f - focus).coerceIn(0f, 1f)
         if (backdrop == null || image == null || alpha == 0f || VideoSettings.active) return@drawBehind
