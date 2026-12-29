@@ -415,8 +415,23 @@ fun HomeScreen(
     val mediaHeight = (Metrics.TileH.value + 84f) * MediaRows.rowCount
     fun gridY(r: Int): Float = (topRowY + Metrics.Pitch * r).value + if (r >= 2) mediaHeight + 40f else 0f
     val gridTarget = if (row == 0) 0f else gridY(row) - Metrics.GridRowY.value
-    val scrollTarget = if (MediaRows.row < 0) gridTarget
-        else maxOf(gridTarget, mediaTop + (Metrics.TileH.value + 84f) * (MediaRows.row + 1) - (screenHeightDp - 12f))
+    val scrollTarget = gridTarget
+    // 0 = apps in place, 1 = browsing the cards: the app rows have slid away and the card row is at the bottom.
+    // It waits 0.2 s on the way in; on the way back it starts at once.
+    val inCards = MediaRows.row >= 0
+    val cardMix = animateFloatAsState(
+        if (inCards) 1f else 0f,
+        // A curve, not a steady speed: going up it starts gently, sweeps fast, then settles softly.
+        tween(
+            if (inCards) 650 else 480, delayMillis = if (inCards) 200 else 0,
+            easing = if (inCards) CubicBezierEasing(0.7f, 0f, 0.2f, 1f) else CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+        ),
+        label = "cards",
+    )
+    // Which card row is held at the bottom, in pixels inside the panel. It glides when you change rows.
+    var lastBottom by remember { mutableFloatStateOf(0f) }
+    (MediaRows.selectedBottom ?: MediaRows.firstBottom?.takeIf { lastBottom == 0f })?.let { lastBottom = it }
+    val cardBottom = animateFloatAsState(lastBottom, spring(dampingRatio = 1f, stiffness = 210f), label = "cardRow")
     val scroll = animateFloatAsState(scrollTarget, spring(dampingRatio = 1f, stiffness = 210f), label = "scroll")
     // 0 = home screen, 1 = the app drawer (grid) has scrolled up one row. The clock block and the top bar follow the
     // grid's own spring with it, so they sink under the apps (and rise again) instead of fading on their own timer.
@@ -1415,6 +1430,8 @@ fun HomeScreen(
             )
             Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = blur }.background(Color.Black.copy(alpha = 0.22f)))
 
+            CardHero(cardMix)
+
             // Glass dock under the first row; it fades out when you move into the grid.
             val dockAlpha by animateFloatAsState(if (row == 0) 1f else 0f, tween(300), label = "dock")
             // The header stays built while the grid is open (it is invisible then, so it is not drawn). Building it
@@ -1438,7 +1455,7 @@ fun HomeScreen(
                                 // everything that sticks out of the box (the end of the clock text, a selected app's label).
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                                 val p = drawerP()
-                                alpha = 1f - (p / 0.8f).coerceAtMost(1f)
+                                alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (1f - cardMix.value)
                                 if (slideOn) {
                                     // Stays where it is: it just sinks back, smaller, as the apps stack over it.
                                     val k = 1f - 0.14f * p
@@ -1483,7 +1500,7 @@ fun HomeScreen(
                     Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Metrics.Margin).layoutSlot(1).graphicsLayer {
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         val p = drawerP()
-                        alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (1f - hideSlide).coerceIn(0f, 1f)
+                        alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (1f - hideSlide).coerceIn(0f, 1f) * (1f - cardMix.value)
                         if (slideOn) translationY = -p * 60.dp.toPx()
                     },
                     verticalAlignment = Alignment.CenterVertically,
@@ -1539,7 +1556,7 @@ fun HomeScreen(
                         .pointerInput(Unit) { detectTapGestures(onLongPress = { enterLayoutEdit(3) }) }
                         .graphicsLayer {
                             val p = drawerP()
-                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (DepthSettings.on || !PlayerIdle.live) (1f - hideSlide).coerceIn(0f, 1f) else 1f)
+                            alpha = (1f - (p / 0.8f).coerceAtMost(1f)) * (if (DepthSettings.on || !PlayerIdle.live) (1f - hideSlide).coerceIn(0f, 1f) else 1f) * (1f - cardMix.value)
                         }
                 )
             }
@@ -1557,11 +1574,12 @@ fun HomeScreen(
                         .offset {
                             IntOffset(
                                 (Metrics.RowStart - DockInset).roundToPx(),
-                                (topRowY - DockTop - scroll.value.dp).roundToPx() + (hideSlide * 240.dp.toPx()).roundToInt(),
+                                (topRowY - DockTop - scroll.value.dp).roundToPx() + (hideSlide * 240.dp.toPx()).roundToInt() -
+                                    (cardMix.value * screenHeightDp.dp.toPx()).roundToInt(),
                             )
                         }
                         .size(Metrics.RowWidth + DockInset * 2, DockHeight)
-                        .graphicsLayer { alpha = dockAlpha },
+                        .graphicsLayer { alpha = dockAlpha * (1f - cardMix.value) },
                     shape = RoundedCornerShape(36.dp),
                     tint = Color.White.copy(alpha = when (DockSettings.glass) { 0 -> 0.02f; 2 -> 0.18f; else -> 0.06f }),
                     source = ambience,
@@ -1576,13 +1594,17 @@ fun HomeScreen(
             val folderFade = animateFloatAsState(if (Folders.busy) 0f else 1f, tween(280), label = "folderFade")
             if (!widgetsOpen) {
                 MediaRows.Panel(Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(0, (mediaTop - scroll.value).dp.roundToPx()) }
+                    .offset {
+                        val rest = (mediaTop - scroll.value).dp.toPx()
+                        val held = (screenHeightDp - 8f).dp.toPx() - cardBottom.value
+                        androidx.compose.ui.unit.IntOffset(0, (rest + (held - rest) * cardMix.value).roundToInt())
+                    }
                     .graphicsLayer { alpha = folderFade.value * (if (MediaRows.row >= 0) 1f else lowerRows) })
             }
             if (moreApps && !widgetsOpen) {
                 androidx.compose.foundation.text.BasicText("More apps",
                     Modifier.offset { androidx.compose.ui.unit.IntOffset(Metrics.RowStart.roundToPx(), (mediaTop + mediaHeight - scroll.value).dp.roundToPx()) }
-                        .graphicsLayer { alpha = folderFade.value * lowerRows },
+                        .graphicsLayer { alpha = folderFade.value * lowerRows * (1f - cardMix.value) },
                     style = androidx.compose.ui.text.TextStyle(androidx.compose.ui.graphics.Color.White, 22.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontFamily = Typo.family))
             }
@@ -1611,14 +1633,17 @@ fun HomeScreen(
                                 IntOffset(
                                     x.dp.roundToPx(),
                                     (baseY - scroll.value).dp.roundToPx() +
-                                        (if (i < Metrics.COLS) (hideSlide * 240.dp.toPx()).roundToInt() else 0),
+                                        (if (i < Metrics.COLS) (hideSlide * 240.dp.toPx()).roundToInt() else 0) -
+                                        // The first two rows fly up and out while you browse the cards.
+                                        (if (i < Metrics.COLS * 2) (cardMix.value * (gridY(1) - scroll.value + Metrics.Pitch.value).dp.toPx()).roundToInt() else 0),
                                 )
                             }
                             .graphicsLayer {
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                                 // Rows scrolling off the top fade out, as on tvOS.
                                 val y = baseY - scroll.value
-                                alpha = ((y + 60f) / 100f).coerceIn(0f, 1f) * (if (i >= Metrics.COLS) lowerRows else 1f)
+                                alpha = ((y + 60f) / 100f).coerceIn(0f, 1f) * (if (i >= Metrics.COLS) lowerRows else 1f) *
+                                    (1f - cardMix.value)
                             }
                             // Touch: tap opens the app, long press opens the menu. Off while a panel is open over the tiles.
                             .pointerInput(i, entry.pkg, tilesTouchable) {
@@ -1650,7 +1675,7 @@ fun HomeScreen(
                         } else {
                             apps.forEachIndexed { i, _ ->
                                 val r = i / Metrics.COLS
-                                if (r in (row - 1)..(row + 3)) {
+                                if (!inCards && r in (row - 1)..(row + 3)) {
                                     val x = tileX(i).toPx()
                                     val y = (gridY(r) - scroll.value).dp.toPx() +
                                         (if (r == 0) slide else 0f)

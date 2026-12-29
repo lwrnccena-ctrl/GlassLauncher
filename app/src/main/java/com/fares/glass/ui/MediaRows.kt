@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,7 +39,7 @@ import java.util.concurrent.Executors
 
 /** Continue watching and Recommended: what other apps share with Android TV, plus Glass Live TV. */
 object MediaRows {
-    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null)
+    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null, val movie: ForYou.Movie? = null)
 
     val apps = listOf("nuvio" to "Nuvio", "cloudstream" to "CloudStream", "youtube" to "YouTube", "tizentube" to "TizenTube", "iptv" to "Live TV")
     private const val PERMISSION = "android.permission.READ_TV_LISTINGS"
@@ -54,6 +56,11 @@ object MediaRows {
     private var rows by mutableStateOf(listOf<Pair<String, List<Card>>>())
     var row by mutableStateOf(-1); private set
     val rowCount get() = rows.size
+    val focusedCard: Card? get() = rows.getOrNull(row)?.second?.getOrNull(col)
+    /** Where each row ends inside the panel, in pixels: used to hold the selected row at the bottom. */
+    private val bottoms = mutableStateMapOf<Int, Float>()
+    val selectedBottom: Float? get() = bottoms[row]
+    val firstBottom: Float? get() = bottoms[0]
     private var col by mutableStateOf(0)
     /** The card last selected in each row, by row name. */
     private val places = HashMap<String, Int>()
@@ -185,7 +192,8 @@ object MediaRows {
         val wantRecommend = recommendOn
         val max = count
         val skipped = off
-        if (!wantContinue && !wantRecommend && !wantChannels) { rows = emptyList(); row = -1; return }
+        val wantForYou = app.getSharedPreferences("for_you", Context.MODE_PRIVATE).getString("key", "").orEmpty().isNotEmpty()
+        if (!wantContinue && !wantRecommend && !wantChannels && !wantForYou) { rows = emptyList(); row = -1; return }
         io.execute {
             val live = if ("iptv" in skipped) emptyList() else p.getString("tv", "").orEmpty().split("\n")
                 .filter { '\t' in it }.map { Card(it.substringBefore('\t'), "Live TV", null, null, 0f, it.substringAfter('\t')) }
@@ -204,9 +212,19 @@ object MediaRows {
                 if (cards.isNotEmpty()) result.add("Live TV channels" to cards)
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                rows = result
-                if (row >= result.size) row = -1
-                result.getOrNull(row)?.let { col = col.coerceIn(0, it.second.lastIndex) }
+                val seeds = result.firstOrNull { it.first == "Continue watching" }?.second.orEmpty()
+                    .filter { it.channel == null && !it.source.endsWith("Last played") }.map { it.title }
+                fun show() {
+                    val picks = ForYou.movies.take(max).map { Card(it.title, "TMDB", it.art, null, 0f, movie = it) }
+                    val all = if (wantForYou && picks.isNotEmpty()) listOf("For you" to picks) + result else result
+                    // A row may arrive while cards are selected: stay on the same one.
+                    val selected = rows.getOrNull(row)?.first
+                    rows = all
+                    if (selected != null) row = all.indexOfFirst { it.first == selected }
+                    all.getOrNull(row)?.let { col = col.coerceIn(0, it.second.lastIndex) }
+                }
+                show()
+                ForYou.load(app, seeds, max) { load(app) }
             }
         }
     }
@@ -275,6 +293,7 @@ object MediaRows {
 
     private fun open(c: Context, card: Card) {
         runCatching {
+            if (card.movie != null) { search(c, card.title); return }
             val intent = if (card.channel != null) {
                 c.getSharedPreferences("iptv", Context.MODE_PRIVATE).edit().putString("last", card.channel).apply()
                 Intent(c, com.fares.glass.IptvActivity::class.java)
@@ -284,6 +303,16 @@ object MediaRows {
         }.onFailure { android.widget.Toast.makeText(c, "Can\u2019t open this", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
+    /** A TMDB title has no player of its own: it is handed to the TV's search. */
+    private fun search(c: Context, title: String) {
+        val found = listOf("android.search.action.GLOBAL_SEARCH", Intent.ACTION_SEARCH).any { action ->
+            runCatching {
+                c.startActivity(Intent(action).putExtra(android.app.SearchManager.QUERY, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+        }
+        if (!found) android.widget.Toast.makeText(c, "No search app for $title", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     /** The media rows sit between the two favorite app rows and "More apps". */
     fun onKey(c: Context, e: KeyEvent, state: HomeState, count: Int): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -291,7 +320,7 @@ object MediaRows {
             if (rows.isEmpty() || count == 0) return false
             val lastFavorite = minOf(1, (count - 1) / Metrics.COLS)
             if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && state.row == lastFavorite) {
-                if (down) focus(0)
+                if (down) { load(c); focus(0) }
                 return true
             }
             if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && state.row == 2) {
@@ -333,7 +362,12 @@ object MediaRows {
         val edge = 8.dp
         val step = with(androidx.compose.ui.platform.LocalDensity.current) { (Metrics.TileW + Metrics.Gap).toPx() }
         Column(modifier.fillMaxWidth().padding(start = Metrics.RowStart - edge)) {
-            rows.forEachIndexed { r, (name, cards) ->
+            rows.forEachIndexed { r, (name, cards) -> key(name) {
+                // While a row is selected, the other rows stay out of the way of the big picture.
+                val shown = animateFloatAsState(if (row < 0 || row == r) 1f else 0f, androidx.compose.animation.core.tween(280), label = "row")
+                Column(Modifier
+                    .onPlaced { bottoms[r] = it.positionInParent().y + it.size.height }
+                    .graphicsLayer { alpha = shown.value }) {
                 BasicText(name, Modifier.padding(start = edge), style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 val scroll = rememberLazyListState()
                 var first by remember { mutableIntStateOf(0) }
@@ -344,7 +378,7 @@ object MediaRows {
                     if (col < first + 1) first = col - 1
                     first = first.coerceIn(0, maxOf(0, cards.size - Metrics.COLS))
                     val now = scroll.firstVisibleItemIndex * step + scroll.firstVisibleItemScrollOffset
-                    scroll.animateScrollBy(first * step - now, spring(dampingRatio = 1f, stiffness = 300f))
+                    scroll.animateScrollBy(first * step - now, spring(dampingRatio = 1f, stiffness = 220f))
                 }
                 LazyRow(state = scroll, horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
                     contentPadding = PaddingValues(horizontal = edge),
@@ -352,6 +386,8 @@ object MediaRows {
                     modifier = Modifier.padding(vertical = 8.dp).width(Metrics.TileW * Metrics.COLS + Metrics.Gap * (Metrics.COLS - 1) + edge * 2)) {
                     itemsIndexed(cards) { i, card -> Tile(c, card, r == row && i == col) }
                 }
+                }
+            }
             }
         }
     }

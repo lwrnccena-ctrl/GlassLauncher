@@ -1,0 +1,192 @@
+package com.fares.glass.ui
+
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.widget.EditText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.Random
+import java.util.concurrent.Executors
+
+/** The "For you" row, from TMDB. The list and its pictures are saved on disk and replaced once a day. */
+object ForYou {
+    class Movie(
+        val id: String, val title: String, val rating: String, val date: String,
+        val length: String, val genres: String, val overview: String, val art: String,
+    )
+
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    var movies by mutableStateOf(listOf<Movie>()); private set
+    var hasKey by mutableStateOf(false); private set
+    @Volatile private var busy = false
+    private var triedAt = 0L
+
+    private fun prefs(c: Context) = c.getSharedPreferences("for_you", Context.MODE_PRIVATE)
+    private fun dir(c: Context) = File(c.filesDir, "foryou").apply { mkdirs() }
+    private fun today() = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+
+    fun editKey(c: Context) {
+        val input = EditText(c).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+            setText(prefs(c).getString("key", ""))
+        }
+        android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("TMDB API key (empty turns For you off)")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                prefs(c).edit().putString("key", input.text.toString().trim()).remove("day").apply()
+                triedAt = 0L
+                hasKey = input.text.isNotBlank()
+                if (!hasKey) movies = emptyList()
+                (c as? Activity)?.let { MediaRows.load(it) }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Cheap to call often: it only goes online when the day has changed. */
+    fun load(c: Context, seeds: List<String>, max: Int, done: () -> Unit) {
+        val app = c.applicationContext
+        val p = prefs(app)
+        val key = p.getString("key", "").orEmpty()
+        hasKey = key.isNotEmpty()
+        if (key.isEmpty()) return
+        val day = today()
+        val fresh = p.getString("day", "") == day
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (busy || (fresh && movies.isNotEmpty())) return
+        busy = true
+        io.execute {
+            // Yesterday's row shows right away (and stays if there is no internet).
+            val saved = read(app)
+            if (saved.isNotEmpty()) main.post { if (movies.isEmpty()) { movies = saved; done() } }
+            if (!(fresh && saved.isNotEmpty()) && (triedAt == 0L || now - triedAt > 10 * 60_000)) {
+                triedAt = now
+                runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }
+                    .getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->
+                        write(app, list)
+                        p.edit().putString("day", day).apply()
+                        main.post { if (hasKey) { movies = list; done() } }
+                    }
+            }
+            busy = false
+        }
+    }
+
+    private fun get(key: String, path: String): JSONObject {
+        // A long key is a "read access token" and goes in a header; a short one goes in the address.
+        val bearer = key.length > 40
+        var url = "https://api.themoviedb.org/3/$path"
+        if (!bearer) url += (if ('?' in url) "&" else "?") + "api_key=" + URLEncoder.encode(key, "UTF-8")
+        val link = URL(url).openConnection() as HttpURLConnection
+        link.connectTimeout = 10_000
+        link.readTimeout = 15_000
+        if (bearer) link.setRequestProperty("Authorization", "Bearer $key")
+        try {
+            return JSONObject(link.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            link.disconnect()
+        }
+    }
+
+    private fun JSONObject.items(name: String = "results"): List<JSONObject> =
+        optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+
+    /** (type, id) pairs: titles like the ones in Continue watching, then this week's trending ones. */
+    private fun fetch(c: Context, key: String, seeds: List<String>, max: Int, day: String, old: Set<String>): List<Movie> {
+        val random = Random(day.toLong())
+        val like = LinkedHashSet<String>()
+        for (title in seeds.take(4)) runCatching {
+            val hit = get(key, "search/multi?include_adult=false&query=" + URLEncoder.encode(title, "UTF-8"))
+                .items().firstOrNull { it.optString("media_type") in listOf("movie", "tv") } ?: return@runCatching
+            val type = hit.getString("media_type")
+            get(key, "$type/${hit.getInt("id")}/recommendations").items()
+                .forEach { like.add("$type/${it.getInt("id")}") }
+        }
+        val trending = get(key, "trending/all/week").items()
+            .filter { it.optString("media_type") in listOf("movie", "tv") }
+            .map { "${it.getString("media_type")}/${it.getInt("id")}" }
+        val pool = like.toList().shuffled(random) + trending.filter { it !in like }.shuffled(random)
+        // Titles that were not shown last time come first, so the row changes every day.
+        val ordered = pool.sortedBy { if (it in old) 1 else 0 }
+
+        val out = ArrayList<Movie>()
+        for (id in ordered) {
+            if (out.size >= max) break
+            runCatching {
+                val d = get(key, id)
+                val backdrop = d.optString("backdrop_path")
+                if (backdrop.isEmpty() || backdrop == "null") return@runCatching
+                val file = File(dir(c), backdrop.trim('/'))
+                if (!file.exists()) {
+                    val part = File(file.path + ".part")
+                    val link = URL("https://image.tmdb.org/t/p/w1280$backdrop").openConnection()
+                    link.connectTimeout = 10_000
+                    link.readTimeout = 20_000
+                    link.getInputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+                    if (!part.renameTo(file)) return@runCatching
+                }
+                val date = d.optString("release_date").ifEmpty { d.optString("first_air_date") }
+                val shown = runCatching {
+                    SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+                        .format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!)
+                }.getOrDefault("")
+                val minutes = d.optInt("runtime")
+                val seasons = d.optInt("number_of_seasons")
+                val length = when {
+                    minutes > 0 -> (if (minutes >= 60) "${minutes / 60}h " else "") + "${minutes % 60}m"
+                    seasons > 0 -> if (seasons == 1) "1 season" else "$seasons seasons"
+                    else -> ""
+                }
+                val score = d.optDouble("vote_average", 0.0)
+                out.add(Movie(
+                    id, d.optString("title").ifEmpty { d.optString("name") },
+                    if (score > 0) String.format(Locale.US, "%.1f", score) else "",
+                    shown, length, d.items("genres").take(3).joinToString(", ") { it.optString("name") },
+                    d.optString("overview"), Uri.fromFile(file).toString(),
+                ))
+                Unit
+            }
+        }
+        // Yesterday's pictures are removed only after today's list is complete.
+        if (out.size >= minOf(max, 3)) {
+            val keep = out.map { Uri.parse(it.art).lastPathSegment }.toSet() + "list.json"
+            dir(c).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
+        }
+        return out
+    }
+
+    private fun write(c: Context, list: List<Movie>) = runCatching {
+        val a = JSONArray()
+        list.forEach {
+            a.put(JSONObject().put("id", it.id).put("title", it.title).put("rating", it.rating).put("date", it.date)
+                .put("length", it.length).put("genres", it.genres).put("overview", it.overview).put("art", it.art))
+        }
+        File(dir(c), "list.json").writeText(a.toString())
+    }
+
+    private fun read(c: Context): List<Movie> = runCatching {
+        val a = JSONArray(File(dir(c), "list.json").readText())
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Movie(o.getString("id"), o.getString("title"), o.getString("rating"), o.getString("date"),
+                o.getString("length"), o.getString("genres"), o.getString("overview"), o.getString("art"))
+        }
+    }.getOrDefault(emptyList())
+}

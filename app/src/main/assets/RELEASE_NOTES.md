@@ -1,6 +1,11 @@
-# Glass 2.22.8
+# Glass 2.23.0
 
 ## New in this version
+- For you row from TMDB, refreshed every day. Add your key under Settings.
+- The selected card's picture fills the screen, with movie details for For you.
+- The app rows glide out of the way while you browse the cards.
+
+## New in 2.22.8
 - Family chat shows photos and GIFs and plays videos and voice messages.
 - New dark look with a shared media panel.
 
