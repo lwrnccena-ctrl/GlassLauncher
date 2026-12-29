@@ -4,6 +4,7 @@
 - For you row from TMDB, refreshed every day. Add your key under Settings.
 - The selected card's picture fills the screen, with movie details for For you.
 - The app rows glide out of the way while you browse the cards.
+- Press OK on a For you title to pick one of your streaming apps.
 
 ## New in 2.22.8
 - Family chat shows photos and GIFs and plays videos and voice messages.

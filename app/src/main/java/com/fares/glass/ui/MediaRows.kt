@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +47,7 @@ object MediaRows {
     private const val PERMISSION = "android.permission.READ_TV_LISTINGS"
     private val io = Executors.newSingleThreadExecutor()
     private val art = android.util.LruCache<String, ImageBitmap>(40)
+    fun cardImage(path: String?): ImageBitmap? = path?.let { art.get(it) }
 
     var continueOn by mutableStateOf(false); private set
     var recommendOn by mutableStateOf(false); private set
@@ -195,6 +198,7 @@ object MediaRows {
         val wantForYou = app.getSharedPreferences("for_you", Context.MODE_PRIVATE).getString("key", "").orEmpty().isNotEmpty()
         if (!wantContinue && !wantRecommend && !wantChannels && !wantForYou) { rows = emptyList(); row = -1; return }
         io.execute {
+            if (wantForYou) runCatching { AppPicker.refresh(app) }
             val live = if ("iptv" in skipped) emptyList() else p.getString("tv", "").orEmpty().split("\n")
                 .filter { '\t' in it }.map { Card(it.substringBefore('\t'), "Live TV", null, null, 0f, it.substringAfter('\t')) }
             val result = ArrayList<Pair<String, List<Card>>>()
@@ -293,7 +297,6 @@ object MediaRows {
 
     private fun open(c: Context, card: Card) {
         runCatching {
-            if (card.movie != null) { search(c, card.title); return }
             val intent = if (card.channel != null) {
                 c.getSharedPreferences("iptv", Context.MODE_PRIVATE).edit().putString("last", card.channel).apply()
                 Intent(c, com.fares.glass.IptvActivity::class.java)
@@ -301,16 +304,6 @@ object MediaRows {
             if (card.channel != null) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
             c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { android.widget.Toast.makeText(c, "Can\u2019t open this", android.widget.Toast.LENGTH_SHORT).show() }
-    }
-
-    /** A TMDB title has no player of its own: it is handed to the TV's search. */
-    private fun search(c: Context, title: String) {
-        val found = listOf("android.search.action.GLOBAL_SEARCH", Intent.ACTION_SEARCH).any { action ->
-            runCatching {
-                c.startActivity(Intent(action).putExtra(android.app.SearchManager.QUERY, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.isSuccess
-        }
-        if (!found) android.widget.Toast.makeText(c, "No search app for $title", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** The media rows sit between the two favorite app rows and "More apps". */
@@ -346,7 +339,10 @@ object MediaRows {
                 }
             }
             KeyEvent.KEYCODE_BACK -> if (!down) { keep(row); row = -1 }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let { keep(row); row = -1; open(c, it) }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let {
+                // A "For you" title asks which app to use; the other cards open where they came from.
+                if (it.movie != null) AppPicker.show(c, it) else { keep(row); row = -1; open(c, it) }
+            }
         }
         return true
     }
@@ -422,8 +418,18 @@ object MediaRows {
             }
         }
         val lift by animateFloatAsState(if (focused) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "lift")
+        // Where this card is, so the app picker can come out from behind it.
+        val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        val tile = with(androidx.compose.ui.platform.LocalDensity.current) {
+            androidx.compose.ui.geometry.Size(Metrics.TileW.toPx(), Metrics.TileH.toPx())
+        }
+        SideEffect {
+            if (focused) AppPicker.anchor = {
+                place[0]?.takeIf { it.isAttached }?.let { androidx.compose.ui.geometry.Rect(it.positionInRoot(), tile) }
+            }
+        }
         // Each card keeps its own drawing commands; scrolling only moves the layer.
-        Column(Modifier.width(Metrics.TileW).graphicsLayer {}) {
+        Column(Modifier.width(Metrics.TileW).onGloballyPositioned { place[0] = it }.graphicsLayer {}) {
             Box(Modifier.size(Metrics.TileW, Metrics.TileH).graphicsLayer {
                 scaleX = 1f + 0.08f * lift
                 scaleY = 1f + 0.08f * lift

@@ -973,6 +973,7 @@ fun HomeScreen(
             return true
         }
         if (pinMode != null) return pinKey(e)
+        if (AppPicker.open) return AppPicker.onKey(mediaContext, e)
         if (Folders.renaming != null) {
             // The keyboard handles the keys; Back cancels.
             if (e.keyCode != AndroidKey.KEYCODE_BACK) return false
@@ -1152,7 +1153,7 @@ fun HomeScreen(
 
     /** True while something sits over the home screen and the remote drives it (not the app tiles). */
     fun overlayOpen(): Boolean =
-        pinMode != null || ImagePicker.visible || VideoPicker.visible || Recents.open || editingName || Folders.busy || Folders.renaming != null ||
+        pinMode != null || AppPicker.open || ImagePicker.visible || VideoPicker.visible || Recents.open || editingName || Folders.busy || Folders.renaming != null ||
             locOpen || inputOpen || (forecastOpen && forecastDays.isNotEmpty()) || widgetsOpen
 
     fun launchAt(i: Int) {
@@ -1695,6 +1696,10 @@ fun HomeScreen(
                     }
                 }
             }
+
+            // The picker belongs to the card rows: it closes if they are left some other way (the Home button).
+            LaunchedEffect(inCards) { if (!inCards) AppPicker.close() }
+            AppPicker.Layer()
 
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Color.Black))
 
