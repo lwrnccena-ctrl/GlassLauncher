@@ -1,6 +1,9 @@
-# Glass 2.41.0
+# Glass 2.42.0
 
 ## New in this version
+- Clocks without a panel have glass digits.
+
+## New in 2.41.0
 - The Pill, Flip, Digital and Calendar clocks follow the glass style.
 
 ## New in 2.40.0

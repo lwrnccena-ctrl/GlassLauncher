@@ -1,5 +1,13 @@
 package com.fares.glass.ui
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -212,7 +220,7 @@ internal fun ClockBody(
         ClockStyle.NEON -> NeonClock(th, time, date)
         ClockStyle.ELEGANT -> ElegantClock(th, time, date)
         else -> {
-            BasicText(time, style = th.style(64f).copy(letterSpacing = (-1).sp))
+            th.TimeText(time, th.style(64f).copy(letterSpacing = (-1).sp))
             if (th.showDate) BasicText(date, style = th.dateStyle())
         }
     }
@@ -279,6 +287,47 @@ internal fun FitBox(
 /** The wallpaper behind the clock's plates; null where they should stay plain. */
 internal val LocalClockBackdrop = compositionLocalOf<Backdrop?> { null }
 
+/**
+ * The time itself as glass: the letters are filled with the blurred wallpaper under them, whitened and tinted with
+ * the clock colour, with a thin bright rim. Aurora, Light glass, Frosted glass and Blend keep their own look.
+ */
+@Composable
+private fun Th.TimeText(text: String, style: TextStyle, color: Color = ink) {
+    val backdrop = LocalClockBackdrop.current
+    val liquid = !TileGlass.frosted
+    val picture = if (liquid) backdrop?.soft ?: backdrop?.frosted else backdrop?.frosted
+    if (backdrop == null || picture == null || material != 0 || brush != null || TileGlass.reduce || VideoSettings.active) {
+        BasicText(text, style = style)
+        return
+    }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
+        BasicText(
+            text,
+            Modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    // SrcIn and SrcAtop paint only where the letters already are.
+                    drawImage(
+                        picture, dstOffset = IntOffset(-origin.x.roundToInt(), -origin.y.roundToInt()),
+                        dstSize = backdrop.screen, blendMode = BlendMode.SrcIn, filterQuality = FilterQuality.Low,
+                    )
+                    drawRect(Color.White.copy(alpha = if (liquid) 0.38f else 0.55f), blendMode = BlendMode.SrcAtop)
+                    drawRect(color.copy(alpha = 0.28f), blendMode = BlendMode.SrcAtop)
+                    // Lite leaves out the sheen.
+                    if (!TileGlass.lite) drawRect(
+                        Brush.verticalGradient(0f to Color.White.copy(alpha = 0.55f), 0.55f to Color.Transparent),
+                        blendMode = BlendMode.SrcAtop,
+                    )
+                },
+            style = style.copy(shadow = null),
+        )
+        // The rim.
+        BasicText(text, style = style.copy(shadow = null, color = Color.White.copy(alpha = 0.85f), drawStyle = Stroke(1.dp.value * 1.5f)))
+    }
+}
+
 /** The plate behind a clock style: the chosen glass (Liquid, Frosted or Lite) with the style's own tint on top. */
 @Composable
 private fun Th.plate(shape: Shape, tint: Color): Modifier {
@@ -296,9 +345,9 @@ private fun StackedClock(th: Th, time: String, date: String) {
     val ss = parts.getOrNull(2)
     Row(Modifier.padding(top = th.dp(4f)), verticalAlignment = Alignment.CenterVertically) {
         Column {
-            BasicText(hh, style = th.style(46f).copy(lineHeight = th.sp(46f)))
-            BasicText(mm, style = th.style(46f, th.accent).copy(lineHeight = th.sp(46f)))
-            if (ss != null) BasicText(ss, style = th.style(20f, th.accent.copy(alpha = 0.8f), FontWeight.Medium))
+            th.TimeText(hh, th.style(46f).copy(lineHeight = th.sp(46f)))
+            th.TimeText(mm, th.style(46f, th.accent).copy(lineHeight = th.sp(46f)), th.accent)
+            if (ss != null) th.TimeText(ss, th.style(20f, th.accent.copy(alpha = 0.8f), FontWeight.Medium), th.accent)
         }
         if (th.showDate) {
             Spacer(Modifier.width(th.dp(16f)))
@@ -319,7 +368,7 @@ private fun AnalogClock(th: Th, now: Long, time: String, date: String, numerals:
         AnalogFace(hours, minutes, Modifier.size(th.dp(if (numerals) 100f else 88f)), th.ink, th.accent, secs, numerals)
         Spacer(Modifier.width(th.dp(16f)))
         Column {
-            BasicText(time, style = th.style(30f))
+            th.TimeText(time, th.style(30f))
             if (th.showDate) BasicText(date, style = th.dateStyle())
         }
     }
@@ -499,8 +548,8 @@ private fun WordsClock(th: Th, now: Long, date: String) {
         else -> numberWord(m)
     }
     Column(Modifier.padding(top = th.dp(4f))) {
-        BasicText(numberWord(h), style = th.style(40f).copy(lineHeight = th.sp(42f)))
-        BasicText(minutes, style = th.style(40f, th.accent).copy(lineHeight = th.sp(42f)))
+        th.TimeText(numberWord(h), th.style(40f).copy(lineHeight = th.sp(42f)))
+        th.TimeText(minutes, th.style(40f, th.accent).copy(lineHeight = th.sp(42f)), th.accent)
         if (th.showDate) BasicText(date, Modifier.padding(top = th.dp(6f)), style = th.dateStyle(17f))
     }
 }
@@ -525,7 +574,7 @@ private fun RingsClock(th: Th, now: Long, time: String, date: String) {
         }
         Spacer(Modifier.width(th.dp(16f)))
         Column {
-            BasicText(time, style = th.style(34f))
+            th.TimeText(time, th.style(34f))
             if (th.showDate) BasicText(date, style = th.dateStyle())
         }
     }
@@ -561,7 +610,7 @@ private fun CalendarClock(th: Th, now: Long, time: String) {
 private fun NeonClock(th: Th, time: String, date: String) {
     val glow = Shadow(th.accent.copy(alpha = 0.95f), Offset.Zero, 36f * th.s)
     val mono = FontFamily.Monospace
-    BasicText(time, style = th.style(60f, shadowOn = false, fam = mono).copy(shadow = glow))
+    th.TimeText(time, th.style(60f, shadowOn = false, fam = mono).copy(shadow = glow))
     if (th.showDate) {
         BasicText(
             date.uppercase(Locale.getDefault()),
@@ -573,7 +622,7 @@ private fun NeonClock(th: Th, time: String, date: String) {
 /** Light serif digits, a thin line and the date in spaced capitals. */
 @Composable
 private fun ElegantClock(th: Th, time: String, date: String) {
-    BasicText(time, style = th.style(58f, w = FontWeight.Normal, fam = FontFamily.Serif).copy(letterSpacing = (-0.5).sp))
+    th.TimeText(time, th.style(58f, w = FontWeight.Normal, fam = FontFamily.Serif).copy(letterSpacing = (-0.5).sp))
     if (th.showDate) {
         Box(Modifier.padding(vertical = th.dp(6f)).width(th.dp(56f)).height(1.dp).background(th.accent))
         BasicText(
