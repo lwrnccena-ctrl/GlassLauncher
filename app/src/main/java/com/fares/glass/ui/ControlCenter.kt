@@ -290,6 +290,7 @@ internal fun restFill(clear: Boolean, normal: Float, solid: Boolean = false): Co
  * (the focused tile turns solid white instead).
  */
 internal fun Modifier.glassEdge(clear: Boolean, focus: Float, shape: Shape, solid: Boolean = false): Modifier = if (solid) this else this
+    .tileBackdrop(focus, shape)
     .background(
         Brush.verticalGradient(
             0f to White.copy(alpha = (0.20f * TileGlass.shine).coerceAtMost(1f) * (1f - focus)),
@@ -814,6 +815,7 @@ class ControlCenter(
             3 -> listOf(
                 SetRow("Brightness", if (levels.canSetBrightness) "Left / Right" else "No access", { levels.adjustBrightness(it) }) {},
                 SetRow("Volume", "Left / Right", { levels.adjustVolume(it) }) { levels.toggleMute() },
+                SetRow("Tile glass style", TileGlass.styleName, { TileGlass.toggleStyle(context) }) { TileGlass.toggleStyle(context) },
                 SetRow("Tile glass strength", "${TileGlass.strength}%", { TileGlass.adjust(context, it) }) {},
                 SetRow("Tile glass tint", TileGlass.tintName, { TileGlass.nextTint(context, it) }) { TileGlass.nextTint(context) },
                 SetRow("Screen dim", if (DimOverlay.on) "On" else "Off") { quickDim() },
@@ -1809,6 +1811,13 @@ class ControlCenter(
 
     @Composable
     fun Panel(backdrop: Backdrop, wallpaperName: String, reveal: CcReveal, modifier: Modifier) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalTileBackdrop provides backdrop) {
+            PanelBody(backdrop, wallpaperName, reveal, modifier)
+        }
+    }
+
+    @Composable
+    private fun PanelBody(backdrop: Backdrop, wallpaperName: String, reveal: CcReveal, modifier: Modifier) {
         val host = remember { CornerHost() }
         previewBackdrop = backdrop
         CompositionLocalProvider(LocalClear provides true) {

@@ -1,6 +1,9 @@
-# Glass 2.26.0
+# Glass 2.27.0
 
 ## New in this version
+- Control Center tiles show the wallpaper through them, as Liquid or Frosted glass.
+
+## New in 2.26.0
 - Liquid glass tiles in Control Center, music and sound output, with strength and tint under Display & sound.
 
 ## New in 2.25.0

@@ -3,6 +3,7 @@ package com.fares.glass.ui
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
@@ -27,11 +28,21 @@ object TileGlass {
             ?: Color.White.copy(alpha = alpha)
     }
 
+    /** Liquid: a clearer, slightly magnified wallpaper. Frosted: a heavy, milky blur. */
+    var frosted by mutableStateOf(false); private set
+    val styleName get() = if (frosted) "Frosted" else "Liquid"
+
+    fun toggleStyle(c: Context) {
+        frosted = !frosted
+        prefs(c).edit().putBoolean("frosted", frosted).apply()
+    }
+
     private fun prefs(c: Context) = c.getSharedPreferences("tile_glass", Context.MODE_PRIVATE)
 
     fun load(c: Context) {
         strength = prefs(c).getInt("strength", 50).coerceIn(0, 100)
         tint = prefs(c).getInt("tint", 0).coerceIn(0, tints.lastIndex)
+        frosted = prefs(c).getBoolean("frosted", false)
     }
 
     fun adjust(c: Context, dx: Int) {
