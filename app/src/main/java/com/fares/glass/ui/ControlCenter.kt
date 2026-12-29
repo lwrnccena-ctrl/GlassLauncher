@@ -840,6 +840,7 @@ class ControlCenter(
             )
             3 -> listOf(
                 SetRow("For you (TMDB key)", if (ForYou.hasKey) "On" else "Off") { ForYou.editKey(context) },
+                SetRow("App picker apps", "Choose") { AppPicker.chooseApps(context) },
                 SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
                 SetRow("Recommended", if (MediaRows.recommendOn) "On" else "Off") { MediaRows.toggle(context, true) },
                 SetRow("Cards per row", "${MediaRows.count}") { MediaRows.nextCount(context) },

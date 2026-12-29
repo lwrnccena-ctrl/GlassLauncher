@@ -61,18 +61,30 @@ object AppPicker {
     var anchor: (() -> Rect?)? = null
     private var from by mutableStateOf(Rect.Zero)
 
+    private fun prefs(c: Context) = c.getSharedPreferences("app_picker", Context.MODE_PRIVATE)
+
+    /** Every app that can be opened, except Glass itself. */
+    private fun launchable(c: Context) = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+        .flatMap { c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
+        .distinctBy { it.activityInfo.packageName }
+        .filter { it.activityInfo.packageName != c.packageName }
+
+    private fun rankOf(pkg: String, label: String) =
+        known.indexOfFirst { pkg.lowercase().contains(it) || label.lowercase() == it }
+
     /** Finds the installed apps and their icons. Call it off the main thread. */
     fun refresh(c: Context) {
         val pm = c.packageManager
-        val found = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
-            .flatMap { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
-            .distinctBy { it.activityInfo.packageName }
+        val added = prefs(c).getStringSet("added", emptySet()).orEmpty()
+        val removed = prefs(c).getStringSet("removed", emptySet()).orEmpty()
+        val found = launchable(c)
             .mapNotNull { info ->
                 val pkg = info.activityInfo.packageName
-                if (pkg == c.packageName) return@mapNotNull null
                 val label = info.loadLabel(pm).toString()
-                val rank = known.indexOfFirst { pkg.lowercase().contains(it) || label.lowercase() == it }
-                if (rank < 0) return@mapNotNull null
+                var rank = rankOf(pkg, label)
+                if (pkg in removed || (rank < 0 && pkg !in added)) return@mapNotNull null
+                // Apps the user added come after the streaming apps.
+                if (rank < 0) rank = known.size
                 val icon = runCatching {
                     val drawable = info.loadIcon(pm)
                     val bitmap = android.graphics.Bitmap.createBitmap(72, 72, android.graphics.Bitmap.Config.ARGB_8888)
@@ -83,8 +95,40 @@ object AppPicker {
                 }.getOrNull()
                 rank to Service(label, pkg, icon)
             }
-            .sortedBy { it.first }.map { it.second }
+            .sortedWith(compareBy({ it.first }, { it.second.name.lowercase() })).map { it.second }
         Handler(Looper.getMainLooper()).post { services = found }
+    }
+
+    /** The settings dialog: tick the apps the picker should list. */
+    fun chooseApps(c: Context) {
+        val app = c.applicationContext
+        Thread {
+            val pm = app.packageManager
+            val all = launchable(app)
+                .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                .sortedBy { it.second.lowercase() }
+            Handler(Looper.getMainLooper()).post { showChooser(c, all) }
+        }.start()
+    }
+
+    private fun showChooser(c: Context, all: List<Pair<String, String>>) {
+        val added = prefs(c).getStringSet("added", emptySet()).orEmpty()
+        val removed = prefs(c).getStringSet("removed", emptySet()).orEmpty()
+        val streaming = all.map { rankOf(it.first, it.second) >= 0 }
+        val on = BooleanArray(all.size) { all[it].first !in removed && (streaming[it] || all[it].first in added) }
+        android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("App picker apps")
+            .setMultiChoiceItems(all.map { it.second }.toTypedArray(), on) { _, i, value -> on[i] = value }
+            .setPositiveButton("Save") { _, _ ->
+                prefs(c).edit()
+                    .putStringSet("added", all.indices.filter { on[it] && !streaming[it] }.map { all[it].first }.toSet())
+                    .putStringSet("removed", all.indices.filter { !on[it] && streaming[it] }.map { all[it].first }.toSet())
+                    .apply()
+                val app = c.applicationContext
+                Thread { runCatching { refresh(app) } }.start()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     fun show(c: Context, picked: MediaRows.Card) {
@@ -231,7 +275,7 @@ object AppPicker {
                 Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Color(0x33000000)))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (list.isEmpty()) {
-                    BasicText("No streaming apps found", Modifier.align(Alignment.Center), style = style(14))
+                    BasicText("No apps chosen", Modifier.align(Alignment.Center), style = style(14))
                 } else Box(Modifier.fillMaxSize().clipToBounds()) {
                     list.forEachIndexed { i, service ->
                         Row(
