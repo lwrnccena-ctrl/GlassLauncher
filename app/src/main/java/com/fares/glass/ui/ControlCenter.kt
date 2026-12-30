@@ -652,7 +652,11 @@ class ControlCenter(
         }
     }
 
-    val typing get() = passwordFor != null || pairStep != 0
+    val typing get() = passwordFor != null || pairStep != 0 || searchTyping
+
+    /** The letters are going into the Settings search box. */
+    private var searchTyping by mutableStateOf(false)
+    private var searchText by mutableStateOf("")
 
     /** Round shortcuts: sections this TV really lets Glass open (up to 4), plus "All settings". */
     private val shortcuts: List<Section> by lazy {
@@ -762,6 +766,7 @@ class ControlCenter(
     }
 
     fun close() {
+        searchTyping = false
         updatePage = false
         leaveLog()
         fromSettings = false
@@ -921,29 +926,67 @@ class ControlCenter(
     }
 
     private fun openSearch() {
-        val input = android.widget.EditText(context).apply {
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-            setSingleLine()
-            hint = "Setting name"
+        searchText = if (group == SEARCH_GROUP) query else ""
+        searchTyping = true
+    }
+
+    private fun submitSearch() {
+        searchTyping = false
+        val text = searchText.trim()
+        if (text.isEmpty()) return
+        query = text
+        group = SEARCH_GROUP
+        groupRow = 0
+    }
+
+    /** The white search box at the top of Settings. What is typed shows inside it. */
+    @Composable
+    private fun SearchBox(focused: Boolean, shown: String) {
+        val f = focusAmount(focused)
+        val shape = RoundedCornerShape(14.dp)
+        val gray = Color(0xFF8E8E93)
+        val field = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(searchTyping) {
+            if (searchTyping && focused) {
+                field.requestFocus()
+                keyboard?.show()
+            }
         }
-        fun search() {
-            val text = input.text.toString().trim()
-            if (text.isEmpty()) return
-            query = text
-            group = SEARCH_GROUP
-            groupRow = 0
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
+                .background(White, shape)
+                .border(2.dp, WifiBlue.copy(alpha = f.coerceIn(0f, 1f)), shape)
+                .pointerInput(Unit) { detectTapGestures { openSearch() } }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                val text = if (searchTyping) searchText else shown
+                if (text.isEmpty()) BasicText("Search", style = txt(gray, 15.sp, FontWeight.Medium))
+                if (searchTyping && focused) {
+                    BasicTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it },
+                        singleLine = true,
+                        textStyle = txt(Ink, 15.sp, FontWeight.Medium),
+                        cursorBrush = SolidColor(WifiBlue),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            keyboard?.hide()
+                            submitSearch()
+                        }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(field),
+                    )
+                } else if (text.isNotEmpty()) {
+                    BasicText(text, style = txt(Ink, 15.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Icon(Icons.Rounded.Search, gray, 20)
         }
-        runCatching {
-            val dialog = android.app.AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Search settings")
-                .setView(input)
-                .setPositiveButton("Search") { _, _ -> search() }
-                .setNegativeButton("Cancel", null)
-                .create()
-            input.setOnEditorActionListener { _, _, _ -> search(); dialog.dismiss(); true }
-            dialog.show()
-        }.onFailure { toast("Can\u2019t open the keyboard here") }
     }
 
     private fun openAdbSetup() {
@@ -1798,6 +1841,7 @@ class ControlCenter(
     }
 
     fun cancelPassword() {
+        searchTyping = false
         passwordFor = null
         password = ""
         pairStep = 0
@@ -2726,13 +2770,22 @@ class ControlCenter(
                             ) {
                                 val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, WifiBlue, Orange, Purple)
                                 if (g < 0) {
-                                    CategoryRow(Purple, "Search settings", "OK to type", frontRow < 0, false)
+                                    SearchBox(frontRow < 0, "")
                                     groupNames.take(FRONT_GROUPS).forEachIndexed { i, name ->
                                         CategoryRow(tints[i], name, groupHints[i], frontRow == i, false)
                                     }
                                 } else {
                                     groupRows(g).forEachIndexed { i, r ->
-                                        CategoryRow(tints[g], r.title, r.status, groupRow == i, false)
+                                        if (g == SEARCH_GROUP && i == 0) SearchBox(groupRow == 0, query)
+                                        else CategoryRow(
+                                            tints[g], r.title, r.status, groupRow == i, false,
+                                            // These two say On but do not flip anything: they open a page or a dialog.
+                                            switch = g != 7 && r.title != "For you (TMDB key)",
+                                        )
+                                    }
+                                    if (g == SEARCH_GROUP && groupRows(g).size == 1) {
+                                        BasicText("No settings found", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                            style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.Medium))
                                     }
                                 }
                             }
@@ -2777,7 +2830,7 @@ class ControlCenter(
     }
 
     @Composable
-    private fun CategoryRow(color: Color, title: String, status: String, focused: Boolean, active: Boolean) {
+    private fun CategoryRow(color: Color, title: String, status: String, focused: Boolean, active: Boolean, switch: Boolean = false) {
         val clear = LocalClear.current
         val f = focusAmount(focused)
         val fg = lerp(White, Ink, f)
@@ -2794,8 +2847,10 @@ class ControlCenter(
         ) {
             BasicText(title, Modifier.weight(1f), style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.width(8.dp))
-            BasicText(status, Modifier.widthIn(max = 130.dp), style = txt(fg.copy(alpha = 0.55f), 12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText("  \u203A", style = txt(fg.copy(alpha = 0.55f), 16.sp, FontWeight.Medium))
+            if (switch && (status == "On" || status == "Off")) Switch(status == "On") else {
+                BasicText(status, Modifier.widthIn(max = 130.dp), style = txt(fg.copy(alpha = 0.55f), 12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText("  \u203A", style = txt(fg.copy(alpha = 0.55f), 16.sp, FontWeight.Medium))
+            }
         }
     }
 
@@ -3126,7 +3181,9 @@ class ControlCenter(
             }
             Column {
                 BasicText(w.title, style = txt(fg, 15.sp, FontWeight.SemiBold), maxLines = 1)
-                BasicText(w.note ?: if (w.on) "On" else "Off", style = txt(fg.copy(alpha = 0.6f), 12.sp, FontWeight.Medium), maxLines = 1)
+                val note = w.note
+                if (note == null) Switch(w.on)
+                else BasicText(note, style = txt(fg.copy(alpha = 0.6f), 12.sp, FontWeight.Medium), maxLines = 1)
             }
         }
     }
@@ -3248,7 +3305,8 @@ class ControlCenter(
                     Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0f, 1f)).background(fg, RoundedCornerShape(3.dp)))
                 }
             }
-            BasicText(value, style = txt(fg.copy(alpha = 0.7f), 13.sp, FontWeight.Medium), maxLines = 1)
+            if (value == "On" || value == "Off") Switch(value == "On")
+            else BasicText(value, style = txt(fg.copy(alpha = 0.7f), 13.sp, FontWeight.Medium), maxLines = 1)
         }
     }
 

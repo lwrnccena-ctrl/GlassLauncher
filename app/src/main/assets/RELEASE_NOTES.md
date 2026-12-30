@@ -1,6 +1,10 @@
-# Glass 2.47.0
+# Glass 2.48.0
 
 ## New in this version
+- Settings has a white search box that you type straight into.
+- On and off settings are now switches.
+
+## New in 2.47.0
 - A Clear glass style under Tile glass style: the wallpaper shows straight through, with no blur.
 
 ## New in 2.46.0

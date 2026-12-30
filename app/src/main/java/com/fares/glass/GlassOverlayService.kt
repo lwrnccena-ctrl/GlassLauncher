@@ -271,6 +271,8 @@ class GlassOverlayService : AccessibilityService() {
                     }
                 }
                 cc.PasswordLayer(backdrop) { root.requestFocus() }
+                // Typing in the search box finished: the remote drives the panel again.
+                androidx.compose.runtime.LaunchedEffect(cc.typing) { if (!cc.typing) root.requestFocus() }
             }
         }
     }
