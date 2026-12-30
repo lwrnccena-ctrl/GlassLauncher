@@ -1,6 +1,12 @@
 package com.fares.glass
 
 import android.app.Activity
+import android.view.View
+import android.graphics.drawable.StateListDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Typeface
+import android.content.res.ColorStateList
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -30,21 +36,16 @@ class GetAppActivity : Activity() {
     private var code = ""
     private var busy = false
     private lateinit var box: LinearLayout
+    private lateinit var heading: TextView
+    private lateinit var about: TextView
 
     private val apk by lazy { File(File(cacheDir, "updates").apply { mkdirs() }, "get-app.apk") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(32), dp(24), dp(32), dp(24))
-        }
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.rgb(16, 19, 28))
-            isFillViewport = true
-            addView(box)
-        })
+        // A TV launcher: this screen is always landscape.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        setContentView(settingsLayout())
         // A finished download is still there if Android restarted the screen.
         if (apk.exists() && info() != null) ready() else enterCode()
     }
@@ -78,23 +79,20 @@ class GetAppActivity : Activity() {
     private fun enterCode() {
         apk.delete()
         screen("Get app", "Enter a download code")
-        val shown = text(code.ifEmpty { "-" }, 30)
-        val pad = GridLayout(this).apply { columnCount = 3 }
+        val shown = text(code.ifEmpty { "\u2013" }, 28)
+        val pad = GridLayout(this).apply { columnCount = 3; clipChildren = false; clipToPadding = false }
         var first: Button? = null
         for (key in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "Clear", "0", "Go")) {
-            val b = Button(this).apply {
-                text = key
-                minimumWidth = dp(88)
-                setOnClickListener {
-                    if (key == "Go") {
-                        if (code.isNotEmpty()) find(code)
-                    } else {
-                        code = if (key == "Clear") "" else (code + key).take(10)
-                        shown.text = code.ifEmpty { "-" }
-                    }
+            val b = pill(key) {
+                if (key == "Go") {
+                    if (code.isNotEmpty()) find(code)
+                } else {
+                    code = if (key == "Clear") "" else (code + key).take(10)
+                    shown.text = code.ifEmpty { "\u2013" }
                 }
             }
-            pad.addView(b)
+            b.gravity = Gravity.CENTER
+            pad.addView(b, GridLayout.LayoutParams().apply { width = dp(104); height = dp(46); setMargins(dp(4), dp(4), dp(4), dp(4)) })
             if (first == null) first = b
         }
         box.addView(pad, wrap())
@@ -111,7 +109,9 @@ class GetAppActivity : Activity() {
             setText("https://")
             setSelection(text.length)
         }
-        box.addView(input, LinearLayout.LayoutParams(dp(420), LinearLayout.LayoutParams.WRAP_CONTENT))
+        input.background = fill(0x14FFFFFF)
+        input.setPadding(dp(16), dp(12), dp(16), dp(12))
+        box.addView(input, row())
         button("Go") {
             val link = input.text.toString().trim()
             if (link.startsWith("http://") || link.startsWith("https://")) confirm(link)
@@ -199,7 +199,8 @@ class GetAppActivity : Activity() {
         busy = true
         screen("Downloading", link)
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        box.addView(bar, LinearLayout.LayoutParams(dp(420), LinearLayout.LayoutParams.WRAP_CONTENT))
+        bar.progressTintList = ColorStateList.valueOf(Color.WHITE)
+        box.addView(bar, row())
         val status = text("Starting\u2026", 14)
         button("Cancel") { job++; busy = false; enterCode() }.requestFocus()
         thread {
@@ -271,25 +272,93 @@ class GetAppActivity : Activity() {
 
     private fun wrap() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
-    private fun screen(title: String, detail: String) {
-        box.removeAllViews()
-        text(title, 24)
-        text(detail, 14)
+    /** The same arrangement as Settings: title on top, picture and explanation left, rows on the right. */
+    private fun settingsLayout(): View {
+        heading = label(28, Color.WHITE, true).apply { gravity = Gravity.CENTER }
+        about = label(14, 0xA6FFFFFF.toInt(), false).apply { gravity = Gravity.CENTER; maxWidth = dp(280); maxLines = 8 }
+        val icon = label(84, Color.WHITE, true).apply {
+            text = "\u2193"
+            gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF0A84FF.toInt(), 0xFF5E5CE6.toInt()))
+                .apply { cornerRadius = dp(36).toFloat() }
+        }
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(icon, LinearLayout.LayoutParams(dp(150), dp(150)))
+            addView(about, wrap().apply { topMargin = dp(16) })
+        }
+        box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        val right = ScrollView(this).apply { isFillViewport = true; addView(box) }
+        val columns = LinearLayout(this).apply {
+            addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(32) })
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF2C2C2E.toInt(), 0xFF161618.toInt()))
+            setPadding(dp(40), dp(20), dp(40), dp(20))
+            addView(heading, row())
+            addView(columns, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(16) })
+        }
     }
 
-    private fun text(value: String, size: Int) = TextView(this).apply {
-        text = value
+    private fun screen(title: String, detail: String) {
+        box.removeAllViews()
+        heading.text = title
+        about.text = detail
+    }
+
+    private fun label(size: Int, color: Int, bold: Boolean) = TextView(this).apply {
         textSize = size.toFloat()
-        setTextColor(Color.WHITE)
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun text(value: String, size: Int) = label(size, Color.WHITE, false).apply {
+        text = value
         gravity = Gravity.CENTER
         setPadding(0, dp(6), 0, dp(6))
-    }.also { box.addView(it, wrap()) }
+    }.also { box.addView(it, row()) }
 
-    private fun button(label: String, run: () -> Unit) = Button(this).apply {
-        text = label
-        minimumWidth = dp(220)
+    private fun fill(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(12).toFloat() }
+
+    /** A Settings row: faint glass, turning white with dark text and growing a little when focused. */
+    private fun pill(title: String, run: () -> Unit) = Button(this).apply {
+        text = title
+        isAllCaps = false
+        textSize = 14f
+        setTypeface(typeface, Typeface.BOLD)
+        stateListAnimator = null
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), fill(0xF2FFFFFF.toInt()))
+            addState(intArrayOf(android.R.attr.state_pressed), fill(0xF2FFFFFF.toInt()))
+            addState(intArrayOf(), fill(0x14FFFFFF))
+        }
+        setTextColor(ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_pressed), intArrayOf()),
+            intArrayOf(0xFF111114.toInt(), 0xFF111114.toInt(), Color.WHITE),
+        ))
+        setOnFocusChangeListener { v, on ->
+            v.animate().scaleX(if (on) 1.03f else 1f).scaleY(if (on) 1.03f else 1f).setDuration(150).start()
+        }
         setOnClickListener { run() }
-    }.also { box.addView(it, wrap()) }
+    }
+
+    private fun button(title: String, run: () -> Unit) = pill("$title  \u203A", run).also {
+        it.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        it.setPadding(dp(16), 0, dp(16), 0)
+        box.addView(it, row().apply { height = dp(46); topMargin = dp(8) })
+    }
+
+    private fun row() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 }
