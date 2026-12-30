@@ -1,6 +1,9 @@
-# Glass 2.51.0
+# Glass 2.52.0
 
 ## New in this version
+- A Wallpaper blur switch for Control Center and the long-press menu.
+
+## New in 2.51.0
 - Sound output: choosing another device now disconnects the one in use.
 
 ## New in 2.50.0

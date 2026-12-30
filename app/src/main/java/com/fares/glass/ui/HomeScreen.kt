@@ -374,7 +374,8 @@ fun HomeScreen(
     // the widgets page opens, blurred once with Glass's own Blur, and faded in on top.
     val sceneLayer = rememberGraphicsLayer()
     var frozen by remember { mutableStateOf<ImageBitmap?>(null) }
-    val blurWanted = Recents.open || state.mode == Mode.Control || widgetsOpen || state.mode == Mode.Menu
+    val popupBlur = TileGlass.wallpaperBlur
+    val blurWanted = Recents.open || widgetsOpen || (popupBlur && (state.mode == Mode.Control || state.mode == Mode.Menu))
     val frozenAlpha by animateFloatAsState(
         if (blurWanted && frozen != null) 1f else 0f, tween(if (Recents.hidden) 0 else 300), label = "frozen",
     )
@@ -448,7 +449,7 @@ fun HomeScreen(
     val slideOn = ClockSettings.drawerAnim == 0
     // Long press on an app (the Move / Hide / App info menu) blurs the background like the grid and the Control Center do.
     // The lyrics on the TV follow the same value, so they blur with it.
-    val inGrid = row > 0 || state.mode == Mode.Control || state.mode == Mode.Menu
+    val inGrid = row > 0 || (popupBlur && (state.mode == Mode.Control || state.mode == Mode.Menu))
     // The background blurs quickly while the Control Center opens, so the panel grows over an already soft wallpaper.
     val blurMs = when {
         state.mode == Mode.Control -> 320
@@ -1350,8 +1351,8 @@ fun HomeScreen(
                         // in the middle of the slide and gone when the slide is finished.
                         val mix = maxOf(
                             recentsMix,
-                            menuMix,
-                            (ccAnim.value * 1.6f).coerceAtMost(1f),
+                            if (popupBlur) menuMix else 0f,
+                            if (popupBlur) (ccAnim.value * 1.6f).coerceAtMost(1f) else 0f,
                             WidgetsMotion.blurMix(widgetsAnim.value),
                         )
                         val px = 24.dp.toPx() * mix

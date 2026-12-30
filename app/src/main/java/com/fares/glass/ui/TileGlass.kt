@@ -44,6 +44,14 @@ object TileGlass {
     /** Solid panels instead of glass, for devices that can't keep up with it. */
     var reduce by mutableStateOf(false); private set
 
+    /** Blur the wallpaper behind the Control Center and the long-press menu. Browsing apps and cards always blurs. */
+    var wallpaperBlur by mutableStateOf(true); private set
+
+    fun toggleWallpaperBlur(c: Context) {
+        wallpaperBlur = !wallpaperBlur
+        prefs(c).edit().putBoolean("wallpaperBlur", wallpaperBlur).apply()
+    }
+
     fun toggleReduce(c: Context) {
         reduce = !reduce
         prefs(c).edit().putBoolean("reduce", reduce).apply()
@@ -62,6 +70,7 @@ object TileGlass {
         // Before there were three styles this was an on/off "frosted" setting.
         style = prefs(c).getInt("style", if (prefs(c).getBoolean("frosted", false)) 1 else 0).coerceIn(0, styles.lastIndex)
         reduce = prefs(c).getBoolean("reduce", false)
+        wallpaperBlur = prefs(c).getBoolean("wallpaperBlur", true)
     }
 
     fun adjust(c: Context, dx: Int) {

@@ -842,6 +842,7 @@ class ControlCenter(
                 SetRow("Tile glass style", TileGlass.styleName, { TileGlass.toggleStyle(context, it) }) { TileGlass.toggleStyle(context) },
                 SetRow("Tile glass strength", "${TileGlass.strength}%", { TileGlass.adjust(context, it) }) {},
                 SetRow("Tile glass tint", TileGlass.tintName, { TileGlass.nextTint(context, it) }) { TileGlass.nextTint(context) },
+                SetRow("Wallpaper blur", if (TileGlass.wallpaperBlur) "On" else "Off", { TileGlass.toggleWallpaperBlur(context) }) { TileGlass.toggleWallpaperBlur(context) },
                 SetRow("Reduce transparency", if (TileGlass.reduce) "On" else "Off", { TileGlass.toggleReduce(context) }) { TileGlass.toggleReduce(context) },
             )
             2 -> listOf(
