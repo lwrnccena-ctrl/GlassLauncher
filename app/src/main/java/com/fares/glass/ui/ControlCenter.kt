@@ -161,6 +161,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -237,46 +238,22 @@ val PanelEnd = 24.dp
 /** "Check for update" looks at the latest release of this GitHub repository. Change it if you move the project. */
 private const val UPDATE_REPO = "lwrnccena-ctrl/GlassLauncher"
 
-// ---- Open / close animation: the panel and its tiles grow out of the top-right corner ----
+// ---- Open / close animation: the whole Control Center grows out of the top-right corner as one block ----
 
-/** Opening takes this long in total (panel + the last tile to arrive). Closing is much faster. */
-const val CcOpenMs = 720
+/** Opening: the block grows just past full size, then settles back. Closing is faster, without the bounce. */
+private const val OpenGrowMs = 340
+private const val OpenSettleMs = 220
+const val CcOpenMs = OpenGrowMs + OpenSettleMs
 const val CcCloseMs = 260
 
-private const val PanelDelayMs = 30f
-private const val PanelGrowMs = 460f
-private const val PanelFadeDelayMs = 40f
-private const val PanelFadeMs = 240f
-private const val TileDelayMs = 60f
-private const val TileStaggerMs = 26f
-private const val TileGrowMs = 420f
-private const val TileFadeMs = 220f
-private const val StartScale = 0.15f
-private const val PanelStartScale = 0.3f
-
-/** Slight settle at the end, like the second preview. */
-private val GrowEase = CubicBezierEasing(0.2f, 0.85f, 0.25f, 1.12f)
-private val PanelEase = CubicBezierEasing(0.2f, 0.85f, 0.25f, 1.08f)
-private val FadeEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+private const val StartScale = 0.2f
+private const val Overshoot = 0.01f
 
 /**
  * Progress of the open / close animation: 0 -> 1 when opening, 1 -> 0 when closing.
  * It is read only while drawing, so the animation never recomposes the screen.
  */
 class CcReveal(val progress: () -> Float, val opening: () -> Boolean)
-
-/** Local progress (0..1, eased) of one piece of the timeline. [t] is the overall progress. */
-private fun stage(t: Float, delayMs: Float, durMs: Float, ease: Easing): Float =
-    ease.transform(((t * CcOpenMs - delayMs) / durMs).coerceIn(0f, 1f))
-
-/** The content area of the panel: the top-right corner of this box is the point everything grows out of. */
-private class CornerHost {
-    var coords by mutableStateOf<LayoutCoordinates?>(null)
-}
-
-private class OwnCoords {
-    var value by mutableStateOf<LayoutCoordinates?>(null)
-}
 
 /**
  * True when there is no blurred wallpaper behind the Control Center (for example the Top Shelf
@@ -333,41 +310,56 @@ private fun TextStyle.shade(on: Boolean): TextStyle =
     if (on) copy(shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 1f), 4f)) else this
 
 /**
- * Makes this element grow out of the panel's top-right corner (scale + fade), later for elements
- * that are farther along [order]. Only scale and alpha are animated, so it stays smooth on a TV.
+ * Draws everything inside as one block that comes out of the panel's top-right corner. On the way the
+ * lower left is pulled in; it flattens as the block arrives. Only drawing changes, never the layout.
  */
-@Composable
-private fun Modifier.revealFromCorner(host: CornerHost, reveal: CcReveal, order: Int): Modifier {
-    val own = remember { OwnCoords() }
-    return this
-        // This sits outside the graphicsLayer below, so its position ignores the animation.
-        .onGloballyPositioned { own.value = it }
-        .graphicsLayer {
-            val t = reveal.progress()
-            val scale: Float
-            val fade: Float
-            if (reveal.opening()) {
-                val delay = TileDelayMs + order * TileStaggerMs
-                scale = StartScale + (1f - StartScale) * stage(t, delay, TileGrowMs, GrowEase)
-                fade = stage(t, delay, TileFadeMs, FadeEase)
-            } else {
-                scale = StartScale + (1f - StartScale) * FastOutSlowInEasing.transform(t.coerceIn(0f, 1f))
-                fade = t
-            }
-            // Pivot = the panel's top-right corner, expressed in this element's own size.
-            val h = host.coords
-            val c = own.value
-            if (h != null && c != null && h.isAttached && c.isAttached && c.size.width > 0 && c.size.height > 0) {
-                val p = h.localPositionOf(c, Offset.Zero)
-                transformOrigin = TransformOrigin(
-                    (h.size.width - p.x) / c.size.width,
-                    -p.y / c.size.height,
-                )
-            }
-            scaleX = scale
-            scaleY = scale
-            alpha = fade.coerceIn(0f, 1f)
+private fun Modifier.openFromCorner(reveal: CcReveal): Modifier {
+    val matrix = android.graphics.Matrix()
+    val from = FloatArray(8)
+    val to = FloatArray(8)
+    // The block's corners, clockwise from the top left, as fractions of its size: flat, and on the way.
+    val flat = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+    val bent = floatArrayOf(0f, 0.04f, 1f, 0f, 0.96f, 0.96f, 0.39f, 1f)
+    return drawWithContent {
+        val t = reveal.progress().coerceIn(0f, 1f)
+        val opening = reveal.opening()
+        if (t >= 1f) {
+            drawContent()
+            return@drawWithContent
         }
+        val ms = t * CcOpenMs
+        val x = if (opening) (ms / OpenGrowMs).coerceAtMost(1f) else t
+        val peak = if (opening) 1f + Overshoot else 1f
+        val scale = if (opening && ms > OpenGrowMs) {
+            val y = ((ms - OpenGrowMs) / OpenSettleMs).coerceIn(0f, 1f)
+            peak - Overshoot * (0.5f - 0.5f * kotlin.math.cos(Math.PI.toFloat() * y))
+        } else {
+            StartScale + (peak - StartScale) * (1f - Math.pow(1.0 - x, 2.4).toFloat())
+        }
+        val v = ((x - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        val bend = 1f - v * v * (3f - 2f * v)
+
+        // The main panel sits at the top right of this box, inside 8 dp of padding.
+        val w = (PanelWidth + 28.dp).toPx()
+        val h = (PanelHeight - 16.dp).toPx()
+        val top = 8.dp.toPx()
+        val left = size.width - 8.dp.toPx() - w
+        for (i in 0 until 8 step 2) {
+            val px = flat[i] + (bent[i] - flat[i]) * bend
+            val py = flat[i + 1] + (bent[i + 1] - flat[i + 1]) * bend
+            from[i] = left + flat[i] * w
+            from[i + 1] = top + flat[i + 1] * h
+            // Scaled around the top-right corner.
+            to[i] = left + w + (px * w - w) * scale
+            to[i + 1] = top + py * h * scale
+        }
+        matrix.setPolyToPoly(from, 0, to, 0, 4)
+        val canvas = drawContext.canvas.nativeCanvas
+        val saved = canvas.save()
+        canvas.concat(matrix)
+        drawContent()
+        canvas.restoreToCount(saved)
+    }
 }
 
 private val Ink = Color(0xFF111114)
@@ -1986,8 +1978,7 @@ class ControlCenter(
      *
      * Each page is laid out at its final size and pinned to the top-right corner, so tiles are never
      * squeezed or clipped when the page changes (for example Glass settings -> Personalization).
-     * [reveal] drives the open / close animation: the tiles grow out of the top-right corner one after
-     * another (see revealFromCorner); here the whole thing only fades in and out.
+     * [reveal] drives the open / close animation: the whole panel moves as one block (see openFromCorner).
      */
     private var previewBackdrop: Backdrop? = null
 
@@ -2000,17 +1991,13 @@ class ControlCenter(
 
     @Composable
     private fun PanelBody(backdrop: Backdrop, wallpaperName: String, reveal: CcReveal, modifier: Modifier) {
-        val host = remember { CornerHost() }
         previewBackdrop = backdrop
         CompositionLocalProvider(LocalClear provides true) {
             Box(
                 modifier
                     .size(PersonalWidth, maxOf(PanelHeight, PersonalHeight))
-                    .graphicsLayer {
-                        val t = reveal.progress()
-                        val fade = if (reveal.opening()) stage(t, PanelFadeDelayMs, PanelFadeMs, FadeEase) else t
-                        alpha = fade.coerceIn(0f, 1f)
-                    },
+                    .openFromCorner(reveal)
+                    .graphicsLayer { alpha = (reveal.progress() * 2f).coerceIn(0f, 1f) },
             ) {
                 val growing = (page == CcPage.Wifi || page == CcPage.Bluetooth) && !fromSettings
                 if (growing) morphPage = page
@@ -2033,7 +2020,6 @@ class ControlCenter(
                         Modifier.align(Alignment.TopEnd)
                             .padding(top = (wifiTop - 6.dp).coerceAtLeast(0.dp), end = PanelWidth + 46.dp)
                             .width(196.dp).height(PanelHeight - 80.dp)
-                            .revealFromCorner(host, reveal, 2),
                     )
                 }
                 AnimatedContent(
@@ -2053,8 +2039,7 @@ class ControlCenter(
                         Box(
                             Modifier
                                 .requiredSize(pageW, pageH)
-                                .padding(8.dp)
-                                .onGloballyPositioned { host.coords = it },
+                                .padding(8.dp),
                         ) {
                             when (p) {
                                 CcPage.Main -> {
@@ -2080,7 +2065,7 @@ class ControlCenter(
                                                 when (tab) {
                                                     1 -> CcMusicPage()
                                                     2 -> CcOutputPage()
-                                                    else -> MainPage(host, reveal)
+                                                    else -> MainPage()
                                                 }
                                             }
                                         }
@@ -2129,14 +2114,14 @@ class ControlCenter(
     }
 
     @Composable
-    private fun MainPage(host: CornerHost, reveal: CcReveal) {
+    private fun MainPage() {
         val clear = LocalClear.current
         val (time, date) = rememberClock(rememberNow())
         val t = tiles()
         Column(Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).width((PanelHeight - 16.dp) * (570f / 1016f))) {
             // Clock on the left, round ADB button on the right.
             Row(
-                Modifier.fillMaxWidth().revealFromCorner(host, reveal, 0),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -2159,11 +2144,11 @@ class ControlCenter(
                 Tap({ CcRail.onRail = false; CcRail.tab = 0; index = WIFI }) { ModuleTile(t[0], index == WIFI, Modifier.weight(1f)
                     .onGloballyPositioned { wifiRect = it.boundsInRoot() }
                     .graphicsLayer { alpha = 1f }
-                    .revealFromCorner(host, reveal, 2)) }
+                    ) }
                 Tap({ CcRail.onRail = false; CcRail.tab = 0; index = BLUETOOTH }) { ModuleTile(t[1], index == BLUETOOTH, Modifier.weight(1f)
                     .onGloballyPositioned { btRect = it.boundsInRoot() }
                     .graphicsLayer { alpha = 1f }
-                    .revealFromCorner(host, reveal, 1)) }
+                    ) }
             }
             Spacer(Modifier.height(8.dp))
 
@@ -2172,10 +2157,10 @@ class ControlCenter(
                 Modifier.fillMaxWidth().height(TileHeight * 2 + 8.dp).onGloballyPositioned { row2Top = it.boundsInRoot().top },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = MIRACAST }) { SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight().revealFromCorner(host, reveal, 4)) }
+                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = MIRACAST }) { SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight()) }
                 // Up / Down change the level, OK on the volume mutes.
                 Row(
-                    Modifier.weight(1f).fillMaxHeight().revealFromCorner(host, reveal, 3),
+                    Modifier.weight(1f).fillMaxHeight(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Tap({ CcRail.onRail = false; CcRail.tab = 0; index = BRIGHTNESS }) { VerticalLevelSlider(
@@ -2192,19 +2177,11 @@ class ControlCenter(
             }
             Spacer(Modifier.height(8.dp))
 
-            // The two rows of round tiles come out from under the tiles above them: nothing of them is drawn
-            // above this line while they grow out of the corner.
-            Column(
-                Modifier.fillMaxWidth().drawWithContent {
-                    val content = this
-                    val spare = 200.dp.toPx()
-                    clipRect(-spare, -6.dp.toPx(), size.width + spare, size.height + spare) { content.drawContent() }
-                },
-            ) {
+            Column(Modifier.fillMaxWidth()) {
             // Row 4: four round, icon-only controls, one under each column.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(IosIcons.Dim, IosIcons.Screenshot, IosIcons.Moon, IosIcons.Power).forEachIndexed { k, icon ->
-                    Box(Modifier.weight(1f).revealFromCorner(host, reveal, 6 + k), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Tap({ CcRail.onRail = false; CcRail.tab = 0; index = DIM + k }) { RoundButton(icon, index == DIM + k, TileHeight, if (k == 0 && DimOverlay.on) Orange else null) }
                     }
                 }
@@ -2212,7 +2189,7 @@ class ControlCenter(
 
             Spacer(Modifier.height(8.dp))
             Row(
-                Modifier.fillMaxWidth().revealFromCorner(host, reveal, 10),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 bottom.forEachIndexed { k, section ->
