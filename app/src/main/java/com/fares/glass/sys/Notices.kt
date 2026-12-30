@@ -1,5 +1,6 @@
 package com.fares.glass.sys
 
+import com.fares.glass.ui.FocusMode
 import android.app.Notification
 import android.content.Context
 import android.graphics.Bitmap
@@ -58,12 +59,20 @@ object Notices {
             log.removeAll { it.id == n.id }
             log.add(0, n)
             // Leaves the list by itself after five minutes. An update to the same id starts over.
-            main.postDelayed({ log.removeAll { it === n } }, LOG_TTL_MS)
+            // In Focus mode it waits in the list until Focus is turned off.
+            if (!FocusMode.on) main.postDelayed({ if (!FocusMode.on) log.removeAll { it === n } }, LOG_TTL_MS)
             while (log.size > 20) log.removeAt(log.size - 1)
-            if (!onTv) return@post
+            if (!onTv || FocusMode.on) return@post
             items.removeAll { it.id == n.id }
             items.add(0, n)
             while (items.size > 6) items.removeAt(items.size - 1)
+        }
+    }
+
+    fun focusChanged(on: Boolean) {
+        main.post {
+            if (on) items.clear()
+            else log.toList().forEach { n -> main.postDelayed({ if (!FocusMode.on) log.removeAll { it === n } }, LOG_TTL_MS) }
         }
     }
 

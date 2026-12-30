@@ -27,8 +27,8 @@ import kotlin.random.Random
 @Composable
 fun LakeShimmer(image: ImageBitmap, rain: Boolean, modifier: Modifier = Modifier) {
     var time by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(FocusMode.on) {
+        while (!FocusMode.on) {
             withFrameNanos { time = (it % 600_000_000_000L) / 1e9f }
             delay(33) // about 20 to 30 frames a second is enough
         }

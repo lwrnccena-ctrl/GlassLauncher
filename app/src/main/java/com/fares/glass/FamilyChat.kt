@@ -1,5 +1,6 @@
 package com.fares.glass
 
+import com.fares.glass.ui.FocusMode
 import android.content.Context
 import java.io.File
 import android.graphics.Bitmap
@@ -317,7 +318,7 @@ object FamilyChat {
                 // history() and the reply box follow one room, the latest one.
                 if (open != null) {
                     open(Message(e.optString("event_id"), name, text, false, voiceOf(e), mediaOf(e)))
-                    FamilyBanner.chime(c)
+                    if (!FocusMode.on) FamilyBanner.chime(c)
                     continue
                 }
                 Notices.post(
@@ -326,6 +327,8 @@ object FamilyChat {
                         text = text, icon = null, postedAt = System.currentTimeMillis(), ttlMs = Notices.SYSTEM_TTL_MS,
                     ),
                 )
+                // Focus mode: the message is kept and listed, but nothing pops up or sounds.
+                if (FocusMode.on) continue
                 // A video's card shows its preview picture, when the phone sent one.
                 val picture = when {
                     isPhoto -> content?.optString("url")

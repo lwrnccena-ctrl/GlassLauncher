@@ -1,5 +1,7 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.layout.positionInRoot
@@ -398,6 +400,9 @@ private const val SLEEP = 8
 private const val SHUTDOWN = 9
 private const val FIRST_BOTTOM = 10
 private const val ADB_BTN = 100
+/** Places of the two switches in the bottom row. */
+private const val FOCUS_SLOT = 2
+private const val MUTE_SLOT = 3
 
 /** The square now playing tile next to the panel (HomeScreen draws it and reads this number). */
 const val CcMediaTile = 101
@@ -468,6 +473,7 @@ class ControlCenter(
     init {
         // Reads the saved verse / music / lyrics switches.
         Features.load(context)
+        FocusMode.load(context)
         DockSettings.load(context)
         ClockSettings.load(context)
         LayoutSettings.load(context)
@@ -664,10 +670,10 @@ class ControlCenter(
             .filter(settings::available).take(4) + Section.All
     }
 
-    /** The round buttons at the bottom. A null entry is the "Glass settings" button, which sits in the middle. */
+    /** The round buttons at the bottom: Display, Glass settings, Focus mode, Mute. */
     private val bottom: List<Section?> by lazy {
-        val base = shortcuts.filter { it != Section.All } // Android settings is at the top now; Devices is left out
-        base.take(1) + listOf<Section?>(null) + base.drop(2).takeLast(2)
+        val first = shortcuts.firstOrNull { it == Section.Display } ?: shortcuts.first()
+        listOf(first, null, null, null)
     }
 
     private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
@@ -1577,7 +1583,11 @@ class ControlCenter(
             ADB_BTN -> open(Section.All)
             else -> {
                 val s = bottom.getOrNull(index - FIRST_BOTTOM)
-                if (s == null) openGlassSettings() else if (s == Section.Accessibility) repo.unhideAll() else open(s)
+                when (index - FIRST_BOTTOM) {
+                    FOCUS_SLOT -> FocusMode.toggle(context)
+                    MUTE_SLOT -> levels.toggleMute()
+                    else -> if (s == null) openGlassSettings() else open(s)
+                }
             }
         }
     }
@@ -2179,6 +2189,15 @@ class ControlCenter(
             }
             Spacer(Modifier.height(8.dp))
 
+            // The two rows of round tiles come out from under the tiles above them: nothing of them is drawn
+            // above this line while they grow out of the corner.
+            Column(
+                Modifier.fillMaxWidth().drawWithContent {
+                    val content = this
+                    val spare = 200.dp.toPx()
+                    clipRect(-spare, -6.dp.toPx(), size.width + spare, size.height + spare) { content.drawContent() }
+                },
+            ) {
             // Row 4: four round, icon-only controls, one under each column.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(IosIcons.Dim, IosIcons.Screenshot, IosIcons.Moon, IosIcons.Power).forEachIndexed { k, icon ->
@@ -2194,24 +2213,38 @@ class ControlCenter(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 bottom.forEachIndexed { k, section ->
+                    val focused = index == FIRST_BOTTOM + k
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Box {
-                            RoundButton(
-                                when (section) {
-                                    null -> IosIcons.Sliders
-                                    Section.Display -> IosIcons.Tv
-                                    Section.Apps -> IosIcons.Grid
-                                    Section.Accessibility -> IosIcons.Eye
-                                    else -> section.icon
-                                },
-                                index == FIRST_BOTTOM + k, TileHeight,
-                            )
-                            if (section == null && updateUrl != null) {
-                                Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                        when (k) {
+                            FOCUS_SLOT -> Box {
+                                FocusRipple(FocusMode.on, Modifier.size(TileHeight))
+                                RoundButton(IosIcons.Moon, focused, TileHeight, press = togglePress(FocusMode.on)) { f ->
+                                    FocusIcon(FocusMode.on, f, Ink)
+                                }
+                            }
+                            MUTE_SLOT -> {
+                                val muted = levels.volume == 0
+                                RoundButton(IosIcons.Speaker, focused, TileHeight, press = togglePress(muted)) { f ->
+                                    MuteIcon(muted, f, Ink)
+                                }
+                            }
+                            else -> Box {
+                                RoundButton(
+                                    when (section) {
+                                        null -> IosIcons.Sliders
+                                        Section.Display -> IosIcons.Tv
+                                        else -> section.icon
+                                    },
+                                    focused, TileHeight,
+                                )
+                                if (section == null && updateUrl != null) {
+                                    Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                                }
                             }
                         }
                     }
                 }
+            }
             }
             Spacer(Modifier.height(6.dp))
             val k = index - FIRST_BOTTOM
@@ -2225,7 +2258,7 @@ class ControlCenter(
                     index == SHUTDOWN -> "Power"
                     k in bottom.indices -> {
                         val s = bottom[k]
-                        if (s == Section.Accessibility) str(R.string.cc_hidden_apps) else if (s == null) (if (updateUrl != null) "Glass settings \u00B7 Update available" else "Glass settings") else str(s.title)
+                        if (k == FOCUS_SLOT) (if (FocusMode.on) "Focus \u00B7 On" else "Focus \u00B7 Off") else if (k == MUTE_SLOT) (if (levels.volume == 0) "Mute \u00B7 On" else "Mute \u00B7 Off") else if (s == null) (if (updateUrl != null) "Glass settings \u00B7 Update available" else "Glass settings") else str(s!!.title)
                     }
                     else -> " "
                 },
@@ -2478,19 +2511,22 @@ class ControlCenter(
     }
 
     @Composable
-    private fun RoundButton(icon: ImageVector, focused: Boolean, diameter: androidx.compose.ui.unit.Dp = 44.dp, accent: Color? = null) {
+    private fun RoundButton(icon: ImageVector, focused: Boolean, diameter: androidx.compose.ui.unit.Dp = 44.dp, accent: Color? = null,
+        press: Float = 1f, custom: (@Composable (Float) -> Unit)? = null,
+    ) {
         val clear = LocalClear.current
         val f = focusAmount(focused)
         Box(
             Modifier
                 .size(diameter)
-                .graphicsLayer { scaleX = 1f + 0.1f * f; scaleY = 1f + 0.1f * f }
+                .graphicsLayer { scaleX = (1f + 0.1f * f) * press; scaleY = (1f + 0.1f * f) * press }
                 .clip(CircleShape)
                 .background(lerp(accent ?: restFill(clear, 0.12f), White.copy(alpha = 0.95f), f))
                 .glassEdge(clear, f, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Image(rememberVectorPainter(icon), null, Modifier.size(if (diameter > 44.dp) 24.dp else 20.dp), colorFilter = ColorFilter.tint(lerp(White, Ink, f)))
+            if (custom != null) custom(f)
+            else Image(rememberVectorPainter(icon), null, Modifier.size(if (diameter > 44.dp) 24.dp else 20.dp), colorFilter = ColorFilter.tint(lerp(White, Ink, f)))
         }
     }
 

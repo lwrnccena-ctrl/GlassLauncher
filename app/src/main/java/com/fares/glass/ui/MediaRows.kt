@@ -191,11 +191,11 @@ object MediaRows {
         off = p.getStringSet("off", emptySet()).orEmpty().toSet()
         channelsOn = p.getBoolean("channels", true)
         val wantChannels = channelsOn && app.getSharedPreferences("iptv", Context.MODE_PRIVATE).getString("url", "").orEmpty().isNotEmpty()
-        val wantContinue = continueOn
-        val wantRecommend = recommendOn
+        val wantContinue = continueOn && !FocusMode.on
+        val wantRecommend = recommendOn && !FocusMode.on
         val max = count
         val skipped = off
-        val wantForYou = app.getSharedPreferences("for_you", Context.MODE_PRIVATE).getString("key", "").orEmpty().isNotEmpty()
+        val wantForYou = !FocusMode.on && app.getSharedPreferences("for_you", Context.MODE_PRIVATE).getString("key", "").orEmpty().isNotEmpty()
         if (!wantContinue && !wantRecommend && !wantChannels && !wantForYou) { rows = emptyList(); row = -1; return }
         io.execute {
             if (wantForYou) runCatching { AppPicker.refresh(app) }

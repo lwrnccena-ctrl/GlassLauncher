@@ -197,7 +197,7 @@ class VideoWallpaperView @JvmOverloads constructor(
                     setMediaItems(listOf(item, item))
                     repeatMode = Player.REPEAT_MODE_ALL
                 }
-                playWhenReady = i == 0 && windowVisibility == View.VISIBLE
+                playWhenReady = i == 0 && !FocusMode.on && windowVisibility == View.VISIBLE
                 prepare()
             }
         }
@@ -251,7 +251,7 @@ class VideoWallpaperView @JvmOverloads constructor(
 
     /** The home screen is showing and the TV is awake. */
     private fun shouldPlay(): Boolean {
-        if (windowVisibility != View.VISIBLE) return false
+        if (FocusMode.on || windowVisibility != View.VISIBLE) return false
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         return pm?.isInteractive != false
     }
@@ -286,6 +286,11 @@ class VideoWallpaperView @JvmOverloads constructor(
         fadeAnim?.cancel()
         fadeAnim = null
         for (p in players) p?.pause()
+    }
+
+    /** Freezes or restarts the video when Focus mode changes. */
+    fun focusChanged(on: Boolean) {
+        if (on) pauseAll() else resume()
     }
 
     fun stop() = pauseAll()

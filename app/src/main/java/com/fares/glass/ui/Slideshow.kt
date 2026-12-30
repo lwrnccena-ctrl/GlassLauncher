@@ -62,6 +62,7 @@ object SlideSettings {
                 if (files.size == 1) break
                 i++
                 delay(SECONDS * 1000)
+                while (FocusMode.on) delay(1000)
             }
         }
         picture?.let { SceneWipe(it, false, modifier) }

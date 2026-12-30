@@ -1328,6 +1328,8 @@ fun HomeScreen(
                 AndroidView(
                     factory = { ctx -> VideoWallpaperView(ctx).also { it.start(VideoSettings.customUri, VideoSettings.smoothLoop) } },
                     modifier = Modifier.fillMaxSize(),
+                    // Focus mode holds the picture still.
+                    update = { it.focusChanged(FocusMode.on) },
                     onRelease = { it.release() },
                 )
             }
@@ -1426,7 +1428,7 @@ fun HomeScreen(
                 AlbumHero(Features.music && !tvWallpaper && !DepthSettings.on)
                 if (Features.music && !tvWallpaper && !DepthSettings.on) {
                     HeroBackdrop()
-                    SideLyrics.Panel(backdrop)
+                    if (!FocusMode.on) SideLyrics.Panel(backdrop)
                 }
                 backdrop.frosted?.let {
                     Image(
@@ -1580,7 +1582,7 @@ fun HomeScreen(
 
             // The expanded player goes with the auto-hide dock: dock away = big cover, dock back = small player.
             NowPlayingHero(
-                expanded = dockHidden && !tvWallpaper && !DepthSettings.on && Features.music &&
+                expanded = !FocusMode.on && dockHidden && !tvWallpaper && !DepthSettings.on && Features.music &&
                     LayoutSettings.editing < 0 && drawerP() < 0.01f && scroll.value < 1f,
             )
 
@@ -1677,7 +1679,7 @@ fun HomeScreen(
 
             // Sky and desk wallpapers: rain on glass. Streaks hit the top of the dock (or of the app tiles once you
             // scroll into the grid), splash, and leave drops that sit, merge, run down and drip off.
-            if (raining && !videoOn && RainSettings.level > 0) {
+            if (raining && !videoOn && RainSettings.level > 0 && !FocusMode.on) {
                 RainGlass(Modifier.fillMaxSize()) { d ->
                     with(d) {
                         val out = ArrayList<RainSurface>()
@@ -1815,7 +1817,7 @@ fun HomeScreen(
         // the blurred scene (the scene is one recorded layer, which can hide them) and blur themselves.
         // They sit UNDER the widgets page, slide out to the right with the home screen and fade away, so
         // they never show on the widgets page.
-        if (lyricsAlpha > 0f && tvWallpaper && Features.lyrics) {
+        if (lyricsAlpha > 0f && tvWallpaper && Features.lyrics && !FocusMode.on) {
             TvLyrics(
                 Modifier.fillMaxSize().graphicsLayer {
                     alpha = lyricsAlpha
