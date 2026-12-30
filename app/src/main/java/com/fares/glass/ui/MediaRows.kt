@@ -41,6 +41,11 @@ import java.util.concurrent.Executors
 
 /** Continue watching and Recommended: what other apps share with Android TV, plus Glass Live TV. */
 object MediaRows {
+    private const val TOP_MOVIES = "Top Movies"
+    private const val TRENDING_ANIME = "Trending Anime"
+    /** Rows with the full-screen hero, where the selection stays in the first column. */
+    private fun heroRow(name: String) = name == TOP_MOVIES || name == TRENDING_ANIME
+
     class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null, val movie: ForYou.Movie? = null)
 
     val apps = listOf("nuvio" to "Nuvio", "cloudstream" to "CloudStream", "youtube" to "YouTube", "tizentube" to "TizenTube", "iptv" to "Live TV")
@@ -72,7 +77,7 @@ object MediaRows {
 
     private fun focus(r: Int) {
         val (name, cards) = rows.getOrNull(r) ?: return
-        col = (if (name == "For you") 0 else places[name] ?: 0).coerceIn(0, maxOf(0, cards.lastIndex))
+        col = (if (heroRow(name)) 0 else places[name] ?: 0).coerceIn(0, maxOf(0, cards.lastIndex))
         row = r
     }
 
@@ -219,8 +224,10 @@ object MediaRows {
                 val seeds = result.firstOrNull { it.first == "Continue watching" }?.second.orEmpty()
                     .filter { it.channel == null && !it.source.endsWith("Last played") }.map { it.title }
                 fun show() {
-                    val picks = ForYou.movies.take(max).map { Card(it.title, "TMDB", it.art, null, 0f, movie = it) }
-                    val all = if (wantForYou && picks.isNotEmpty()) listOf("For you" to picks) + result else result
+                    val picks = listOf(TOP_MOVIES to ForYou.movies, TRENDING_ANIME to ForYou.anime)
+                        .map { (name, list) -> name to list.take(max).map { Card(it.title, "TMDB", it.art, null, 0f, movie = it) } }
+                        .filter { wantForYou && it.second.isNotEmpty() }
+                    val all = picks + result
                     // A row may arrive while cards are selected: stay on the same one.
                     val selected = rows.getOrNull(row)?.first
                     rows = all
@@ -366,7 +373,7 @@ object MediaRows {
                     .graphicsLayer { alpha = shown.value }) {
                 BasicText(name, Modifier.padding(start = edge), style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 val scroll = rememberLazyListState()
-                val pinned = name == "For you"
+                val pinned = heroRow(name)
                 var first by remember { mutableIntStateOf(0) }
                 // Scrolls one card early, so the next one is already in view.
                 LaunchedEffect(row, col, cards.size) {

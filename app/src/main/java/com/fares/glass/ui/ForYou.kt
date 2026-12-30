@@ -22,7 +22,7 @@ import java.util.Locale
 import java.util.Random
 import java.util.concurrent.Executors
 
-/** The "For you" row, from TMDB. The list and its pictures are saved on disk and replaced once a day. */
+/** The "Top Movies" and "Trending Anime" rows, from TMDB. Lists and pictures are saved on disk, replaced once a day. */
 object ForYou {
     class Movie(
         val id: String, val title: String, val rating: String, val date: String,
@@ -35,9 +35,12 @@ object ForYou {
         val kind get() = if (id.startsWith("tv/")) "Series" else "Movie"
     }
 
+    private const val LIST = "list.json"
+    private const val ANIME = "anime.json"
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     var movies by mutableStateOf(listOf<Movie>()); private set
+    var anime by mutableStateOf(listOf<Movie>()); private set
     var hasKey by mutableStateOf(false); private set
     @Volatile private var busy = false
     private var triedAt = 0L
@@ -53,13 +56,13 @@ object ForYou {
             setText(prefs(c).getString("key", ""))
         }
         android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("TMDB API key (empty turns For you off)")
+            .setTitle("TMDB API key (empty turns the movie and anime rows off)")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_badge").apply()
                 triedAt = 0L
                 hasKey = input.text.isNotBlank()
-                if (!hasKey) movies = emptyList()
+                if (!hasKey) { movies = emptyList(); anime = emptyList() }
                 (c as? Activity)?.let { MediaRows.load(it) }
             }
             .setNegativeButton("Cancel", null)
@@ -76,20 +79,29 @@ object ForYou {
         val day = today()
         val fresh = p.getString("day_badge", "") == day
         val now = android.os.SystemClock.elapsedRealtime()
-        if (busy || (fresh && movies.isNotEmpty())) return
+        if (busy || (fresh && movies.isNotEmpty() && anime.isNotEmpty())) return
         busy = true
         io.execute {
             // Yesterday's row shows right away (and stays if there is no internet).
             val saved = read(app)
-            if (saved.isNotEmpty()) main.post { if (movies.isEmpty()) { movies = saved; done() } }
-            if (!(fresh && saved.isNotEmpty()) && (triedAt == 0L || now - triedAt > 10 * 60_000)) {
+            val savedAnime = read(app, ANIME)
+            if (saved.isNotEmpty() || savedAnime.isNotEmpty()) main.post {
+                if (movies.isEmpty() && anime.isEmpty()) { movies = saved; anime = savedAnime; done() }
+            }
+            if (!(fresh && saved.isNotEmpty() && savedAnime.isNotEmpty()) && (triedAt == 0L || now - triedAt > 10 * 60_000)) {
                 triedAt = now
-                runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }
-                    .getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->
-                        write(app, list)
-                        p.edit().putString("day_badge", day).apply()
-                        main.post { if (hasKey) { movies = list; done() } }
-                    }
+                val list = runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }.getOrDefault(emptyList())
+                val shows = runCatching { fetchAnime(app, key, max) }.getOrDefault(emptyList())
+                if (list.isNotEmpty() || shows.isNotEmpty()) {
+                    // A list that failed keeps yesterday's titles.
+                    val newMovies = list.ifEmpty { saved }
+                    val newAnime = shows.ifEmpty { savedAnime }
+                    write(app, newMovies)
+                    write(app, newAnime, ANIME)
+                    clean(app, newMovies + newAnime)
+                    if (list.isNotEmpty() && shows.isNotEmpty()) p.edit().putString("day_badge", day).apply()
+                    main.post { if (hasKey) { movies = newMovies; anime = newAnime; done() } }
+                }
             }
             busy = false
         }
@@ -131,7 +143,23 @@ object ForYou {
         val pool = like.toList().shuffled(random) + trending.filter { it !in like }.shuffled(random)
         // Titles that were not shown last time come first, so the row changes every day.
         val ordered = pool.sortedBy { if (it in old) 1 else 0 }
+        return details(c, key, ordered, max, trending)
+    }
 
+    /** This week's trending Japanese animation, topped up with the most popular when there are too few. */
+    private fun fetchAnime(c: Context, key: String, max: Int): List<Movie> {
+        fun JSONObject.isAnime() = optString("original_language") == "ja" &&
+            optJSONArray("genre_ids")?.let { a -> (0 until a.length()).any { a.optInt(it) == 16 } } == true
+        val trending = (1..5).flatMap { page ->
+            runCatching { get(key, "trending/tv/week?page=$page").items() }.getOrDefault(emptyList())
+        }.filter { it.isAnime() }.map { "tv/${it.getInt("id")}" }.distinct()
+        val popular = if (trending.size >= max) emptyList() else
+            get(key, "discover/tv?include_adult=false&with_genres=16&with_original_language=ja&sort_by=popularity.desc")
+                .items().map { "tv/${it.getInt("id")}" }
+        return details(c, key, (trending + popular).distinct(), max, trending)
+    }
+
+    private fun details(c: Context, key: String, ordered: List<String>, max: Int, trending: List<String>): List<Movie> {
         val out = ArrayList<Movie>()
         for (id in ordered) {
             if (out.size >= max) break
@@ -207,12 +235,14 @@ object ForYou {
                 Unit
             }
         }
-        // Yesterday's pictures are removed only after today's list is complete.
-        if (out.size >= minOf(max, 3)) {
-            val keep = out.flatMap { m -> listOf(m.art, m.logo, m.studio) + m.cast.split("\n").map { it.substringAfter('\t', "") } }.map { Uri.parse(it).lastPathSegment }.toSet() + "list.json"
-            dir(c).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
-        }
         return out
+    }
+
+    /** Removes pictures that neither row uses, only after both lists are saved. */
+    private fun clean(c: Context, all: List<Movie>) {
+        val keep = all.flatMap { m -> listOf(m.art, m.logo, m.studio) + m.cast.split("\n").map { it.substringAfter('\t', "") } }
+            .map { Uri.parse(it).lastPathSegment }.toSet() + LIST + ANIME
+        dir(c).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
     }
 
     /** The age rating in the device's country, else the US one. */
@@ -240,7 +270,7 @@ object ForYou {
         Uri.fromFile(file).toString()
     }.getOrDefault("")
 
-    private fun write(c: Context, list: List<Movie>) = runCatching {
+    private fun write(c: Context, list: List<Movie>, name: String = LIST) = runCatching {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("id", it.id).put("title", it.title).put("rating", it.rating).put("date", it.date)
@@ -248,11 +278,11 @@ object ForYou {
                 .put("director", it.director).put("cast", it.cast)
                 .put("age", it.age).put("status", it.status).put("studio", it.studio))
         }
-        File(dir(c), "list.json").writeText(a.toString())
+        File(dir(c), name).writeText(a.toString())
     }
 
-    private fun read(c: Context): List<Movie> = runCatching {
-        val a = JSONArray(File(dir(c), "list.json").readText())
+    private fun read(c: Context, name: String = LIST): List<Movie> = runCatching {
+        val a = JSONArray(File(dir(c), name).readText())
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             Movie(o.getString("id"), o.getString("title"), o.getString("rating"), o.getString("date"),
