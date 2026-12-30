@@ -805,14 +805,14 @@ class ControlCenter(
 
     private val UPDATE_PANE = 99
 
-    private val groupNames = listOf("Personalization", "Display & sound", "Network & devices", "Home content", "Apps", "Permissions & setup", "System", "ADB setup")
+    private val groupNames = listOf("Personalization", "Display & sound", "Network & devices", "Home content", "Apps", "Permissions & setup", "System", "ADB setup", "Search results")
     private val FRONT_GROUPS = 7
     private var adbFrom = 6
     private val groupHints = listOf("Look and layout", "Brightness, volume, glass", "Wi-Fi, Bluetooth, Miracast",
         "For you, cards, Live TV", "Hidden apps, messaging", "Launcher, services, ADB",
-        "Updates, units", "Connect once to allow Glass")
+        "Updates, units", "Connect once to allow Glass", "Settings that match your words")
     /** The drawing for each category above. */
-    private val groupGlyphs = listOf(10, 13, 12, 15, 14, 11, 16, 17)
+    private val groupGlyphs = listOf(10, 13, 12, 15, 14, 11, 16, 17, 10)
     /** Personalization in the order it is listed; the numbers are the pages' own ids. */
     private val personalOrder = listOf(0, 1, 5, 7, 2, 3, 8, 4, 6, 9)
 
@@ -874,8 +874,76 @@ class ControlCenter(
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
             7 -> adbRows()
+            SEARCH_GROUP -> searchRows()
             else -> emptyList()
         }
+    }
+
+    // ---- Search ----
+
+    private val SEARCH_GROUP = 8
+    private var query by mutableStateOf("")
+
+    /** Every setting as (the words to search, the row that takes you there). */
+    private fun searchIndex(): List<Pair<String, SetRow>> {
+        val found = mutableListOf<Pair<String, SetRow>>()
+        fun add(title: String, where: String, run: () -> Unit) {
+            found.add("$title $where" to SetRow(title, where, run = run))
+        }
+        // A Personalization page, with the focus on one of its choices when pane is given.
+        fun page(title: String, where: String, cat: Int, pane: Int = -1) = add(title, where) {
+            openPersonalization(cat)
+            if (pane >= 0) { personalZone = 1; paneIndex = pane }
+        }
+        listOf("Wallpaper" to 0, "Icon pack" to 1, "Dock & icons" to 5, "Layout" to 7, "Clock" to 2, "Widgets" to 3,
+            "Font" to 8, "Animations" to 4, "Simple mode" to 6, "Family chat" to 9)
+            .forEach { (title, cat) -> page(title, "Personalization", cat) }
+        val dock = DockSettings.rows()
+        dock.forEachIndexed { i, r -> page(r.first, "Dock & icons", 5, i) }
+        page("Expand cover art", "Dock & icons", 5, dock.size)
+        ClockSettings.rows().forEachIndexed { i, r -> page(r.first, "Clock", 2, ClockStyle.COUNT + i) }
+        widgetItems().forEachIndexed { i, w -> page(w.title, "Widgets", 3, i) }
+        page("Import font file", "Font", 8, 0)
+        page("Use default font", "Font", 8, 1)
+        page("Choose background", "Simple mode", 6, 1)
+        page("Choose cutout", "Simple mode", 6, 2)
+        for (g in 1 until FRONT_GROUPS) groupRows(g).forEachIndexed { i, r ->
+            add(r.title, groupNames[g]) { group = g; groupRow = i }
+        }
+        return found
+    }
+
+    private fun searchRows(): List<SetRow> {
+        val words = query.lowercase().split(" ").filter { it.isNotEmpty() }
+        val hits = searchIndex().filter { (text, _) -> words.all { it in text.lowercase() } }.map { it.second }
+        val again = SetRow(if (hits.isEmpty()) "No settings found" else "Search again", "\u201C$query\u201D") { openSearch() }
+        return listOf(again) + hits
+    }
+
+    private fun openSearch() {
+        val input = android.widget.EditText(context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setSingleLine()
+            hint = "Setting name"
+        }
+        fun search() {
+            val text = input.text.toString().trim()
+            if (text.isEmpty()) return
+            query = text
+            group = SEARCH_GROUP
+            groupRow = 0
+        }
+        runCatching {
+            val dialog = android.app.AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Search settings")
+                .setView(input)
+                .setPositiveButton("Search") { _, _ -> search() }
+                .setNegativeButton("Cancel", null)
+                .create()
+            input.setOnEditorActionListener { _, _, _ -> search(); dialog.dismiss(); true }
+            dialog.show()
+        }.onFailure { toast("Can\u2019t open the keyboard here") }
     }
 
     private fun openAdbSetup() {
@@ -943,7 +1011,7 @@ class ControlCenter(
 
     private fun selectGroup() {
         if (group < 0) {
-            if (frontRow == 0) openPersonalization(0) else {
+            if (frontRow < 0) openSearch() else if (frontRow == 0) openPersonalization(0) else {
                 group = frontRow
                 groupRow = 0
             }
@@ -954,7 +1022,7 @@ class ControlCenter(
 
     private fun moveGroup(dx: Int, dy: Int) {
         if (group < 0) {
-            if (dy != 0) frontRow = (frontRow + dy).coerceIn(0, FRONT_GROUPS - 1)
+            if (dy != 0) frontRow = (frontRow + dy).coerceIn(-1, FRONT_GROUPS - 1)
             else if (dx > 0) selectGroup()
             return
         }
@@ -2597,7 +2665,7 @@ class ControlCenter(
                         PremiumIcon(
                             when {
                                 updatePage -> 30
-                                group < 0 -> groupGlyphs[frontRow]
+                                group < 0 -> groupGlyphs[frontRow.coerceAtLeast(0)]
                                 group == 0 -> personalCat
                                 else -> groupGlyphs[group]
                             },
@@ -2619,7 +2687,7 @@ class ControlCenter(
                                 updatePage -> com.fares.glass.UpdateChecker.release?.let {
                                     "Version ${it.version}" + if (it.apkSize > 0) "\n%.1f MB".format(it.apkSize / 1048576.0) else ""
                                 } ?: ""
-                                group < 0 -> groupHints[frontRow]
+                                group < 0 -> if (frontRow < 0) "Find a setting by name" else groupHints[frontRow]
                                 group == 0 -> about[personalCat]
                                 group == 7 -> adbStatus.ifEmpty { if (adbConnected) "Connected" else groupHints[7] }
                                 else -> groupHints[group]
@@ -2647,15 +2715,18 @@ class ControlCenter(
                             val scroll = rememberScrollState()
                             val selected = if (g < 0) frontRow else groupRow
                             LaunchedEffect(selected, scroll.maxValue) {
-                                val count = if (g < 0) FRONT_GROUPS else groupRows(g).size
-                                scroll.animateScrollTo(scroll.maxValue * selected / (count - 1).coerceAtLeast(1))
+                                // The front page has the search box above the categories.
+                                val count = if (g < 0) FRONT_GROUPS + 1 else groupRows(g).size
+                                val at = if (g < 0) selected + 1 else selected
+                                scroll.animateScrollTo(scroll.maxValue * at / (count - 1).coerceAtLeast(1))
                             }
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, WifiBlue, Orange)
+                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, WifiBlue, Orange, Purple)
                                 if (g < 0) {
+                                    CategoryRow(Purple, "Search settings", "OK to type", frontRow < 0, false)
                                     groupNames.take(FRONT_GROUPS).forEachIndexed { i, name ->
                                         CategoryRow(tints[i], name, groupHints[i], frontRow == i, false)
                                     }

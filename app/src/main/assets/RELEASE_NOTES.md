@@ -1,6 +1,9 @@
-# Glass 2.43.0
+# Glass 2.44.0
 
 ## New in this version
+- A search box at the top of Settings.
+
+## New in 2.43.0
 - Overview is now a full screen picture with all the details and cast, and it opens with a smooth animation.
 
 ## New in 2.42.0
