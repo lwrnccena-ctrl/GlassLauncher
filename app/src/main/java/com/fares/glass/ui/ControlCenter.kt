@@ -220,6 +220,8 @@ import java.util.Locale
  */
 enum class CcPage { Main, Wifi, Bluetooth, Adb, GlassSettings, Personalization, Widgets, Clock, Icons, Wallpapers }
 
+private val LocalTap = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
 /** Narrow, tall sheet, like the tvOS Control Center. */
 val PanelWidth = 340.dp
 val PanelHeight = 516.dp
@@ -2140,7 +2142,7 @@ class ControlCenter(
                     BasicText(time, style = txt(White, 28.sp, FontWeight.Bold).shade(clear))
                     BasicText(date, style = txt(White.copy(alpha = 0.7f), 13.sp, FontWeight.Medium).shade(clear))
                 }
-                RoundButton(IosIcons.Gear, index == ADB_BTN)
+                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = ADB_BTN }) { RoundButton(IosIcons.Gear, index == ADB_BTN) }
             }
             Spacer(Modifier.height(8.dp))
 
@@ -2153,14 +2155,14 @@ class ControlCenter(
                 },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ModuleTile(t[0], index == WIFI, Modifier.weight(1f)
+                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = WIFI }) { ModuleTile(t[0], index == WIFI, Modifier.weight(1f)
                     .onGloballyPositioned { wifiRect = it.boundsInRoot() }
                     .graphicsLayer { alpha = 1f }
-                    .revealFromCorner(host, reveal, 2))
-                ModuleTile(t[1], index == BLUETOOTH, Modifier.weight(1f)
+                    .revealFromCorner(host, reveal, 2)) }
+                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = BLUETOOTH }) { ModuleTile(t[1], index == BLUETOOTH, Modifier.weight(1f)
                     .onGloballyPositioned { btRect = it.boundsInRoot() }
                     .graphicsLayer { alpha = 1f }
-                    .revealFromCorner(host, reveal, 1))
+                    .revealFromCorner(host, reveal, 1)) }
             }
             Spacer(Modifier.height(8.dp))
 
@@ -2169,22 +2171,22 @@ class ControlCenter(
                 Modifier.fillMaxWidth().height(TileHeight * 2 + 8.dp).onGloballyPositioned { row2Top = it.boundsInRoot().top },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight().revealFromCorner(host, reveal, 4))
+                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = MIRACAST }) { SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight().revealFromCorner(host, reveal, 4)) }
                 // Up / Down change the level, OK on the volume mutes.
                 Row(
                     Modifier.weight(1f).fillMaxHeight().revealFromCorner(host, reveal, 3),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    VerticalLevelSlider(
+                    Tap({ CcRail.onRail = false; CcRail.tab = 0; index = BRIGHTNESS }) { VerticalLevelSlider(
                         IosIcons.Sun, SunYellow, levels.brightness,
                         if (levels.canSetBrightness) null else "No access", index == BRIGHTNESS,
                         Modifier.weight(1f),
-                    )
-                    VerticalLevelSlider(
+                    ) }
+                    Tap({ CcRail.onRail = false; CcRail.tab = 0; index = VOLUME }) { VerticalLevelSlider(
                         if (levels.volume == 0) IosIcons.SpeakerOff else IosIcons.Speaker,
                         SunYellow, levels.volume, null, index == VOLUME,
                         Modifier.weight(1f),
-                    )
+                    ) }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -2202,7 +2204,7 @@ class ControlCenter(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(IosIcons.Dim, IosIcons.Screenshot, IosIcons.Moon, IosIcons.Power).forEachIndexed { k, icon ->
                     Box(Modifier.weight(1f).revealFromCorner(host, reveal, 6 + k), contentAlignment = Alignment.Center) {
-                        RoundButton(icon, index == DIM + k, TileHeight, if (k == 0 && DimOverlay.on) Orange else null)
+                        Tap({ CcRail.onRail = false; CcRail.tab = 0; index = DIM + k }) { RoundButton(icon, index == DIM + k, TileHeight, if (k == 0 && DimOverlay.on) Orange else null) }
                     }
                 }
             }
@@ -2218,25 +2220,25 @@ class ControlCenter(
                         when (k) {
                             FOCUS_SLOT -> Box {
                                 FocusRipple(FocusMode.on, Modifier.size(TileHeight))
-                                RoundButton(IosIcons.Moon, focused, TileHeight, press = togglePress(FocusMode.on)) { f ->
+                                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = FIRST_BOTTOM + k }) { RoundButton(IosIcons.Moon, focused, TileHeight, press = togglePress(FocusMode.on)) { f ->
                                     FocusIcon(FocusMode.on, f, Ink)
-                                }
+                                } }
                             }
                             MUTE_SLOT -> {
                                 val muted = levels.volume == 0
-                                RoundButton(IosIcons.Speaker, focused, TileHeight, press = togglePress(muted)) { f ->
+                                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = FIRST_BOTTOM + k }) { RoundButton(IosIcons.Speaker, focused, TileHeight, press = togglePress(muted)) { f ->
                                     MuteIcon(muted, f, Ink)
-                                }
+                                } }
                             }
                             else -> Box {
-                                RoundButton(
+                                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = FIRST_BOTTOM + k }) { RoundButton(
                                     when (section) {
                                         null -> IosIcons.Sliders
                                         Section.Display -> IosIcons.Tv
                                         else -> section.icon
                                     },
                                     focused, TileHeight,
-                                )
+                                ) }
                                 if (section == null && updateUrl != null) {
                                     Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(CircleShape).background(Color(0xFFFF453A)))
                                 }
@@ -2395,6 +2397,22 @@ class ControlCenter(
     }
 
     @Composable
+    /** Touch: a tap on an item is "move there and press OK". */
+    @Composable
+    private fun Tap(select: () -> Unit, content: @Composable () -> Unit) {
+        val tap: () -> Unit = {
+            select()
+            onKey(AndroidKey(AndroidKey.ACTION_DOWN, AndroidKey.KEYCODE_DPAD_CENTER))
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalTap provides tap, content = content)
+    }
+
+    @Composable
+    private fun Modifier.tappable(): Modifier {
+        val tap = androidx.compose.runtime.rememberUpdatedState(LocalTap.current ?: return this)
+        return pointerInput(Unit) { detectTapGestures { tap.value() } }
+    }
+
     private fun focusAmount(focused: Boolean) =
         animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = 650f), label = "focus").value
 
@@ -2408,7 +2426,7 @@ class ControlCenter(
         Row(
             modifier
                 .height(TileHeight)
-                .graphicsLayer { scaleX = 1f + 0.05f * f; scaleY = 1f + 0.05f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.05f * f; scaleY = 1f + 0.05f * f }
                 .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape)
                 .padding(start = 10.dp, end = 12.dp),
@@ -2442,7 +2460,7 @@ class ControlCenter(
         val big = txt(White, 14.sp, FontWeight.SemiBold).shade(true)
         val small = txt(White.copy(alpha = 0.8f), 11.sp, FontWeight.Medium).shade(true)
         Column(
-            modifier.graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
+            modifier.tappable().graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
                 .clip(shape).background(restFill(true, 0.12f))
                 // Glass like the other tiles, lightened a little when focused.
                 .glassEdge(true, 0f, shape)
@@ -2485,7 +2503,7 @@ class ControlCenter(
         Box(
             modifier
                 .fillMaxHeight()
-                .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.03f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.03f * f }
                 .clip(shape)
                 .background(lerp(restFill(clear, 0.12f), White.copy(alpha = 0.34f), f))
                 .glassEdge(clear, f, shape)
@@ -2519,7 +2537,7 @@ class ControlCenter(
         Box(
             Modifier
                 .size(diameter)
-                .graphicsLayer { scaleX = (1f + 0.1f * f) * press; scaleY = (1f + 0.1f * f) * press }
+                .tappable().graphicsLayer { scaleX = (1f + 0.1f * f) * press; scaleY = (1f + 0.1f * f) * press }
                 .clip(CircleShape)
                 .background(lerp(accent ?: restFill(clear, 0.12f), White.copy(alpha = 0.95f), f))
                 .glassEdge(clear, f, CircleShape),
@@ -2541,15 +2559,15 @@ class ControlCenter(
                 BasicText("Glass settings", style = txt(White, 24.sp, FontWeight.Bold).shade(clear))
             }
             Spacer(Modifier.height(14.dp))
-            BigRow(
+            Tap({ glassIndex = 0 }) { BigRow(
                 Purple, Icons.Rounded.Palette, "Personalization",
                 "Wallpaper, icons, clock, widgets, animations", glassIndex == 0,
-            )
+            ) }
             Spacer(Modifier.height(10.dp))
-            BigRow(
+            Tap({ glassIndex = 1 }) { BigRow(
                 WifiBlue, Icons.Rounded.SystemUpdate, "Check for update",
                 updateStatus.ifEmpty { "Look on GitHub for a newer version" }, glassIndex == 1,
-            )
+            ) }
         }
     }
 
@@ -2563,7 +2581,7 @@ class ControlCenter(
         Row(
             Modifier
                 .fillMaxWidth()
-                .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
                 .background(lerp(restFill(clear, 0.10f), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape)
                 .padding(14.dp),
@@ -2809,16 +2827,16 @@ class ControlCenter(
                                 if (g < 0) {
                                     SearchBox(frontRow < 0, "")
                                     groupNames.take(FRONT_GROUPS).forEachIndexed { i, name ->
-                                        CategoryRow(tints[i], name, groupHints[i], frontRow == i, false)
+                                        Tap({ frontRow = i }) { CategoryRow(tints[i], name, groupHints[i], frontRow == i, false) }
                                     }
                                 } else {
                                     groupRows(g).forEachIndexed { i, r ->
                                         if (g == SEARCH_GROUP && i == 0) SearchBox(groupRow == 0, query)
-                                        else CategoryRow(
+                                        else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
                                             switch = g != 7 && r.title != "For you (TMDB key)",
-                                        )
+                                        ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {
                                         BasicText("No settings found", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -2837,7 +2855,7 @@ class ControlCenter(
                             ) {
                                 personalOrder.forEach { i ->
                                     val c = cats[i]
-                                    CategoryRow(c.third, c.first, c.second, personalCat == i, false)
+                                    Tap({ personalCat = i }) { CategoryRow(c.third, c.first, c.second, personalCat == i, false) }
                                 }
                             }
                         } else {
@@ -2850,11 +2868,11 @@ class ControlCenter(
                                 6 -> SimpleModePane()
                                 7 -> LayoutPane()
                                 8 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SettingRow("Import font file", "OK", paneIndex == 0)
-                                    SettingRow("Use default font", "OK", paneIndex == 1)
+                                    Tap({ paneIndex = 0 }) { SettingRow("Import font file", "OK", paneIndex == 0) }
+                                    Tap({ paneIndex = 1 }) { SettingRow("Use default font", "OK", paneIndex == 1) }
                                 }
                                 9 -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SettingRow("Sign in and reply", "OK", personalZone == 1)
+                                    Tap({ personalZone = 1 }) { SettingRow("Sign in and reply", "OK", personalZone == 1) }
                                 }
                                 else -> AnimationsPane()
                             }
@@ -2876,7 +2894,7 @@ class ControlCenter(
             Modifier
                 .fillMaxWidth()
                 .height(46.dp)
-                .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
                 .background(lerp(restFill(clear, if (active) 0.20f else 0.08f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(horizontal = 16.dp),
@@ -2902,19 +2920,19 @@ class ControlCenter(
         }
         Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (i in 0 until LayoutSettings.COUNT) {
-                SettingRow(
+                Tap({ personalZone = 1; paneIndex = i }) { SettingRow(
                     "Move " + LayoutSettings.Names[i].lowercase(),
                     if (LayoutSettings.isMoved(i)) "Moved" else "Default",
                     personalZone == 1 && paneIndex == i,
-                )
+                ) }
             }
-            SettingRow("Reset layout", "OK", personalZone == 1 && paneIndex == LayoutSettings.COUNT)
+            Tap({ personalZone = 1; paneIndex = LayoutSettings.COUNT }) { SettingRow("Reset layout", "OK", personalZone == 1 && paneIndex == LayoutSettings.COUNT) }
             for (i in 0..2) {
-                SettingRow(
+                Tap({ personalZone = 1; paneIndex = LayoutSettings.COUNT + 1 + i }) { SettingRow(
                     LayoutSettings.IconNames[i] + " icon",
                     if (LayoutSettings.isIconHidden(i)) "Removed" else "Shown",
                     personalZone == 1 && paneIndex == LayoutSettings.COUNT + 1 + i,
-                )
+                ) }
             }
             BasicText(
                 "On the home screen: hold OK on the greeting or the weather (or hold a widget with a finger) to move it, " +
@@ -2953,10 +2971,10 @@ class ControlCenter(
                     for (c in 0 until 2) {
                         val i = r * 2 + c
                         if (i < n) {
-                            WallpaperCard(
+                            Tap({ personalZone = 1; paneIndex = i }) { WallpaperCard(
                                 i, n - 3, n - 2, n - 1, wallpaperLabel(i, n),
                                 i == current, personalZone == 1 && paneIndex == i, Modifier.weight(1f),
-                            )
+                            ) }
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
@@ -2975,7 +2993,7 @@ class ControlCenter(
         Column(
             modifier
                 .height(128.dp)
-                .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
                 .background(lerp(restFill(clear, 0.10f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(8.dp),
@@ -3069,9 +3087,9 @@ class ControlCenter(
         Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconStylePreview()
             listOf("Original", "Glass", "Minecraft", "Cozy Block", "Logo only").forEachIndexed { i, name ->
-                SettingRow(name, if (DockSettings.iconStyle == i) "On" else "Off", personalZone == 1 && paneIndex == i)
+                Tap({ personalZone = 1; paneIndex = i }) { SettingRow(name, if (DockSettings.iconStyle == i) "On" else "Off", personalZone == 1 && paneIndex == i) }
             }
-            list.drop(start2).take(3).forEachIndexed { k, r -> DetailRow(r, personalZone == 1 && start2 + k + 5 == paneIndex) }
+            list.drop(start2).take(3).forEachIndexed { k, r -> Tap({ personalZone = 1; paneIndex = start2 + k + 5 }) { DetailRow(r, personalZone == 1 && start2 + k + 5 == paneIndex) } }
             if (packKeys.isEmpty()) {
                 BasicText(
                     "No icon packs installed. PNG files named <package>.png in /sdcard/Glass/icons/ also work.",
@@ -3120,7 +3138,7 @@ class ControlCenter(
                     for (c in 0 until 2) {
                         val i = r * 2 + c
                         if (i < ClockStyle.COUNT) {
-                            ClockTile(i, personalZone == 1 && paneIndex == i, repo.clockStyle == i, Modifier.weight(1f))
+                            Tap({ personalZone = 1; paneIndex = i }) { ClockTile(i, personalZone == 1 && paneIndex == i, repo.clockStyle == i, Modifier.weight(1f)) }
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
@@ -3128,7 +3146,7 @@ class ControlCenter(
                 }
             }
             ClockSettings.rows().forEachIndexed { i, r ->
-                SettingRow(r.first, r.second, personalZone == 1 && paneIndex == ClockStyle.COUNT + i, clockLevel(i)?.fraction)
+                Tap({ personalZone = 1; paneIndex = ClockStyle.COUNT + i }) { SettingRow(r.first, r.second, personalZone == 1 && paneIndex == ClockStyle.COUNT + i, clockLevel(i)?.fraction) }
             }
             BasicText(
                 "OK or Right changes a setting. Big clocks shrink to fit next to the TV.",
@@ -3149,7 +3167,7 @@ class ControlCenter(
         Column(
             modifier
                 .height(100.dp)
-                .graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.04f * f; scaleY = 1f + 0.04f * f }
                 .background(lerp(restFill(clear, 0.10f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(10.dp),
@@ -3181,7 +3199,7 @@ class ControlCenter(
                     for (c in 0 until 2) {
                         val i = r * 2 + c
                         if (i < items.size) {
-                            WidgetTile(items[i], personalZone == 1 && paneIndex == i, Modifier.weight(1f))
+                            Tap({ personalZone = 1; paneIndex = i }) { WidgetTile(items[i], personalZone == 1 && paneIndex == i, Modifier.weight(1f)) }
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
@@ -3201,7 +3219,7 @@ class ControlCenter(
         Column(
             modifier
                 .height(112.dp)
-                .graphicsLayer { scaleX = 1f + 0.05f * f; scaleY = 1f + 0.05f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.05f * f; scaleY = 1f + 0.05f * f }
                 .background(lerp(restFill(clear, 0.10f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(12.dp),
@@ -3250,7 +3268,7 @@ class ControlCenter(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 rows.forEachIndexed { i, r ->
-                    SettingRow(r.first, r.second, personalZone == 1 && paneIndex == i, dockLevel(i)?.fraction)
+                    Tap({ personalZone = 1; paneIndex = i }) { SettingRow(r.first, r.second, personalZone == 1 && paneIndex == i, dockLevel(i)?.fraction) }
                 }
                 BasicText(
                     "Left and Right move a slider, OK changes a setting. Pin and lock apps from the long-press menu.",
@@ -3326,7 +3344,7 @@ class ControlCenter(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
+                .tappable().graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
                 .background(lerp(restFill(clear, 0.08f, LocalSolid.current), White.copy(alpha = 0.95f), f), shape)
                 .glassEdge(clear, f, shape, LocalSolid.current)
                 .padding(horizontal = 14.dp),
@@ -3353,20 +3371,20 @@ class ControlCenter(
     private fun SimpleModePane() {
         val clear = LocalClear.current
         Column {
-            WidgetTile(
+            Tap({ personalZone = 1; paneIndex = 0 }) { WidgetTile(
                 WidgetItem(Icons.Rounded.Wallpaper, "Simple mode", DepthSettings.on),
                 personalZone == 1 && paneIndex == 0, Modifier.fillMaxWidth(),
-            )
+            ) }
             Spacer(Modifier.height(8.dp))
-            ModuleTile(
+            Tap({ personalZone = 1; paneIndex = 1 }) { ModuleTile(
                 Tile(Icons.Rounded.Wallpaper, "Choose background", "Pick a photo from this TV", false, WifiBlue),
                 personalZone == 1 && paneIndex == 1, Modifier.fillMaxWidth(),
-            )
+            ) }
             Spacer(Modifier.height(8.dp))
-            ModuleTile(
+            Tap({ personalZone = 1; paneIndex = 2 }) { ModuleTile(
                 Tile(Icons.Rounded.CropFree, "Choose cutout", "png with transparency", false, Purple),
                 personalZone == 1 && paneIndex == 2, Modifier.fillMaxWidth(),
-            )
+            ) }
             Spacer(Modifier.height(8.dp))
             BasicText(
                 "The clock sits behind the cutout. Pick a new cutout whenever you change the background.",
@@ -3383,12 +3401,12 @@ class ControlCenter(
     private fun AnimationsPane() {
         val clear = LocalClear.current
         Column {
-            ModuleTile(
+            Tap({ personalZone = 1; paneIndex = 0 }) { ModuleTile(
                 Tile(Icons.Rounded.Animation, str(R.string.cc_animations), animStatus(), sys.animationScale() < 1f, Orange),
                 personalZone == 1 && paneIndex == 0, Modifier.fillMaxWidth(),
-            )
+            ) }
             Spacer(Modifier.height(8.dp))
-            SettingRow("Rain overlay", RainSettings.label(), personalZone == 1 && paneIndex == 1)
+            Tap({ personalZone = 1; paneIndex = 1 }) { SettingRow("Rain overlay", RainSettings.label(), personalZone == 1 && paneIndex == 1) }
             Spacer(Modifier.height(8.dp))
             BasicText(
                 "OK changes the animation speed, or the rain on the glass (Off, Light, Medium, Full).",
@@ -3423,7 +3441,7 @@ class ControlCenter(
             val window = if (expanded == null) 10 else 9
             val current = rowIndex(list)
             val start = (current - 3).coerceIn(0, (list.size - window).coerceAtLeast(0))
-            list.drop(start).take(window).forEachIndexed { k, r -> DetailRow(r, start + k == current) }
+            list.drop(start).take(window).forEachIndexed { k, r -> Tap({ expanded = null; rowKey = r.key }) { DetailRow(r, start + k == current) } }
         }
     }
 
@@ -3465,7 +3483,7 @@ class ControlCenter(
     @Composable
     private fun IosRow(r: Line, focused: Boolean) {
         if (expanded == r.key || r is Line.Header || r is Line.Note) {
-            Box(Modifier.padding(horizontal = 8.dp)) { DetailRow(r, focused) }
+            Box(Modifier.padding(horizontal = 8.dp)) { Tap({ expanded = null; rowKey = r.key }) { DetailRow(r, focused) } }
             return
         }
         Row(
@@ -3513,7 +3531,7 @@ class ControlCenter(
                     Modifier
                         .fillMaxWidth()
                         .padding(vertical = 2.dp)
-                        .graphicsLayer { scaleX = 1f + 0.025f * f; scaleY = 1f + 0.025f * f }
+                        .tappable().graphicsLayer { scaleX = 1f + 0.025f * f; scaleY = 1f + 0.025f * f }
                         .background(lerp(restFill(clear, 0.08f), White.copy(alpha = 0.95f), f), shape)
                         .glassEdge(clear, f, shape)
                         .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -3595,6 +3613,7 @@ class ControlCenter(
                         BasicText(
                             name,
                             Modifier.weight(1f)
+                                .pointerInput(r, k) { detectTapGestures { expanded = null; options(r).getOrNull(k)?.second?.invoke() } }
                                 .background(if (on) (if (red) Color(0xFFFF3B30) else WifiBlue) else Ink.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                                 .padding(vertical = 7.dp),
                             style = txt(if (on) White else if (red) Color(0xFFD70015) else Ink, 13.sp, FontWeight.SemiBold)
