@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 
 /** The tiles that rise from behind a "For you" card: Overview and the installed streaming apps. */
 object AppPicker {
@@ -249,7 +250,8 @@ object AppPicker {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) * 0.4f }.background(Color.Black))
 
             Tile(backdrop, origin, height, row = 0, order = 0, shift = { 0f },
-                selected = { 1f - at.value }, onTap = { details = true }) {
+                selected = { 1f - at.value }, onTap = { details = true },
+                covered = { top.value.coerceIn(0f, 1f) }) {
                 androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
                     val ink = Color(0xFF15171C)
                     val w = 1.6.dp.toPx()
@@ -267,13 +269,16 @@ object AppPicker {
                 }
             }
             list.forEachIndexed { i, service ->
-                // Only the shown tiles, and one on either side to fade while scrolling.
-                if (i < first - 1 || i > first + SHOWN) return@forEachIndexed
+                // The shown tiles, two tucked under Overview, and one waiting below.
+                if (i < first - 2 || i > first + SHOWN) return@forEachIndexed
                 androidx.compose.runtime.key(service.pkg) {
                     val shown = i >= first && i < first + SHOWN
                     Tile(backdrop, origin, height, row = i - first + 1, order = i - first + 1,
                         shift = { first - top.value },
                         selected = { 1f - kotlin.math.abs(at.value - (i + 1)) },
+                        app = true,
+                        // Tiles that join while scrolling are already in place; they don't fly out of the card.
+                        settled = { progress.value > 0.95f },
                         onTap = { if (shown) choose(context, i) }) {
                         service.icon?.let { Image(it, null, Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))) }
                         BasicText(service.name, Modifier.padding(start = 8.dp),
@@ -317,13 +322,20 @@ object AppPicker {
         shift: () -> Float,
         selected: () -> Float,
         onTap: () -> Unit,
+        app: Boolean = false,
+        settled: () -> Boolean = { false },
+        /** How much of an app tile is tucked under this one. */
+        covered: () -> Float = { 0f },
         content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
     ) {
-        val enter = remember { Animatable(0f) }
+        val enter = remember {
+            val there = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { settled() }
+            Animatable(if (there) 1f else 0f)
+        }
         val showing = open && !details
         LaunchedEffect(showing) {
             if (showing) {
-                if (order > 0) kotlinx.coroutines.delay(40L + 70L * order.coerceAtMost(SHOWN))
+                if (order > 0 && enter.value < 1f) kotlinx.coroutines.delay(40L + 70L * order.coerceAtMost(SHOWN))
                 enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f, visibilityThreshold = 0.001f))
             } else enter.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
         }
@@ -344,18 +356,28 @@ object AppPicker {
             Modifier
                 .offset { IntOffset(rest.x.toInt(), rest.y.toInt()) }
                 .size(PanelW, RowH)
+                // Overview is the front layer: the apps pass underneath it.
+                .zIndex(if (app) 0f else 1f)
                 .graphicsLayer {
                     val p = enter.value
                     val moved = shift()
-                    translationY = moved * (RowH + Gap).toPx() +
+                    val slot = row + moved
+                    // 0 in the list, 1 fully tucked under Overview.
+                    val under = if (app) (1f - slot).coerceAtLeast(0f) else 0f
+                    val depth = under.coerceAtMost(1f)
+                    val step = (RowH + Gap).toPx()
+                    // A tucked tile stops just above Overview, so its edge peeks out behind it.
+                    translationY = (moved + under) * step - depth * (step + 9.dp.toPx()) +
                         (from.center.y - origin.y - rest.y - size.height / 2) * (1f - p)
-                    val grow = 1f + 0.07f * selected().coerceIn(0f, 1f)
+                    val grow = (1f + 0.07f * selected().coerceIn(0f, 1f)) * (1f - 0.12f * depth)
                     scaleX = (0.5f + 0.5f * p) * grow
                     scaleY = (0.3f + 0.7f * p) * grow
-                    // Fades out as it scrolls past either end of the apps.
-                    val slot = row + moved
-                    val past = if (row == 0) 0f else maxOf(1f - slot, slot - SHOWN, 0f)
-                    alpha = (p * 3f).coerceIn(0f, 1f) * (1f - past * 2f).coerceIn(0f, 1f)
+                    val below = if (app) (slot - SHOWN).coerceAtLeast(0f) else 0f
+                    val gone = maxOf((under - 1f) * 1.5f, below * 2f).coerceIn(0f, 1f)
+                    alpha = (p * 3f).coerceIn(0f, 1f) * (1f - gone)
+                    // The front tile casts a shadow on what is under it.
+                    this.shape = shape
+                    shadowElevation = 14.dp.toPx() * covered()
                 }
                 .clip(shape)
                 .background(if (solid) Color(0xF2F2F4F8) else Color.Transparent)
@@ -363,12 +385,19 @@ object AppPicker {
         ) {
             if (!solid) Glass(backdrop, Modifier.matchParentSize(), shape,
                 tint = Color.White.copy(alpha = 0.62f), fixedOrigin = rest + origin)
+            // Keeps a tucked tile from showing through the front one, on see-through glass too.
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = covered() * 0.7f }.background(Color.White))
             Box(Modifier.matchParentSize().graphicsLayer { alpha = selected().coerceIn(0f, 1f) }.background(Color.White))
             Row(
-                Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                Modifier.fillMaxSize()
+                    // The name and icon fade as the tile sinks, and it falls into shade.
+                    .graphicsLayer { alpha = if (app) (1f - (1f - row - shift()) * 1.2f).coerceIn(0f, 1f) else 1f }
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content,
             )
+            if (app) Box(Modifier.matchParentSize()
+                .graphicsLayer { alpha = (1f - row - shift()).coerceIn(0f, 1f) * 0.3f }.background(Color.Black))
         }
     }
 

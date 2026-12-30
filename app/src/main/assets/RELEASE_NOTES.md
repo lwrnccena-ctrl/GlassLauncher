@@ -1,6 +1,9 @@
-# Glass 2.48.0
+# Glass 2.49.0
 
 ## New in this version
+- In the app picker, apps now slide under Overview and sink back with depth.
+
+## New in 2.48.0
 - Settings has a white search box that you type straight into.
 - On and off settings are now switches.
 
