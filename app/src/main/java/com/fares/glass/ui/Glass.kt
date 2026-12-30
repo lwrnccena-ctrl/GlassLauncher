@@ -100,7 +100,7 @@ fun Glass(
                     center = Offset(size.width / 2, size.height / 2),
                     radius = maxOf(size.width, size.height) * 0.75f,
                 )
-                // Video wallpaper: light glass without any blur (cheap on a TV).
+                // Video wallpaper or the Clear style: light glass without any blur (cheap on a TV).
                 val videoSheen = Brush.verticalGradient(
                     0f to Color.White.copy(alpha = 0.22f),
                     0.45f to Color.White.copy(alpha = 0.03f),
@@ -117,7 +117,7 @@ fun Glass(
                     if (!showPanel) return@onDrawBehind
                     val o = fixed.value ?: origin
                     // Read while drawing, so the look switches by itself when the wallpaper changes.
-                    val video = source == null && VideoSettings.active
+                    val video = source == null && (VideoSettings.active || (followStyle && TileGlass.clear))
                     if (TileGlass.reduce) {
                         drawPath(path, Color(0xF22C2C2E))
                         drawPath(path, Color.White.copy(alpha = 0.18f), style = Stroke(rimWidth))

@@ -1,6 +1,9 @@
-# Glass 2.46.0
+# Glass 2.47.0
 
 ## New in this version
+- A Clear glass style under Tile glass style: the wallpaper shows straight through, with no blur.
+
+## New in 2.46.0
 - The app picker is now separate rounded tiles. Overview comes out first and the apps follow.
 - Apps you add are asked to search for the selected movie. If one can't, the title is copied.
 

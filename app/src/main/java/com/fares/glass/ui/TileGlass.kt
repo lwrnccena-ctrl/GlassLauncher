@@ -31,12 +31,14 @@ object TileGlass {
     /**
      * Liquid: a clearer wallpaper, bent at the rim. Frosted: a heavy, milky blur.
      * Lite, for weak TVs: the blurred picture with a tint and a rim, and fewer layers on top.
+     * Clear: no picture or blur, the wallpaper shows straight through, as over a video wallpaper.
      */
     private var style by mutableIntStateOf(0)
-    private val styles = listOf("Liquid", "Frosted", "Lite")
+    private val styles = listOf("Liquid", "Frosted", "Lite", "Clear")
     /** True for every style that draws the heavy blur without bending it. */
-    val frosted get() = style != 0
+    val frosted get() = style == 1 || style == 2
     val lite get() = style == 2
+    val clear get() = style == 3
     val styleName get() = styles[style]
 
     /** Solid panels instead of glass, for devices that can't keep up with it. */

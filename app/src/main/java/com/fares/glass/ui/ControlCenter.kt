@@ -2049,8 +2049,8 @@ class ControlCenter(
         val top = remember { row1Top }
         Box(modifier.onGloballyPositioned { originY = it.positionInRoot().y }) {
             val shape = RoundedCornerShape(44.dp)
-            // A moving video has no blurred picture to look through, so the panel stays dark there.
-            val glass = if (VideoSettings.active) Modifier.background(Color(0xE61E1E28))
+            // With a moving video or the Clear style there is no blur, so the panel stays dark to be readable.
+            val glass = if (VideoSettings.active || TileGlass.clear) Modifier.background(Color(0xE61E1E28))
                 // The same Liquid or Frosted glass as the tiles, shaded so the white text stays readable.
                 else Modifier.glassEdge(true, 0f, shape).background(Color.Black.copy(alpha = 0.35f), shape)
             Box(

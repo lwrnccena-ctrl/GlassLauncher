@@ -296,7 +296,7 @@ private fun Th.TimeText(text: String, style: TextStyle, color: Color = ink) {
     val backdrop = LocalClockBackdrop.current
     val liquid = !TileGlass.frosted
     val picture = if (liquid) backdrop?.soft ?: backdrop?.frosted else backdrop?.frosted
-    if (backdrop == null || picture == null || material != 0 || brush != null || TileGlass.reduce || VideoSettings.active) {
+    if (backdrop == null || picture == null || material != 0 || brush != null || TileGlass.reduce || VideoSettings.active || TileGlass.clear) {
         BasicText(text, style = style)
         return
     }

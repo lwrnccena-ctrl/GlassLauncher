@@ -43,7 +43,7 @@ internal fun Modifier.tileBackdrop(focus: Float, shape: Shape, source: Backdrop?
         }
         // A moving video has no blurred picture, and a focused tile is solid white.
         val alpha = (1f - focus).coerceIn(0f, 1f)
-        if (backdrop == null || image == null || alpha == 0f || VideoSettings.active) return@drawBehind
+        if (backdrop == null || image == null || alpha == 0f || VideoSettings.active || TileGlass.clear) return@drawBehind
         clipPath(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) }) {
             if (frosted) drawImage(image, dstOffset = IntOffset(-origin.x.roundToInt(), -origin.y.roundToInt()),
                 dstSize = backdrop.screen, alpha = alpha, filterQuality = FilterQuality.Low)
