@@ -224,7 +224,7 @@ fun HomeHeader(
     val greeting = stringResource(plain) + ", " + name.ifBlank { FAMILY_NAME }
     val (time, date) = rememberClock(now)
     Column(modifier) {
-        BasicText(greeting, style = txt(white, 17.sp, FontWeight.SemiBold).copy(shadow = headerShadow))
+        if (Greeting.on) BasicText(greeting, style = txt(white, 17.sp, FontWeight.SemiBold).copy(shadow = headerShadow))
         if (showClock) FitBox(Modifier, maxWidth, maxHeight) { Column { ClockBody(style, now, time, date) } }
     }
 }

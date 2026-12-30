@@ -29,6 +29,7 @@ class GlassApp : Application() {
             override fun onActivityDestroyed(activity: Activity) {}
         })
         com.fares.glass.ui.TempUnit.load(this)
+        com.fares.glass.ui.Greeting.load(this)
         com.fares.glass.ui.FocusMode.load(this)
         val system = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
