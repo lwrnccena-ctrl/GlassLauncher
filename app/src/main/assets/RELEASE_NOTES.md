@@ -1,6 +1,9 @@
-# Glass 2.44.0
+# Glass 2.45.0
 
 ## New in this version
+- Overview now opens on the For you picture itself, with the director and cast added under the description.
+
+## New in 2.44.0
 - A search box at the top of Settings.
 
 ## New in 2.43.0

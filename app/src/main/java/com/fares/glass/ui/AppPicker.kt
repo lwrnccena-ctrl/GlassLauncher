@@ -56,6 +56,8 @@ object AppPicker {
     private var index by mutableIntStateOf(0)
     var open by mutableStateOf(false); private set
     private var details by mutableStateOf(false)
+    /** Overview: the home hero shows everything, and the picker and card row are out of the way. */
+    val expanded: Boolean get() = open && details
 
     /** Where the selected card is on screen, set by the card row. */
     var anchor: (() -> Rect?)? = null
@@ -192,20 +194,17 @@ object AppPicker {
     private val RowH = 48.dp
     private val Pad = 8.dp
     private const val SHOWN = 3
-    /** Length of the Overview opening, and its curve: a quick start and a soft stop. */
-    private const val OPENING = 840
-    private val Curve = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     /** A quarter of the row height, so the names keep their proportion to the panel. */
     private val NameSize = (RowH.value / 4).toInt()
 
     @Composable
     fun Layer(backdrop: Backdrop) {
         val progress = remember { Animatable(0f) }
-        LaunchedEffect(open) {
-            if (open) progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 320f, visibilityThreshold = 0.001f))
+        LaunchedEffect(open, details) {
+            if (open && !details) progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 320f, visibilityThreshold = 0.001f))
             else {
                 progress.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
-                card = null
+                if (!open) card = null
             }
         }
         val picked = card ?: return
@@ -331,108 +330,6 @@ object AppPicker {
                 MediaRows.cardImage(picked.art)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
 
-            picked.movie?.let { if (details && open) Details(it) }
-        }
-    }
-
-    /** The full screen hero with everything about the title. Its blocks rise in one after another. */
-    @Composable
-    private fun Details(movie: ForYou.Movie) {
-        fun white(size: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(Color.White, size.sp, weight, fontFamily = Typo.family)
-        val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-        suspend fun <T> read(block: () -> T) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { block() }
-        val art by produceState<ImageBitmap?>(HeroPictures.memory.get(movie.art), movie.art) {
-            if (value == null) value = read { HeroPictures.load(context, movie.art) }?.also { HeroPictures.memory.put(movie.art, it) }
-        }
-        val logo by produceState<ImageBitmap?>(null, movie.logo) {
-            value = if (movie.logo.isEmpty()) null else read { loadLogo(movie.logo) }
-        }
-        val studio by produceState<ImageBitmap?>(null, movie.studio) {
-            value = if (movie.studio.isEmpty()) null else read { loadLogo(movie.studio) }
-        }
-
-        // One clock for the whole opening; every block eases over its own slice of it.
-        val clock = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { clock.animateTo(OPENING.toFloat(), tween(OPENING, easing = androidx.compose.animation.core.LinearEasing)) }
-        fun eased(delay: Int, length: Int) = Curve.transform(((clock.value - delay) / length).coerceIn(0f, 1f))
-        fun rise(delay: Int) = Modifier.graphicsLayer {
-            val t = eased(delay, 500)
-            alpha = t
-            translationY = (1f - t) * 20.dp.toPx()
-        }
-
-        val shade = Color(0xFF0D0706)
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = eased(0, 300) }.background(shade).clipToBounds()) {
-            art?.let {
-                Image(it, null, Modifier.fillMaxSize().graphicsLayer {
-                    val t = eased(0, 700)
-                    alpha = t
-                    scaleX = 1.07f - 0.07f * t
-                    scaleY = scaleX
-                }, contentScale = ContentScale.Crop)
-            }
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(
-                0.1f to shade.copy(alpha = 0.96f), 0.5f to shade.copy(alpha = 0.85f), 1f to shade.copy(alpha = 0.15f))))
-
-            Column(Modifier.padding(start = 48.dp, top = 24.dp).width(640.dp)) {
-                Box(rise(80).height(80.dp), contentAlignment = Alignment.BottomStart) {
-                    val image = logo
-                    if (image != null) Image(image, movie.title, Modifier.width(340.dp).height(80.dp),
-                        contentScale = ContentScale.Fit, alignment = Alignment.BottomStart)
-                    else BasicText(movie.title, style = white(32, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Row(rise(140).padding(top = 10.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    val chip = RoundedCornerShape(5.dp)
-                    @Composable fun badge(words: String, fill: Color, ink: Color = Color.White) {
-                        if (words.isNotEmpty()) BasicText(words, Modifier.background(fill, chip).padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = white(13, FontWeight.Bold).copy(color = ink))
-                    }
-                    if (movie.rating.isNotEmpty()) badge("TMDB " + movie.rating, Color(0xFF0D253F), Color(0xFF90CEA1))
-                    badge(movie.age, Color(0x66000000))
-                    badge(movie.kind, Color(0x33FFFFFF))
-                    badge(movie.status, Color(0xFFB3261E))
-                    // On white, because many studio logos are black.
-                    studio?.let {
-                        Image(it, null, Modifier.width(64.dp).height(24.dp).background(Color.White, chip).padding(horizontal = 6.dp, vertical = 3.dp),
-                            contentScale = ContentScale.Fit)
-                    }
-                }
-                BasicText(listOf(movie.date, movie.length, movie.genres).filter { it.isNotEmpty() }.joinToString("  \u00b7  "),
-                    rise(190).padding(top = 8.dp), style = white(14, FontWeight.SemiBold))
-                BasicText(movie.overview, rise(240).padding(top = 8.dp).width(600.dp), style = white(13).copy(lineHeight = 18.sp),
-                    maxLines = 6, overflow = TextOverflow.Ellipsis)
-                if (movie.director.isNotEmpty()) BasicText("Directed by " + movie.director, rise(290).padding(top = 8.dp),
-                    style = white(13, FontWeight.SemiBold))
-                val cast = movie.cast.split("\n").filter { it.isNotEmpty() }
-                if (cast.isNotEmpty()) Column(rise(340)) {
-                    BasicText("Cast", Modifier.padding(top = 12.dp, bottom = 2.dp), style = white(16, FontWeight.Bold))
-                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                        cast.chunked(4).forEach { column ->
-                            Column(Modifier.width(300.dp)) {
-                                column.forEach { Person(it, white(13)) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun Person(line: String, look: TextStyle) {
-        val path = line.substringAfter('\t', "")
-        val photo by produceState<ImageBitmap?>(null, path) {
-            value = if (path.isEmpty()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { android.graphics.BitmapFactory.decodeFile(Uri.parse(path).path)?.asImageBitmap() }.getOrNull()
-            }
-        }
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            // A plain circle stands in when TMDB has no photo.
-            Box(Modifier.size(30.dp).clip(RoundedCornerShape(15.dp)).background(Color(0x33FFFFFF))) {
-                photo?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            }
-            BasicText(line.substringBefore('\t'), Modifier.padding(start = 12.dp), style = look, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 

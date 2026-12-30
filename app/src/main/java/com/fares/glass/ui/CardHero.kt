@@ -5,6 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -36,7 +42,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** The focused card's picture, full screen. Pictures are kept in memory and on disk for the day. */
-internal object HeroPictures {
+private object HeroPictures {
     val memory = object : android.util.LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 2
     }
@@ -78,12 +84,15 @@ internal object HeroPictures {
     }.getOrNull()
 }
 
-internal fun loadLogo(path: String): ImageBitmap? = runCatching {
+private fun loadLogo(path: String): ImageBitmap? = runCatching {
     BitmapFactory.decodeFile(Uri.parse(path).path)?.also { it.prepareToDraw() }?.asImageBitmap()
 }.getOrNull()
 
 private fun text(size: Int, weight: FontWeight = FontWeight.Normal, color: Color = Color.White) =
     TextStyle(color, size.sp, weight, fontFamily = Typo.family, shadow = Shadow(Color.Black, blurRadius = 8f))
+
+/** A quick start and a soft stop, shared with the card row that leaves while Overview opens. */
+internal val OverviewCurve = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun CardHero(mix: State<Float>) {
@@ -171,7 +180,21 @@ fun CardHero(mix: State<Float>) {
                 }
                 BasicText(listOf(movie.date, movie.length, movie.genres).filter { it.isNotEmpty() }.joinToString("  \u00b7  "),
                     Modifier.padding(top = 6.dp).height(22.dp), style = text(15), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(movie.overview, Modifier.padding(top = 8.dp).height(66.dp), style = text(14), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                // Overview opens up right here: the rest of the synopsis, then the director and the cast.
+                val open = AppPicker.expanded
+                val more by animateFloatAsState(if (open) 1f else 0f, tween(550, easing = OverviewCurve), label = "overview")
+                BasicText(movie.overview, Modifier.padding(top = 8.dp).animateContentSize(tween(550, easing = OverviewCurve)).heightIn(min = 66.dp),
+                    style = text(14), maxLines = if (open) 10 else 3, overflow = TextOverflow.Ellipsis)
+                if (more > 0.001f) Column(Modifier.graphicsLayer { alpha = more; translationY = (1f - more) * 16.dp.toPx() }) {
+                    fun line(label: String, value: String) = buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$label  ") }
+                        append(value)
+                    }
+                    if (movie.director.isNotEmpty()) BasicText(line("Director", movie.director), Modifier.padding(top = 12.dp), style = text(14))
+                    val names = movie.cast.split("\n").map { it.substringBefore('\t').substringBefore(" as ") }
+                        .filter { it.isNotBlank() }.joinToString(", ")
+                    if (names.isNotEmpty()) BasicText(line("Cast", names), Modifier.padding(top = 6.dp), style = text(14).copy(lineHeight = 21.sp))
+                }
             }
         } else {
             // Other rows: the name sits at the top left, in the same place as a For you title.

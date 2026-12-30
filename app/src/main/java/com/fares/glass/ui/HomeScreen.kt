@@ -1608,6 +1608,8 @@ fun HomeScreen(
             // In the same layer as the apps, so folders, menus and panels draw (and blur) over the rows.
             // Kept composed on the first row too (just invisible), so entering the drawer builds nothing.
             val folderFade = animateFloatAsState(if (Folders.busy) 0f else 1f, tween(280), label = "folderFade")
+            // Overview opens on the hero, so the card row slides down and out of its way.
+            val overview = animateFloatAsState(if (AppPicker.expanded) 1f else 0f, tween(550, easing = OverviewCurve), label = "overviewRow")
             if (!widgetsOpen) {
                 MediaRows.Panel(Modifier
                     .offset {
@@ -1615,7 +1617,10 @@ fun HomeScreen(
                         val held = (screenHeightDp - 8f).dp.toPx() - cardBottom.value
                         androidx.compose.ui.unit.IntOffset(0, (rest + (held - rest) * cardMix.value).roundToInt())
                     }
-                    .graphicsLayer { alpha = folderFade.value * (if (MediaRows.row >= 0) 1f else lowerRows) })
+                    .graphicsLayer {
+                        alpha = folderFade.value * (if (MediaRows.row >= 0) 1f else lowerRows) * (1f - overview.value)
+                        translationY = overview.value * 90.dp.toPx()
+                    })
             }
             if (moreApps && !widgetsOpen) {
                 androidx.compose.foundation.text.BasicText("More apps",
