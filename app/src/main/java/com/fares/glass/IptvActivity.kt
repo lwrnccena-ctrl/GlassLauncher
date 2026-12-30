@@ -48,6 +48,10 @@ private class Channel(val name: String, val url: String, val group: String, val 
 private class Show(val start: Long, val stop: Long, val title: String)
 
 class IptvActivity : Activity(), Player.Listener {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase.tvScaled())
+    }
+
     private val prefs by lazy { getSharedPreferences("iptv", Context.MODE_PRIVATE) }
     private val cache by lazy { File(filesDir, "iptv.m3u") }
     private lateinit var root: FrameLayout

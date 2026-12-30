@@ -28,6 +28,10 @@ import kotlin.math.sqrt
 
 /** The Family chat tile: signs in on first use, then shows the conversation. */
 class FamilyConvoActivity : Activity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase.tvScaled())
+    }
+
     private val green = Color.rgb(31, 143, 63)
     private val blue = Color.rgb(10, 111, 224)
     private val ink = Color.WHITE

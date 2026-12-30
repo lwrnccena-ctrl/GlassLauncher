@@ -344,7 +344,7 @@ object AppPicker {
         val rest = with(density) {
             Offset(
                 (from.center.x - origin.x - PanelW.toPx() / 2)
-                    .coerceIn(16.dp.toPx(), 960.dp.toPx() - PanelW.toPx() - 16.dp.toPx()),
+                    .coerceIn(16.dp.toPx(), Metrics.ScreenW.toPx() - PanelW.toPx() - 16.dp.toPx()),
                 from.top - origin.y - height.toPx() - 14.dp.toPx() + row * (RowH + Gap).toPx(),
             )
         }

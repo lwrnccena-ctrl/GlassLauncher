@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
         needsName.value = !firstRun.getBoolean("named", false)
 
         showUpdatePage(intent)
+        val phone = isPhone()
         setContent {
             // The layout is designed for a 960 x 540 dp screen (a 1080p Fire TV). TVs report all kinds of
             // densities, so scale it to fill the screen whatever the resolution and dpi.
@@ -203,8 +204,12 @@ class MainActivity : ComponentActivity() {
                     LocalDensity provides Density(scale, font),
                     com.fares.glass.ui.LocalClockBackdrop provides backdrop,
                 ) {
+                    // A phone fills its whole screen (wider canvas, same size UI); elsewhere it stays 960 x 540.
+                    val canvasW = if (phone) constraints.maxWidth / scale else 960f
+                    val canvasH = if (phone) constraints.maxHeight / scale else 540f
+                    com.fares.glass.ui.Metrics.ScreenW = canvasW.dp
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Box(Modifier.requiredSize(960.dp, 540.dp)) {
+                        Box(Modifier.requiredSize(canvasW.dp, canvasH.dp)) {
                             HomeScreen(
                                 repo, home, backdrop, wallpaper.value, wallpaperName.value, cc,
                                 onLaunch = ::launch, onCommand = ::run,
@@ -270,6 +275,11 @@ class MainActivity : ComponentActivity() {
         cc.open(com.fares.glass.ui.CcPage.Main)
         cc.openUpdate()
         home.mode = com.fares.glass.ui.Mode.Control
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.phoneFullScreen()
     }
 
     override fun onResume() {

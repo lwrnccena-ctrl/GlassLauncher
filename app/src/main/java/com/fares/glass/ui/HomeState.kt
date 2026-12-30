@@ -51,8 +51,11 @@ object Metrics {
     val Pitch: Dp get() = TileH + 52.dp
 
     /** Width of a whole row of icons, and where it starts so that the row is centered on the screen. */
+    /** Width of the screen in the layout: 960 dp on a TV, wider on a phone. */
+    var ScreenW by mutableStateOf(960.dp)
+
     val RowWidth: Dp get() = TileW * COLS + Gap * (COLS - 1)
-    val RowStart: Dp get() = (960.dp - RowWidth) / 2
+    val RowStart: Dp get() = (ScreenW - RowWidth) / 2
 
     /** First row position at the top: the Top Shelf fills the space above it. */
     val TopRowY = 392.dp

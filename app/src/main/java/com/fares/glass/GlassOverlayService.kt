@@ -247,7 +247,7 @@ class GlassOverlayService : AccessibilityService() {
         // Same scaling as MainActivity: the layout is designed for a 960 dp wide screen.
         val width = resources.displayMetrics.widthPixels
         val font = LocalDensity.current.fontScale
-        CompositionLocalProvider(LocalDensity provides Density(width / 960f, font)) {
+        CompositionLocalProvider(LocalDensity provides Density(minOf(width / 960f, resources.displayMetrics.heightPixels / 540f), font)) {
             // 0 -> 1 when opening, 1 -> 0 when closing. The panel reads it only while drawing.
             val progress = animateFloatAsState(
                 targetValue = if (visible) 1f else 0f,

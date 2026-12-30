@@ -355,8 +355,8 @@ object Folders {
                         if (folder != null) {
                             scaleX = 0.35f + 0.65f * t
                             scaleY = 0.35f + 0.65f * t
-                            translationX = (fromX - screen.screenWidthDp / 2f).dp.toPx() * (1f - t)
-                            translationY = (fromY - screen.screenHeightDp * 0.14f).dp.toPx() * (1f - t)
+                            translationX = (fromX - Metrics.ScreenW.value / 2f).dp.toPx() * (1f - t)
+                            translationY = (fromY - 540f * 0.14f).dp.toPx() * (1f - t)
                         }
                         alpha = (t * 1.6f).coerceIn(0f, 1f)
                     },

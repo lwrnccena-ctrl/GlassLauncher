@@ -1,6 +1,8 @@
 package com.fares.glass
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import android.content.Context
 import android.content.Intent
 import android.os.Process
@@ -17,6 +19,15 @@ class GlassApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) = activity.window.phoneFullScreen()
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
         com.fares.glass.ui.TempUnit.load(this)
         com.fares.glass.ui.FocusMode.load(this)
         val system = Thread.getDefaultUncaughtExceptionHandler()

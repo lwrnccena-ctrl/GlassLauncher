@@ -1554,7 +1554,7 @@ fun HomeScreen(
             }
             // Playback controls: above the dock's top-left corner, sliding down when the dock hides.
             if (!tvWallpaper && Features.music && NowPlaying.active) {
-                val screenH = LocalConfiguration.current.screenHeightDp.dp
+                val screenH = screenHeightDp.dp
                 // Cover art switch off: cover and singer glide to the corner when the dock hides.
                 val rest = if (!DepthSettings.on && !PlayerIdle.enabled && PlayerIdle.live) hideSlide else 0f
                 androidx.compose.runtime.SideEffect { PlayerIdle.rest = rest }
@@ -1773,7 +1773,7 @@ fun HomeScreen(
             val menuHeight = 46f + 50f * menu.size
             val above = ty - menuHeight - 14f > 16f
             val mx = (tx + Metrics.TileW.value / 2 - MenuWidth.value / 2)
-                .coerceIn(Metrics.Margin.value, 960f - Metrics.Margin.value - MenuWidth.value)
+                .coerceIn(Metrics.Margin.value, Metrics.ScreenW.value - Metrics.Margin.value - MenuWidth.value)
             val my = if (above) ty - menuHeight - 14f else ty + Metrics.TileH.value + 40f
             AnimatedVisibility(
                 state.mode == Mode.Menu, Modifier.offset(mx.dp, my.dp),
