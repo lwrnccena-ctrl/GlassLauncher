@@ -1,6 +1,9 @@
-# Glass 2.42.0
+# Glass 2.43.0
 
 ## New in this version
+- Overview is now a full screen picture with all the details and cast, and it opens with a smooth animation.
+
+## New in 2.42.0
 - Clocks without a panel have glass digits.
 
 ## New in 2.41.0

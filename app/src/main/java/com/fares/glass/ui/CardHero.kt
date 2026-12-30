@@ -36,7 +36,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** The focused card's picture, full screen. Pictures are kept in memory and on disk for the day. */
-private object HeroPictures {
+internal object HeroPictures {
     val memory = object : android.util.LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 2
     }
@@ -78,7 +78,7 @@ private object HeroPictures {
     }.getOrNull()
 }
 
-private fun loadLogo(path: String): ImageBitmap? = runCatching {
+internal fun loadLogo(path: String): ImageBitmap? = runCatching {
     BitmapFactory.decodeFile(Uri.parse(path).path)?.also { it.prepareToDraw() }?.asImageBitmap()
 }.getOrNull()
 
