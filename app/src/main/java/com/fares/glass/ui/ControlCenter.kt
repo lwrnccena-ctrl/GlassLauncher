@@ -2397,7 +2397,6 @@ class ControlCenter(
         }
     }
 
-    @Composable
     /** Touch: a tap on an item is "move there and press OK". */
     @Composable
     private fun Tap(select: () -> Unit, content: @Composable () -> Unit) {
@@ -2414,6 +2413,7 @@ class ControlCenter(
         return pointerInput(Unit) { detectTapGestures { tap.value() } }
     }
 
+    @Composable
     private fun focusAmount(focused: Boolean) =
         animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = 650f), label = "focus").value
 
