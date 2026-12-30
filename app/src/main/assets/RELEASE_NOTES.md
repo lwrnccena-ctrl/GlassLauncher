@@ -1,6 +1,12 @@
-# Glass 2.49.0
+# Glass 2.51.0
 
 ## New in this version
+- Sound output: choosing another device now disconnects the one in use.
+
+## New in 2.50.0
+- Sound output: press OK to connect or disconnect a Bluetooth speaker or headphones.
+
+## New in 2.49.0
 - In the app picker, apps now slide under Overview and sink back with depth.
 
 ## New in 2.48.0

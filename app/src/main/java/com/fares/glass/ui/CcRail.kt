@@ -98,12 +98,41 @@ object CcRail {
             return false
         }
         val row = outputs(c).getOrNull(focus) ?: return false
-        if (row.inUse) return false
-        val action = if (row.speaker) Settings.ACTION_SOUND_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS
-        return runCatching { c.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        return pick(c, row)
     }
 
-    class Output(val name: String, val speaker: Boolean, val inUse: Boolean)
+    /** The row being connected or disconnected, and what to say beside it. */
+    var noteFor by mutableStateOf<String?>(null); private set
+    var note by mutableStateOf(""); private set
+    private var busy = false
+
+    /**
+     * OK on a device connects it, OK again disconnects it, and TV speakers disconnects them all.
+     * Returns true only when the TV refused before and its Bluetooth settings were opened instead.
+     */
+    private fun pick(c: Context, row: Output): Boolean {
+        if (busy || (row.speaker && row.inUse)) return false
+        if (noteFor == row.name && note == FAILED) {
+            noteFor = null
+            return runCatching {
+                c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+        }
+        // The speakers row switches the Bluetooth ones off; a device row flips that device.
+        val on = !row.speaker && !row.inUse
+        busy = true
+        noteFor = row.name
+        note = if (on) "Connecting\u2026" else "Disconnecting\u2026"
+        com.fares.glass.sys.BluetoothController(c).audioLink(row.address, on) { done ->
+            busy = false
+            if (done) noteFor = null else note = FAILED
+        }
+        return false
+    }
+
+    private const val FAILED = "Failed \u00B7 OK for settings"
+
+    class Output(val name: String, val speaker: Boolean, val inUse: Boolean, val address: String? = null)
 
     /** TV speakers plus audio devices that are already paired. Nothing is scanned, paired or removed. */
     fun outputs(c: Context): List<Output> {
@@ -112,10 +141,12 @@ object CcRail {
         val paired = runCatching {
             (c.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter.bondedDevices
                 .filter { it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO }
-                .map { it.name ?: "Bluetooth device" }
+                .map { (it.name ?: "Bluetooth device") to it.address }
         }.getOrDefault(emptyList())
-        return listOf(Output("TV speakers", true, connected.isEmpty())) +
-            (paired + connected).distinct().map { Output(it, false, it in connected) }
+        val known = paired.map { (name, address) -> Output(name, false, name in connected, address) }
+        val others = connected.distinct().filter { name -> paired.none { it.first == name } }
+            .map { Output(it, false, true) }
+        return listOf(Output("TV speakers", true, connected.isEmpty())) + known + others
     }
 }
 
@@ -306,7 +337,8 @@ fun CcOutputPage() {
                 ) {
                     Symbol(if (row.speaker) Icons.Rounded.VolumeUp else Icons.Rounded.Bluetooth, 20.dp, fg)
                     BasicText(row.name, Modifier.weight(1f).padding(horizontal = 12.dp), style = txt(fg, 14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (row.inUse) Symbol(Icons.Rounded.Check, 20.dp, fg)
+                    if (CcRail.noteFor == row.name) BasicText(CcRail.note, style = txt(fg.copy(alpha = 0.65f), 11.sp, FontWeight.Medium), maxLines = 1)
+                    else if (row.inUse) Symbol(Icons.Rounded.Check, 20.dp, fg)
                 }
             }
         }

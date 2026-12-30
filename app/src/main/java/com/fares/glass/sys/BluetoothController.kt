@@ -158,6 +158,56 @@ class BluetoothController(context: Context) {
         }
     }
 
+    /**
+     * Connects or disconnects a speaker or headphones and reports whether it really happened.
+     * With no [address], every connected one is disconnected. Hidden Android calls: some TVs refuse them.
+     */
+    fun audioLink(address: String?, on: Boolean, done: (Boolean) -> Unit) {
+        val a = adapter ?: return done(false)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val listener = object : android.bluetooth.BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(p: Int, proxy: android.bluetooth.BluetoothProfile) {
+                fun finish(ok: Boolean) {
+                    a.closeProfileProxy(p, proxy)
+                    done(ok)
+                }
+                val targets = runCatching {
+                    if (address == null) proxy.connectedDevices
+                    else a.bondedDevices.orEmpty().filter { it.address == address }
+                }.getOrDefault(emptyList())
+                if (targets.isEmpty()) return finish(false)
+                // Asks every device to connect or disconnect, then waits until they all have.
+                fun change(devices: List<BluetoothDevice>, connect: Boolean, then: (Boolean) -> Unit) {
+                    fun reached() = runCatching {
+                        devices.all { (proxy.getConnectionState(it) == android.bluetooth.BluetoothProfile.STATE_CONNECTED) == connect }
+                    }.getOrDefault(false)
+                    if (reached()) return then(true)
+                    val accepted = devices.all { dev ->
+                        runCatching {
+                            proxy.javaClass.getMethod(if (connect) "connect" else "disconnect", BluetoothDevice::class.java)
+                                .invoke(proxy, dev) as Boolean
+                        }.onFailure { Log.w("Glass", "Bluetooth audio", it) }.getOrDefault(false)
+                    }
+                    if (!accepted) return then(false)
+                    var tries = 0
+                    main.post(object : Runnable {
+                        override fun run() {
+                            val ok = reached()
+                            if (ok || ++tries >= 20) then(ok) else main.postDelayed(this, 500)
+                        }
+                    })
+                }
+                // One output at a time: the device in use is let go before the new one is connected.
+                val others = if (on) runCatching { proxy.connectedDevices.filter { it.address != address } }.getOrDefault(emptyList())
+                    else emptyList()
+                change(others, false) { change(targets, on, ::finish) }
+            }
+
+            override fun onServiceDisconnected(p: Int) {}
+        }
+        if (!runCatching { a.getProfileProxy(app, listener, android.bluetooth.BluetoothProfile.A2DP) }.getOrDefault(false)) done(false)
+    }
+
     /** Forgets a paired device (hidden removeBond method, reachable on Android 7). */
     fun forget(address: String) {
         val dev = adapter?.bondedDevices?.firstOrNull { it.address == address } ?: return
