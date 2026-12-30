@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The panel that rises from behind a "For you" card and lists the installed streaming apps. */
+/** The tiles that rise from behind a "For you" card: Overview and the installed streaming apps. */
 object AppPicker {
     class Service(val name: String, val pkg: String, val icon: ImageBitmap?)
 
@@ -175,24 +175,49 @@ object AppPicker {
         close()
         if (service == null || title == null) return
         val query = Uri.encode(title)
-        val search = when {
-            "stremio" in service.pkg -> Intent(Intent.ACTION_VIEW, Uri.parse("stremio:///search?search=$query"))
-            "youtube" in service.pkg || "tizentube" in service.pkg ->
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$query"))
-            // The standard Android search request. Apps that don't take it are simply opened.
-            else -> Intent(Intent.ACTION_SEARCH).putExtra(SearchManager.QUERY, title)
-        }.setPackage(service.pkg)
         fun start(intent: Intent?) = intent != null &&
             runCatching { c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        val link = when {
+            "stremio" in service.pkg -> "stremio:///search?search=$query"
+            "youtube" in service.pkg || "tizentube" in service.pkg -> "https://www.youtube.com/results?search_query=$query"
+            "netflix" in service.pkg -> "https://www.netflix.com/search?q=$query"
+            else -> null
+        }
+        if (link != null && start(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(service.pkg))) return
+        if (searchInside(c, service.pkg, title)) return
+        // No way in from outside: the title is copied, ready to paste into the app's own search.
         val pm = c.packageManager
-        if (!start(search) && !start(pm.getLeanbackLaunchIntentForPackage(service.pkg) ?: pm.getLaunchIntentForPackage(service.pkg))) {
-            android.widget.Toast.makeText(c, "Can\u2019t open ${service.name}", android.widget.Toast.LENGTH_SHORT).show()
+        runCatching {
+            c.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("title", title))
+        }
+        val opened = start(pm.getLeanbackLaunchIntentForPackage(service.pkg) ?: pm.getLaunchIntentForPackage(service.pkg))
+        val message = if (opened) "${service.name} can\u2019t be searched from here. Title copied: $title"
+            else "Can\u2019t open ${service.name}"
+        android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** Tries each standard way of asking an app to search for [title]. */
+    private fun searchInside(c: Context, pkg: String, title: String): Boolean {
+        val actions = listOf(
+            Intent.ACTION_SEARCH,
+            "com.google.android.gms.actions.SEARCH_ACTION",
+            "android.media.action.MEDIA_SEARCH",
+        )
+        return actions.any { action ->
+            val intent = Intent(action).setPackage(pkg)
+                .putExtra(SearchManager.QUERY, title)
+                .putExtra(SearchManager.USER_QUERY, title)
+            // Naming the screen also reaches apps whose filter lacks the default category.
+            val screens = c.packageManager.queryIntentActivities(intent, 0).filter { it.activityInfo.exported }
+            val tries = screens.map { Intent(intent).setClassName(pkg, it.activityInfo.name) } + intent
+            tries.any { runCatching { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
         }
     }
 
     private val PanelW get() = Metrics.TileW * 1.18f
     private val RowH = 48.dp
-    private val Pad = 8.dp
+    private val Gap = 8.dp
     private const val SHOWN = 3
     /** A quarter of the row height, so the names keep their proportion to the panel. */
     private val NameSize = (RowH.value / 4).toInt()
@@ -212,9 +237,9 @@ object AppPicker {
         var origin by remember { mutableStateOf(Offset.Zero) }
         val list = services
         val rows = list.size.coerceIn(1, SHOWN)
-        // Overview row, divider, then the apps.
-        val height = RowH * (rows + 1) + 9.dp + Pad * 2
-        // The selector stays on the middle row while the list scrolls; only at the two ends does it move off it.
+        // The Overview tile, then the app tiles, each on its own.
+        val height = RowH * (rows + 1) + Gap * rows
+        // The selected tile stays on the middle row while the list scrolls; only at the two ends does it move off it.
         val first = (index - 2).coerceIn(0, maxOf(0, list.size - SHOWN))
         val motion = spring<Float>(dampingRatio = 1f, stiffness = 380f)
         val at = animateFloatAsState(index.toFloat(), motion, label = "pick")
@@ -223,93 +248,38 @@ object AppPicker {
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) * 0.4f }.background(Color.Black))
 
-            // Where the panel comes to rest, so its glass lines up with the wallpaper.
-            val rest = with(androidx.compose.ui.platform.LocalDensity.current) {
-                Offset(
-                    origin.x + (from.center.x - origin.x - PanelW.toPx() / 2)
-                        .coerceIn(16.dp.toPx(), 960.dp.toPx() - PanelW.toPx() - 16.dp.toPx()),
-                    from.top - height.toPx() - 14.dp.toPx(),
-                )
+            Tile(backdrop, origin, height, row = 0, order = 0, shift = { 0f },
+                selected = { 1f - at.value }, onTap = { details = true }) {
+                androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+                    val ink = Color(0xFF15171C)
+                    val w = 1.6.dp.toPx()
+                    drawCircle(ink, size.minDimension / 2 - w, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                    drawLine(ink, Offset(center.x, size.height * 0.46f), Offset(center.x, size.height * 0.70f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawCircle(ink, w * 0.7f, Offset(center.x, size.height * 0.30f))
+                }
+                BasicText("Overview", Modifier.padding(start = 8.dp).weight(1f), style = style(NameSize))
+                BasicText("\u203A", style = style(20))
             }
-            // A light solid panel when glass is off, because the names are dark.
-            val solid = TileGlass.reduce || VideoSettings.active
 
-            Box(
-                Modifier
-                    .offset {
-                        val x = (from.center.x - origin.x - PanelW.toPx() / 2)
-                            .coerceIn(16.dp.toPx(), 960.dp.toPx() - PanelW.toPx() - 16.dp.toPx())
-                        val y = from.top - origin.y - height.toPx() - 14.dp.toPx()
-                        IntOffset(x.toInt(), y.toInt())
-                    }
-                    .size(PanelW, height)
-                    .graphicsLayer {
-                        // Starts squeezed to the card's size behind the card, then rises and grows into place.
-                        val p = progress.value
-                        val hidden = 1f - p
-                        val restY = from.top - 14.dp.toPx() - size.height / 2
-                        translationY = (from.center.y - restY) * hidden
-                        scaleX = 0.5f + 0.5f * p
-                        scaleY = 0.3f + 0.7f * p
-                        alpha = (p * 3f).coerceIn(0f, 1f)
-                    }
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(if (solid) Color(0xF2F2F4F8) else Color.Transparent),
-            ) {
-                // Milky enough for the dark names to stay readable on any wallpaper.
-                if (!solid) Glass(backdrop, Modifier.matchParentSize(), RoundedCornerShape(22.dp),
-                    tint = Color.White.copy(alpha = 0.62f), fixedOrigin = rest)
-                Box(Modifier.fillMaxSize().padding(Pad)) {
-                // One selector for Overview and the apps, gliding the same way through both.
-                Box(
-                    Modifier.fillMaxWidth().height(RowH)
-                        .graphicsLayer {
-                            val a = at.value
-                            val gap = 9.dp.toPx()
-                            translationY = if (a < 1f) a * (RowH.toPx() + gap)
-                                else RowH.toPx() + gap + (a - 1f - top.value).coerceAtLeast(0f) * RowH.toPx()
-                        }
-                        .clip(RoundedCornerShape(14.dp)).background(Color.White),
-                )
-                Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().height(RowH).clip(RoundedCornerShape(14.dp))
-                        .pointerInput(Unit) { detectTapGestures(onTap = { details = true }) }
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
-                        val ink = Color(0xFF15171C)
-                        val w = 1.6.dp.toPx()
-                        drawCircle(ink, size.minDimension / 2 - w, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
-                        drawLine(ink, Offset(center.x, size.height * 0.46f), Offset(center.x, size.height * 0.70f), w, androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawCircle(ink, w * 0.7f, Offset(center.x, size.height * 0.30f))
-                    }
-                    BasicText("Overview", Modifier.padding(start = 8.dp).weight(1f), style = style(NameSize))
-                    BasicText("\u203A", style = style(20))
+            if (list.isEmpty()) {
+                Tile(backdrop, origin, height, row = 1, order = 1, shift = { 0f }, selected = { 0f }, onTap = {}) {
+                    BasicText("No apps chosen", style = style(14))
                 }
-                Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Color(0x33000000)))
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (list.isEmpty()) {
-                    BasicText("No apps chosen", Modifier.align(Alignment.Center), style = style(14))
-                } else Box(Modifier.fillMaxSize().clipToBounds()) {
-                    list.forEachIndexed { i, service ->
-                        Row(
-                            Modifier.fillMaxWidth().height(RowH)
-                                .graphicsLayer { translationY = (i - top.value) * RowH.toPx() }
-                                .pointerInput(service.pkg) { detectTapGestures(onTap = { choose(context, i) }) }
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            service.icon?.let { Image(it, null, Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))) }
-                            BasicText(service.name, Modifier.padding(start = 8.dp),
-                                style = style(NameSize).copy(lineHeight = (NameSize * 1.15f).sp),
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+            }
+            list.forEachIndexed { i, service ->
+                // Only the shown tiles, and one on either side to fade while scrolling.
+                if (i < first - 1 || i > first + SHOWN) return@forEachIndexed
+                androidx.compose.runtime.key(service.pkg) {
+                    val shown = i >= first && i < first + SHOWN
+                    Tile(backdrop, origin, height, row = i - first + 1, order = i - first + 1,
+                        shift = { first - top.value },
+                        selected = { 1f - kotlin.math.abs(at.value - (i + 1)) },
+                        onTap = { if (shown) choose(context, i) }) {
+                        service.icon?.let { Image(it, null, Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))) }
+                        BasicText(service.name, Modifier.padding(start = 8.dp),
+                            style = style(NameSize).copy(lineHeight = (NameSize * 1.15f).sp),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                }
-                }
-                }
                 }
             }
 
@@ -330,6 +300,75 @@ object AppPicker {
                 MediaRows.cardImage(picked.art)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
 
+        }
+    }
+
+    /**
+     * One rounded tile. It flies out of the card, Overview ([order] 0) first and the apps after it.
+     * [row] is its resting place, and [shift] how many rows it is from there while the list scrolls.
+     */
+    @Composable
+    private fun Tile(
+        backdrop: Backdrop,
+        origin: Offset,
+        height: androidx.compose.ui.unit.Dp,
+        row: Int,
+        order: Int,
+        shift: () -> Float,
+        selected: () -> Float,
+        onTap: () -> Unit,
+        content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+    ) {
+        val enter = remember { Animatable(0f) }
+        val showing = open && !details
+        LaunchedEffect(showing) {
+            if (showing) {
+                if (order > 0) kotlinx.coroutines.delay(40L + 70L * order.coerceAtMost(SHOWN))
+                enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f, visibilityThreshold = 0.001f))
+            } else enter.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+        }
+        val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val rest = with(density) {
+            Offset(
+                (from.center.x - origin.x - PanelW.toPx() / 2)
+                    .coerceIn(16.dp.toPx(), 960.dp.toPx() - PanelW.toPx() - 16.dp.toPx()),
+                from.top - origin.y - height.toPx() - 14.dp.toPx() + row * (RowH + Gap).toPx(),
+            )
+        }
+        val shape = RoundedCornerShape(16.dp)
+        // A light solid tile when glass is off, because the names are dark.
+        val solid = TileGlass.reduce || VideoSettings.active
+
+        Box(
+            Modifier
+                .offset { IntOffset(rest.x.toInt(), rest.y.toInt()) }
+                .size(PanelW, RowH)
+                .graphicsLayer {
+                    val p = enter.value
+                    val moved = shift()
+                    translationY = moved * (RowH + Gap).toPx() +
+                        (from.center.y - origin.y - rest.y - size.height / 2) * (1f - p)
+                    val grow = 1f + 0.07f * selected().coerceIn(0f, 1f)
+                    scaleX = (0.5f + 0.5f * p) * grow
+                    scaleY = (0.3f + 0.7f * p) * grow
+                    // Fades out as it scrolls past either end of the apps.
+                    val slot = row + moved
+                    val past = if (row == 0) 0f else maxOf(1f - slot, slot - SHOWN, 0f)
+                    alpha = (p * 3f).coerceIn(0f, 1f) * (1f - past * 2f).coerceIn(0f, 1f)
+                }
+                .clip(shape)
+                .background(if (solid) Color(0xF2F2F4F8) else Color.Transparent)
+                .pointerInput(Unit) { detectTapGestures(onTap = { tap() }) },
+        ) {
+            if (!solid) Glass(backdrop, Modifier.matchParentSize(), shape,
+                tint = Color.White.copy(alpha = 0.62f), fixedOrigin = rest + origin)
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = selected().coerceIn(0f, 1f) }.background(Color.White))
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
         }
     }
 

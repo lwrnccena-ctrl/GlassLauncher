@@ -1,6 +1,10 @@
-# Glass 2.45.0
+# Glass 2.46.0
 
 ## New in this version
+- The app picker is now separate rounded tiles. Overview comes out first and the apps follow.
+- Apps you add are asked to search for the selected movie. If one can't, the title is copied.
+
+## New in 2.45.0
 - Overview now opens on the For you picture itself, with the director and cast added under the description.
 
 ## New in 2.44.0
