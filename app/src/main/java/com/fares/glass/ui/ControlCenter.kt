@@ -243,11 +243,14 @@ private const val UPDATE_REPO = "lwrnccena-ctrl/GlassLauncher"
 /** Opening: the block grows just past full size, then settles back. Closing is faster, without the bounce. */
 private const val OpenGrowMs = 340
 private const val OpenSettleMs = 220
-const val CcOpenMs = OpenGrowMs + OpenSettleMs
+private const val GapSpringMs = 480
+const val CcOpenMs = OpenGrowMs + GapSpringMs
 const val CcCloseMs = 260
 
 private const val StartScale = 0.2f
 private const val Overshoot = 0.01f
+/** How much each gap between rows widens at the peak. */
+private val GapStretch = 12.dp
 
 /**
  * Progress of the open / close animation: 0 -> 1 when opening, 1 -> 0 when closing.
@@ -361,6 +364,26 @@ private fun Modifier.openFromCorner(reveal: CcReveal): Modifier {
         canvas.restoreToCount(saved)
     }
 }
+
+/**
+ * How stretched the gaps between rows are (1 = fully). They widen from the first frame, peak together with
+ * the overshoot, then spring back. Opening only.
+ */
+private fun gapAmount(reveal: CcReveal): Float {
+    val t = reveal.progress().coerceIn(0f, 1f)
+    if (!reveal.opening() || t >= 1f) return 0f
+    val ms = t * CcOpenMs
+    if (ms <= OpenGrowMs) return 1f - Math.pow(1.0 - ms / OpenGrowMs, 2.4).toFloat()
+    val after = ms - OpenGrowMs
+    val w = (2.0 * Math.PI / 380.0).toFloat()
+    val spring = kotlin.math.exp(-after / 100f) * (kotlin.math.cos(w * after) + kotlin.math.sin(w * after) / (100f * w))
+    // Fades the last trace out, so it lands exactly at rest.
+    return spring * (1f - ((after - 380f) / 100f).coerceIn(0f, 1f))
+}
+
+/** Moves a whole row down by the gaps above it. The rows themselves never stretch. */
+private fun Modifier.gapShift(reveal: CcReveal, row: Int): Modifier =
+    graphicsLayer { translationY = row * GapStretch.toPx() * gapAmount(reveal) }
 
 private val Ink = Color(0xFF111114)
 private val White = Color.White
@@ -2065,7 +2088,7 @@ class ControlCenter(
                                                 when (tab) {
                                                     1 -> CcMusicPage()
                                                     2 -> CcOutputPage()
-                                                    else -> MainPage()
+                                                    else -> MainPage(reveal)
                                                 }
                                             }
                                         }
@@ -2114,14 +2137,14 @@ class ControlCenter(
     }
 
     @Composable
-    private fun MainPage() {
+    private fun MainPage(reveal: CcReveal) {
         val clear = LocalClear.current
         val (time, date) = rememberClock(rememberNow())
         val t = tiles()
         Column(Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).width((PanelHeight - 16.dp) * (570f / 1016f))) {
             // Clock on the left, round ADB button on the right.
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().gapShift(reveal, 0),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -2134,7 +2157,7 @@ class ControlCenter(
 
             // Row 1: Wi-Fi | Bluetooth
             Row(
-                Modifier.fillMaxWidth().onGloballyPositioned {
+                Modifier.fillMaxWidth().gapShift(reveal, 1).onGloballyPositioned {
                     val b = it.boundsInRoot()
                     row1Top = b.top
                     row1Height = b.height
@@ -2154,7 +2177,7 @@ class ControlCenter(
 
             // Rows 2-3: Miracast / Hidden apps on the left, two vertical sliders on the right.
             Row(
-                Modifier.fillMaxWidth().height(TileHeight * 2 + 8.dp).onGloballyPositioned { row2Top = it.boundsInRoot().top },
+                Modifier.fillMaxWidth().gapShift(reveal, 2).height(TileHeight * 2 + 8.dp).onGloballyPositioned { row2Top = it.boundsInRoot().top },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Tap({ CcRail.onRail = false; CcRail.tab = 0; index = MIRACAST }) { SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight()) }
@@ -2179,7 +2202,7 @@ class ControlCenter(
 
             Column(Modifier.fillMaxWidth()) {
             // Row 4: four round, icon-only controls, one under each column.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().gapShift(reveal, 3), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(IosIcons.Dim, IosIcons.Screenshot, IosIcons.Moon, IosIcons.Power).forEachIndexed { k, icon ->
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Tap({ CcRail.onRail = false; CcRail.tab = 0; index = DIM + k }) { RoundButton(icon, index == DIM + k, TileHeight, if (k == 0 && DimOverlay.on) Orange else null) }
@@ -2189,7 +2212,7 @@ class ControlCenter(
 
             Spacer(Modifier.height(8.dp))
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().gapShift(reveal, 4),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 bottom.forEachIndexed { k, section ->
