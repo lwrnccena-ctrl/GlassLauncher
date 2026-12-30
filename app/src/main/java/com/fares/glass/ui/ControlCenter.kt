@@ -1,6 +1,7 @@
 package com.fares.glass.ui
 
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -245,7 +246,11 @@ private const val OpenGrowMs = 340
 private const val OpenSettleMs = 220
 private const val GapSpringMs = 480
 const val CcOpenMs = OpenGrowMs + GapSpringMs
-const val CcCloseMs = 260
+const val CcCloseMs = 460
+
+/** Closing: how long one piece takes to be pulled in, and how much later the farthest one leaves. */
+private const val AbsorbPieceMs = 290f
+private const val AbsorbLagMs = 170f
 
 private const val StartScale = 0.2f
 private const val Overshoot = 0.01f
@@ -316,7 +321,7 @@ private fun TextStyle.shade(on: Boolean): TextStyle =
  * Draws everything inside as one block that comes out of the panel's top-right corner. On the way the
  * lower left is pulled in; it flattens as the block arrives. Only drawing changes, never the layout.
  */
-private fun Modifier.openFromCorner(reveal: CcReveal): Modifier {
+private fun Modifier.openFromCorner(reveal: CcReveal, byPiece: () -> Boolean): Modifier {
     val matrix = android.graphics.Matrix()
     val from = FloatArray(8)
     val to = FloatArray(8)
@@ -326,7 +331,7 @@ private fun Modifier.openFromCorner(reveal: CcReveal): Modifier {
     return drawWithContent {
         val t = reveal.progress().coerceIn(0f, 1f)
         val opening = reveal.opening()
-        if (t >= 1f) {
+        if (t >= 1f || (!opening && byPiece())) {
             drawContent()
             return@drawWithContent
         }
@@ -384,6 +389,43 @@ private fun gapAmount(reveal: CcReveal): Float {
 /** Moves a whole row down by the gaps above it. The rows themselves never stretch. */
 private fun Modifier.gapShift(reveal: CcReveal, row: Int): Modifier =
     graphicsLayer { translationY = row * GapStretch.toPx() * gapAmount(reveal) }
+
+/** Where the whole panel is on screen, and the animation its pieces follow. */
+private class AbsorbHost(val reveal: CcReveal) {
+    var bounds = androidx.compose.ui.geometry.Rect.Zero
+}
+
+private val LocalAbsorb = androidx.compose.runtime.staticCompositionLocalOf<AbsorbHost?> { null }
+
+/**
+ * Closing: the panel's top-right corner pulls this piece in. Nearest pieces leave first, so the gaps stretch,
+ * while each piece keeps its shape. Only the layer changes, nothing is laid out again.
+ */
+private fun Modifier.absorbed(): Modifier = composed {
+    val host = LocalAbsorb.current ?: return@composed Modifier
+    val piece = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+    Modifier
+        // Measured only while opening or at rest, never while the piece is on its way to the corner.
+        .onGloballyPositioned { if (host.reveal.opening()) piece[0] = it.boundsInRoot() }
+        .graphicsLayer {
+            val t = host.reveal.progress().coerceIn(0f, 1f)
+            val r = piece[0]
+            if (host.reveal.opening() || r.isEmpty) return@graphicsLayer
+            val inset = 8.dp.toPx()
+            val dx = host.bounds.right - inset - r.center.x
+            val dy = host.bounds.top + inset - r.center.y
+            val far = kotlin.math.hypot(host.bounds.width, host.bounds.height).coerceAtLeast(1f)
+            val lag = (kotlin.math.hypot(dx, dy) / far).coerceIn(0f, 1f) * AbsorbLagMs
+            val x = (((1f - t) * CcCloseMs - lag) / AbsorbPieceMs).coerceIn(0f, 1f)
+            val pull = x * x * (1.6f - 0.6f * x)
+            translationX = dx * pull
+            translationY = dy * pull
+            scaleX = 1f - x * x * x
+            scaleY = scaleX
+            alpha = 1f - ((x - 0.75f) / 0.25f).coerceIn(0f, 1f)
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        }
+}
 
 private val Ink = Color(0xFF111114)
 private val White = Color.White
@@ -837,7 +879,7 @@ class ControlCenter(
     private val FRONT_GROUPS = 7
     private var adbFrom = 6
     private val groupHints = listOf("Look and layout", "Brightness, volume, glass", "Wi-Fi, Bluetooth, Miracast",
-        "For you, cards, Live TV", "Hidden apps, messaging", "Launcher, services, ADB",
+        "Movies, anime, Live TV", "Hidden apps, Get app", "Launcher, services, ADB",
         "Updates, units", "Connect once to allow Glass", "Settings that match your words")
     /** The drawing for each category above. */
     private val groupGlyphs = listOf(10, 13, 12, 15, 14, 11, 16, 17, 10)
@@ -874,7 +916,7 @@ class ControlCenter(
                 SetRow("Miracast", "") { openMiracast() },
             )
             3 -> listOf(
-                SetRow("For you (TMDB key)", if (ForYou.hasKey) "On" else "Off") { ForYou.editKey(context) },
+                SetRow("Movies & anime (TMDB key)", if (ForYou.hasKey) "On" else "Off") { ForYou.editKey(context) },
                 SetRow("App picker apps", "Choose") { AppPicker.chooseApps(context) },
                 SetRow("Greeting", if (Greeting.on) "On" else "Off") { Greeting.toggle(context) },
                 SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
@@ -887,6 +929,10 @@ class ControlCenter(
             4 -> listOf(
                 SetRow("Hidden apps", "${repo.hiddenCount} hidden, OK shows all") { repo.unhideAll() },
                 SetRow("Messaging", if (repo.messagingOn) "On" else "Off") { repo.setMessaging(!repo.messagingOn) },
+                SetRow("Get app", "Download code or link") {
+                    context.startActivity(android.content.Intent(context, com.fares.glass.GetAppActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                },
             )
             5 -> listOf(
                 adb("Default launcher"),
@@ -2015,12 +2061,18 @@ class ControlCenter(
     @Composable
     private fun PanelBody(backdrop: Backdrop, wallpaperName: String, reveal: CcReveal, modifier: Modifier) {
         previewBackdrop = backdrop
-        CompositionLocalProvider(LocalClear provides true) {
+        val absorb = remember(reveal) { AbsorbHost(reveal) }
+        // The main page is taken apart on the way out; other pages leave as one block.
+        val byPiece = { page == CcPage.Main && CcRail.tab == 0 }
+        CompositionLocalProvider(LocalClear provides true, LocalAbsorb provides absorb) {
             Box(
                 modifier
                     .size(PersonalWidth, maxOf(PanelHeight, PersonalHeight))
-                    .openFromCorner(reveal)
-                    .graphicsLayer { alpha = (reveal.progress() * 2f).coerceIn(0f, 1f) },
+                    .onGloballyPositioned { absorb.bounds = it.boundsInRoot() }
+                    .openFromCorner(reveal, byPiece)
+                    .graphicsLayer {
+                        alpha = if (!reveal.opening() && byPiece()) 1f else (reveal.progress() * 2f).coerceIn(0f, 1f)
+                    },
             ) {
                 val growing = (page == CcPage.Wifi || page == CcPage.Bluetooth) && !fromSettings
                 if (growing) morphPage = page
@@ -2043,6 +2095,7 @@ class ControlCenter(
                         Modifier.align(Alignment.TopEnd)
                             .padding(top = (wifiTop - 6.dp).coerceAtLeast(0.dp), end = PanelWidth + 46.dp)
                             .width(196.dp).height(PanelHeight - 80.dp)
+                            .absorbed()
                     )
                 }
                 AnimatedContent(
@@ -2092,7 +2145,7 @@ class ControlCenter(
                                                 }
                                             }
                                         }
-                                        CcSideRail()
+                                        Box(Modifier.absorbed()) { CcSideRail() }
                                     }
                                 }
                                 CcPage.GlassSettings -> GlassSettingsPage()
@@ -2147,11 +2200,11 @@ class ControlCenter(
                 Modifier.fillMaxWidth().gapShift(reveal, 0),
                 verticalAlignment = Alignment.Top,
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).absorbed()) {
                     BasicText(time, style = txt(White, 28.sp, FontWeight.Bold).shade(clear))
                     BasicText(date, style = txt(White.copy(alpha = 0.7f), 13.sp, FontWeight.Medium).shade(clear))
                 }
-                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = ADB_BTN }) { RoundButton(IosIcons.Gear, index == ADB_BTN) }
+                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = ADB_BTN }) { Box(Modifier.absorbed()) { RoundButton(IosIcons.Gear, index == ADB_BTN) } }
             }
             Spacer(Modifier.height(8.dp))
 
@@ -2166,11 +2219,11 @@ class ControlCenter(
             ) {
                 Tap({ CcRail.onRail = false; CcRail.tab = 0; index = WIFI }) { ModuleTile(t[0], index == WIFI, Modifier.weight(1f)
                     .onGloballyPositioned { wifiRect = it.boundsInRoot() }
-                    .graphicsLayer { alpha = 1f }
+                    .absorbed()
                     ) }
                 Tap({ CcRail.onRail = false; CcRail.tab = 0; index = BLUETOOTH }) { ModuleTile(t[1], index == BLUETOOTH, Modifier.weight(1f)
                     .onGloballyPositioned { btRect = it.boundsInRoot() }
-                    .graphicsLayer { alpha = 1f }
+                    .absorbed()
                     ) }
             }
             Spacer(Modifier.height(8.dp))
@@ -2180,7 +2233,7 @@ class ControlCenter(
                 Modifier.fillMaxWidth().gapShift(reveal, 2).height(TileHeight * 2 + 8.dp).onGloballyPositioned { row2Top = it.boundsInRoot().top },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = MIRACAST }) { SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight()) }
+                Tap({ CcRail.onRail = false; CcRail.tab = 0; index = MIRACAST }) { SmartTile(index == MIRACAST, Modifier.weight(1f).fillMaxHeight().absorbed()) }
                 // Up / Down change the level, OK on the volume mutes.
                 Row(
                     Modifier.weight(1f).fillMaxHeight(),
@@ -2189,12 +2242,12 @@ class ControlCenter(
                     Tap({ CcRail.onRail = false; CcRail.tab = 0; index = BRIGHTNESS }) { VerticalLevelSlider(
                         IosIcons.Sun, SunYellow, levels.brightness,
                         if (levels.canSetBrightness) null else "No access", index == BRIGHTNESS,
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).absorbed(),
                     ) }
                     Tap({ CcRail.onRail = false; CcRail.tab = 0; index = VOLUME }) { VerticalLevelSlider(
                         if (levels.volume == 0) IosIcons.SpeakerOff else IosIcons.Speaker,
                         SunYellow, levels.volume, null, index == VOLUME,
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).absorbed(),
                     ) }
                 }
             }
@@ -2204,7 +2257,7 @@ class ControlCenter(
             // Row 4: four round, icon-only controls, one under each column.
             Row(Modifier.fillMaxWidth().gapShift(reveal, 3), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(IosIcons.Dim, IosIcons.Screenshot, IosIcons.Moon, IosIcons.Power).forEachIndexed { k, icon ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).absorbed(), contentAlignment = Alignment.Center) {
                         Tap({ CcRail.onRail = false; CcRail.tab = 0; index = DIM + k }) { RoundButton(icon, index == DIM + k, TileHeight, if (k == 0 && DimOverlay.on) Orange else null) }
                     }
                 }
@@ -2217,7 +2270,7 @@ class ControlCenter(
             ) {
                 bottom.forEachIndexed { k, section ->
                     val focused = index == FIRST_BOTTOM + k
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).absorbed(), contentAlignment = Alignment.Center) {
                         when (k) {
                             FOCUS_SLOT -> Box {
                                 FocusRipple(FocusMode.on, Modifier.size(TileHeight))
@@ -2836,7 +2889,7 @@ class ControlCenter(
                                         else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
-                                            switch = g != 7 && r.title != "For you (TMDB key)",
+                                            switch = g != 7 && r.title != "Movies & anime (TMDB key)",
                                         ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {

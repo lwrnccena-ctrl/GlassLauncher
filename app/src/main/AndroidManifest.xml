@@ -1,17 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <!-- Weather -->
-    <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- Updates: lets Glass install a new version of itself -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- Custom wallpaper, fonts and icons: /sdcard/Glass/ -->
+    <!-- Custom wallpaper and fonts: /sdcard/Glass/ -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
 
     <!-- Control Center: Wi-Fi and Bluetooth managed inside Glass -->
@@ -21,10 +14,6 @@
     <!-- Android 7: Wi-Fi / Bluetooth scanning needs location (granted over ADB) -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <!-- Android 13+: Wi-Fi scanning without location services -->
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
-        android:usesPermissionFlags="neverForLocation"
-        xmlns:tools="http://schemas.android.com/tools" tools:targetApi="33" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
@@ -33,24 +22,7 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
         xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
 
-    <!-- Brightness slider in the Control Center: `adb shell appops set com.fares.glass WRITE_SETTINGS allow` -->
-    <uses-permission android:name="android.permission.WRITE_SETTINGS"
-        xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
-
-    <!-- Screen dim tile: dark layer over everything. Granted over ADB: `appops set com.fares.glass SYSTEM_ALERT_WINDOW allow` -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-
-    <!-- Recent apps: Up on a card closes that app -->
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
-
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
-
     <queries>
-        <!-- Which launchers exist (HomeAccessibilityService tells a real Home screen from a popup) -->
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.HOME" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
@@ -58,16 +30,6 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <!-- Icon packs (ADW / Nova / GO format) -->
-        <intent>
-            <action android:name="org.adw.launcher.THEMES" />
-        </intent>
-        <intent>
-            <action android:name="com.novalauncher.THEME" />
-        </intent>
-        <intent>
-            <action android:name="com.gau.go.launcherex.theme" />
         </intent>
         <!-- Settings screens offered by the Control Center (depending on the TV) -->
         <intent>
@@ -116,44 +78,15 @@
             <action android:name="android.bluetooth.adapter.action.REQUEST_ENABLE" />
         </intent>
     </queries>
-
-    <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+<uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />
 
     <application
-        android:name=".GlassApp"
         android:label="@string/app_name"
         android:icon="@drawable/ic_launcher"
         android:banner="@drawable/banner"
-        android:largeHeap="true"
-        android:usesCleartextTraffic="true"
         android:allowBackup="false"
         android:supportsRtl="false"
         android:theme="@style/Theme.Glass">
-
-        <activity
-            android:name=".FontImportActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <activity
-            android:name=".FamilyPlayerActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
-
-        <activity
-            android:name=".FamilyReplyActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
-
-        <activity
-            android:name=".FamilyChatActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:exported="false" />
 
         <activity
             android:name=".MainActivity"
@@ -163,7 +96,7 @@
             android:clearTaskOnLaunch="true"
             android:excludeFromRecents="true"
             android:resumeWhilePausing="true"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -173,73 +106,17 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Updates: shares the downloaded APK with the installer -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
-        <!-- Home button override: opens Glass instead of the stock launcher -->
         <service
-            android:name=".HomeAccessibilityService"
-            android:exported="false"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            android:name=".HomeOverrideService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:label="Glass Home Override"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data
                 android:name="android.accessibilityservice"
-                android:resource="@xml/home_accessibility_service" />
+                android:resource="@xml/accessibility_service_config" />
         </service>
-
-        <!-- Recent apps previews: takes a small picture of each app you use -->
-        <service
-            android:name=".sys.GlassAccessibilityService"
-            android:exported="false"
-            android:label="Glass previews"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/glass_accessibility" />
-        </service>
-
-        <!-- Control Center over other apps: opens when you press the menu button -->
-        <service
-            android:name=".GlassOverlayService"
-            android:exported="false"
-            android:label="Glass overlay"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/glass_overlay_service" />
-        </service>
-
-        <!-- Now playing card: lets Glass see which media is playing -->
-        <service
-            android:name=".sys.MediaListener"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-        <activity android:name=".IptvActivity" android:screenOrientation="sensorLandscape" android:label="Live TV" android:banner="@drawable/banner_iptv" android:icon="@drawable/banner_iptv" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.fares.glass.iptv" android:enableOnBackInvokedCallback="false" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-        <activity android:name=".FamilyConvoActivity" android:screenOrientation="sensorLandscape" android:label="Family chat" android:banner="@drawable/banner_family_chat" android:icon="@drawable/banner_family_chat" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.fares.glass.chat" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <activity android:name=".AdbIpActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <activity android:name=".FamilyPhotoActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
     </application>
 </manifest>
