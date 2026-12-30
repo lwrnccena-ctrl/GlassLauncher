@@ -94,7 +94,7 @@ class GlassOverlayService : AccessibilityService() {
         private const val PANEL_COLOR = 0xE02E2A44.toInt()
 
         /** The window shrinks back to 1x1 this long after closing (must be longer than CcCloseMs). */
-        private const val HIDE_DELAY_MS = 300L
+        private const val HIDE_DELAY_MS = 600L
 
         @Volatile private var instance: GlassOverlayService? = null
 
