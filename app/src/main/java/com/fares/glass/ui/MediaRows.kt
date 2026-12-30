@@ -46,7 +46,7 @@ object MediaRows {
     /** Rows with the full-screen hero, where the selection stays in the first column. */
     private fun heroRow(name: String) = name == TOP_MOVIES || name == TRENDING_ANIME
 
-    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null, val movie: ForYou.Movie? = null)
+    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null, val movie: ForYou.Movie? = null, val refresh: Boolean = false)
 
     val apps = listOf("nuvio" to "Nuvio", "cloudstream" to "CloudStream", "youtube" to "YouTube", "tizentube" to "TizenTube", "iptv" to "Live TV")
     private const val PERMISSION = "android.permission.READ_TV_LISTINGS"
@@ -227,6 +227,7 @@ object MediaRows {
                     val picks = listOf(TOP_MOVIES to ForYou.movies, TRENDING_ANIME to ForYou.anime)
                         .map { (name, list) -> name to list.take(max).map { Card(it.title, "TMDB", it.art, null, 0f, movie = it) } }
                         .filter { wantForYou && it.second.isNotEmpty() }
+                        .map { (name, cards) -> name to cards + Card("Refresh", "New titles", null, null, 0f, refresh = true) }
                     val all = picks + result
                     // A row may arrive while cards are selected: stay on the same one.
                     val selected = rows.getOrNull(row)?.first
@@ -348,10 +349,21 @@ object MediaRows {
             KeyEvent.KEYCODE_BACK -> if (!down) { keep(row); row = -1 }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let {
                 // A "For you" title asks which app to use; the other cards open where they came from.
-                if (it.movie != null) AppPicker.show(c, it) else { keep(row); row = -1; open(c, it) }
+                if (it.refresh) refresh(c) else if (it.movie != null) AppPicker.show(c, it) else { keep(row); row = -1; open(c, it) }
             }
         }
         return true
+    }
+
+    private fun refresh(c: Context) {
+        val app = c.applicationContext
+        ForYou.refresh(app) { ok ->
+            // Back to the first of the new titles, if the person is still on the Refresh card.
+            if (ok) {
+                if (focusedCard?.refresh == true) col = 0
+                load(app)
+            } else android.widget.Toast.makeText(app, "Couldn\u2019t refresh. Check the connection.", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** White with a soft shadow, readable straight on the wallpaper. */
@@ -456,6 +468,8 @@ object MediaRows {
                     val logo = card.channel != null
                     Image(it, null, Modifier.fillMaxSize().padding(if (logo) 8.dp else 0.dp), contentScale = if (logo) ContentScale.Fit else ContentScale.Crop)
                 }
+                if (card.refresh) BasicText(if (ForYou.refreshing) "\u2026" else "\u21BB",
+                    Modifier.align(androidx.compose.ui.Alignment.Center), style = label(34))
                 if (card.progress > 0f) Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth(card.progress).height(4.dp).background(Color.White))
             }
             BasicText(card.title, Modifier.graphicsLayer { translationY = 4.dp.toPx() * lift }, style = label(13), maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -564,6 +564,15 @@ class ControlCenter(
     private var beforeLog = 0
     /** The Software Update page, shown over the System settings. */
     private var updatePage by mutableStateOf(false)
+    /** The Get app page, shown over the Apps settings. */
+    private var appPage by mutableStateOf(false)
+
+    private fun openGetApp() {
+        GetApp.leave = { close() }
+        GetApp.open(context)
+        appPage = true
+    }
+
     private val notesScroll = androidx.compose.foundation.ScrollState(0)
     /** Up / Down presses on the changelog. The page does the scrolling: animations need its frame clock. */
     private var notesMove by mutableIntStateOf(0)
@@ -575,7 +584,7 @@ class ControlCenter(
 
     /** Software Update stays up while an update downloads or waits to be installed, so Install now is still there. */
     val holdsUpdate: Boolean
-        get() = updatePage && com.fares.glass.UpdateChecker.let { it.progress >= 0 || it.file != null }
+        get() = updatePage && com.fares.glass.UpdateChecker.let { it.progress >= 0 || it.file != null } || appPage && GetApp.busy
 
     fun openUpdate() {
         if (page != CcPage.Personalization) openPersonalization(0)
@@ -717,7 +726,7 @@ class ControlCenter(
         }
     }
 
-    val typing get() = passwordFor != null || pairStep != 0 || searchTyping
+    val typing get() = passwordFor != null || pairStep != 0 || searchTyping || GetApp.typing
 
     /** The letters are going into the Settings search box. */
     private var searchTyping by mutableStateOf(false)
@@ -833,6 +842,8 @@ class ControlCenter(
     fun close() {
         searchTyping = false
         updatePage = false
+        appPage = false
+        GetApp.typing = false
         leaveLog()
         fromSettings = false
         wifi.stop()
@@ -874,6 +885,7 @@ class ControlCenter(
     )
 
     private val UPDATE_PANE = 99
+    private val APP_PANE = 98
 
     private val groupNames = listOf("Personalization", "Display & sound", "Network & devices", "Home content", "Apps", "Permissions & setup", "System", "ADB setup", "Search results")
     private val FRONT_GROUPS = 7
@@ -929,10 +941,7 @@ class ControlCenter(
             4 -> listOf(
                 SetRow("Hidden apps", "${repo.hiddenCount} hidden, OK shows all") { repo.unhideAll() },
                 SetRow("Messaging", if (repo.messagingOn) "On" else "Off") { repo.setMessaging(!repo.messagingOn) },
-                SetRow("Get app", "Download code or link") {
-                    context.startActivity(android.content.Intent(context, com.fares.glass.GetAppActivity::class.java)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                },
+                SetRow("Get app", "Download code or link") { openGetApp() },
             )
             5 -> listOf(
                 adb("Default launcher"),
@@ -1213,6 +1222,7 @@ class ControlCenter(
 
     private fun openPersonalization(category: Int) {
         updatePage = false
+        appPage = false
         packs = CustomIcons.listPacks(context)
         packKeys = packs.keys.toList()
         val count = Wallpapers.count(context)
@@ -1917,6 +1927,7 @@ class ControlCenter(
 
     fun cancelPassword() {
         searchTyping = false
+        GetApp.typing = false
         passwordFor = null
         password = ""
         pairStep = 0
@@ -1950,6 +1961,17 @@ class ControlCenter(
                     if (e.repeatCount == 0) { expanded = null; buttons.getOrNull(choice)?.second?.invoke() }
                 AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_DPAD_UP, AndroidKey.KEYCODE_DPAD_DOWN -> if (e.repeatCount == 0) expanded = null
                 AndroidKey.KEYCODE_MENU -> close()
+            }
+            return true
+        }
+        if (page == CcPage.Personalization && appPage) {
+            when (e.keyCode) {
+                AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
+                    if (e.repeatCount == 0) GetApp.press()
+                in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9 -> GetApp.digit("${e.keyCode - AndroidKey.KEYCODE_0}")
+                AndroidKey.KEYCODE_BACK -> if (e.repeatCount == 0 && !GetApp.back()) appPage = false
+                AndroidKey.KEYCODE_MENU -> close()
+                else -> if ((dx != 0 || dy != 0) && !GetApp.move(dx, dy)) appPage = false
             }
             return true
         }
@@ -2802,6 +2824,7 @@ class ControlCenter(
                 BasicText(
                     when {
                         updatePage -> "Software Update"
+                        appPage -> "Get app"
                         group < 0 -> "Settings"
                         group == 0 && personalZone == 1 -> cats[personalCat].first
                         else -> groupNames[group]
@@ -2817,7 +2840,7 @@ class ControlCenter(
                     ) {
                         PremiumIcon(
                             when {
-                                updatePage -> 30
+                                updatePage || appPage -> 30
                                 group < 0 -> groupGlyphs[frontRow.coerceAtLeast(0)]
                                 group == 0 -> personalCat
                                 else -> groupGlyphs[group]
@@ -2837,6 +2860,7 @@ class ControlCenter(
                             "Use your own .ttf or .otf file for the text.", "Messages from your family on the TV")
                         BasicText(
                             when {
+                                appPage -> GetApp.detail
                                 updatePage -> com.fares.glass.UpdateChecker.release?.let {
                                     "Version ${it.version}" + if (it.apkSize > 0) "\n%.1f MB".format(it.apkSize / 1048576.0) else ""
                                 } ?: ""
@@ -2844,25 +2868,27 @@ class ControlCenter(
                                 group == 0 -> about[personalCat]
                                 group == 7 -> adbStatus.ifEmpty { if (adbConnected) "Connected" else groupHints[7] }
                                 else -> groupHints[group]
-                            }, Modifier.widthIn(max = 280.dp).height(64.dp),
+                            }, Modifier.widthIn(max = 280.dp).height(if (appPage) 110.dp else 64.dp),
                             style = txt(White.copy(alpha = 0.65f), 14.sp, FontWeight.Medium)
                                 .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
                         )
                     }
                     // The list morphs into the next page; the icon on the left morphs with it.
                     androidx.compose.animation.AnimatedContent(
-                        if (updatePage) UPDATE_PANE else group,
+                        if (updatePage) UPDATE_PANE else if (appPage) APP_PANE else group,
                         Modifier.weight(1.2f).fillMaxHeight(),
                         transitionSpec = {
-                            val from = if (targetState < 0 || initialState == UPDATE_PANE) 1.08f else 0.86f
-                            val to = if (targetState < 0 || initialState == UPDATE_PANE) 0.86f else 1.08f
+                            val from = if (targetState < 0 || initialState >= APP_PANE) 1.08f else 0.86f
+                            val to = if (targetState < 0 || initialState >= APP_PANE) 0.86f else 1.08f
                             (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(360), initialScale = from)) togetherWith
                                 (fadeOut(tween(160)) + scaleOut(tween(300), targetScale = to))
                         },
                         label = "settingsPage",
                     ) { g ->
                     Box(Modifier.fillMaxSize()) {
-                        if (g == UPDATE_PANE) {
+                        if (g == APP_PANE) {
+                            GetAppPane()
+                        } else if (g == UPDATE_PANE) {
                             UpdatePane()
                         } else if (g != 0) {
                             val scroll = rememberScrollState()
@@ -2959,6 +2985,63 @@ class ControlCenter(
             if (switch && (status == "On" || status == "Off")) Switch(status == "On") else {
                 BasicText(status, Modifier.widthIn(max = 130.dp), style = txt(fg.copy(alpha = 0.55f), 12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText("  \u203A", style = txt(fg.copy(alpha = 0.55f), 16.sp, FontWeight.Medium))
+            }
+        }
+    }
+
+    /** Get app: the keypad, or the buttons of the current step. */
+    @Composable
+    private fun GetAppPane() {
+        val field = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(GetApp.typing) {
+            if (GetApp.typing) {
+                field.requestFocus()
+                keyboard?.show()
+            } else keyboard?.hide()
+        }
+        @Composable
+        fun Key(i: Int, label: String, modifier: Modifier) {
+            val f = focusAmount(GetApp.focus == i && !GetApp.typing)
+            Box(modifier.height(46.dp)) {
+                Tap({ GetApp.focus = i }) {
+                    Box(
+                        Modifier.fillMaxSize().tappable().graphicsLayer { scaleX = 1f + 0.03f * f; scaleY = 1f + 0.03f * f }
+                            .background(lerp(White.copy(alpha = 0.08f), White.copy(alpha = 0.95f), f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { BasicText(label, style = txt(lerp(White, Ink, f), 14.sp, FontWeight.SemiBold)) }
+                }
+            }
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (GetApp.step == GetApp.Step.Code) {
+                BasicText(GetApp.code.ifEmpty { "\u2013" }, style = txt(White, 28.sp, FontWeight.SemiBold))
+                GetApp.keys.chunked(3).forEachIndexed { r, row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEachIndexed { c, label -> Key(r * 3 + c, label, Modifier.width(104.dp)) }
+                    }
+                }
+                Key(12, "Type a link instead  \u203A", Modifier.fillMaxWidth())
+            } else {
+                if (GetApp.step == GetApp.Step.Link) BasicTextField(
+                    value = GetApp.link,
+                    onValueChange = { GetApp.link = it },
+                    singleLine = true,
+                    textStyle = txt(Ink, 15.sp, FontWeight.Medium),
+                    cursorBrush = SolidColor(WifiBlue),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { GetApp.submitLink() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(field)
+                        .background(White, RoundedCornerShape(12.dp)).padding(16.dp),
+                )
+                if (GetApp.step == GetApp.Step.Downloading) Box(Modifier.fillMaxWidth().height(8.dp).background(White.copy(alpha = 0.2f), RoundedCornerShape(4.dp))) {
+                    Box(Modifier.fillMaxWidth(GetApp.progress / 100f).fillMaxHeight().background(White, RoundedCornerShape(4.dp)))
+                }
+                GetApp.buttons().forEachIndexed { i, b -> Key(i, b.first, Modifier.fillMaxWidth()) }
             }
         }
     }

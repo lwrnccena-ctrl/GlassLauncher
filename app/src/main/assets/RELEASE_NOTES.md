@@ -1,6 +1,10 @@
-# Glass 2.52.0
+# Glass 2.55.0
 
 ## New in this version
+- Get app now opens inside Settings.
+- A Refresh card at the end of Top Movies and Trending Anime.
+
+## Earlier
 - A Wallpaper blur switch for Control Center and the long-press menu.
 
 ## New in 2.51.0

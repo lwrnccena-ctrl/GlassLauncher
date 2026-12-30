@@ -43,6 +43,10 @@ object ForYou {
     var anime by mutableStateOf(listOf<Movie>()); private set
     var hasKey by mutableStateOf(false); private set
     @Volatile private var busy = false
+    /** True while the Refresh card is fetching new titles. */
+    var refreshing by mutableStateOf(false); private set
+    private var lastSeeds = listOf<String>()
+    private var lastMax = 10
     private var triedAt = 0L
 
     private fun prefs(c: Context) = c.getSharedPreferences("for_you", Context.MODE_PRIVATE)
@@ -69,6 +73,35 @@ object ForYou {
             .show()
     }
 
+    /** The Refresh card: fetch now and put titles that are not on screen first. */
+    fun refresh(c: Context, done: (Boolean) -> Unit) {
+        val app = c.applicationContext
+        val key = prefs(app).getString("key", "").orEmpty()
+        if (key.isEmpty() || busy) return
+        busy = true
+        refreshing = true
+        val seeds = lastSeeds
+        val max = lastMax
+        io.execute {
+            val saved = read(app)
+            val savedAnime = read(app, ANIME)
+            val seed = System.currentTimeMillis()
+            val list = runCatching { fetch(app, key, seeds, max, seed, saved.map { it.id }.toSet()) }.getOrDefault(emptyList())
+            val shows = runCatching { fetchAnime(app, key, max, savedAnime.map { it.id }.toSet()) }.getOrDefault(emptyList())
+            val ok = list.isNotEmpty() || shows.isNotEmpty()
+            if (ok) {
+                val newMovies = list.ifEmpty { saved }
+                val newAnime = shows.ifEmpty { savedAnime }
+                write(app, newMovies)
+                write(app, newAnime, ANIME)
+                clean(app, newMovies + newAnime)
+                main.post { if (hasKey) { movies = newMovies; anime = newAnime } }
+            }
+            busy = false
+            main.post { refreshing = false; done(ok) }
+        }
+    }
+
     /** Cheap to call often: it only goes online when the day has changed. */
     fun load(c: Context, seeds: List<String>, max: Int, done: () -> Unit) {
         val app = c.applicationContext
@@ -76,6 +109,8 @@ object ForYou {
         val key = p.getString("key", "").orEmpty()
         hasKey = key.isNotEmpty()
         if (key.isEmpty()) return
+        lastSeeds = seeds
+        lastMax = max
         val day = today()
         val fresh = p.getString("day_badge", "") == day
         val now = android.os.SystemClock.elapsedRealtime()
@@ -90,7 +125,7 @@ object ForYou {
             }
             if (!(fresh && saved.isNotEmpty() && savedAnime.isNotEmpty()) && (triedAt == 0L || now - triedAt > 10 * 60_000)) {
                 triedAt = now
-                val list = runCatching { fetch(app, key, seeds, max, day, saved.map { it.id }.toSet()) }.getOrDefault(emptyList())
+                val list = runCatching { fetch(app, key, seeds, max, day.toLong(), saved.map { it.id }.toSet()) }.getOrDefault(emptyList())
                 val shows = runCatching { fetchAnime(app, key, max) }.getOrDefault(emptyList())
                 if (list.isNotEmpty() || shows.isNotEmpty()) {
                     // A list that failed keeps yesterday's titles.
@@ -127,8 +162,8 @@ object ForYou {
         optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
 
     /** (type, id) pairs: titles like the ones in Continue watching, then this week's trending ones. */
-    private fun fetch(c: Context, key: String, seeds: List<String>, max: Int, day: String, old: Set<String>): List<Movie> {
-        val random = Random(day.toLong())
+    private fun fetch(c: Context, key: String, seeds: List<String>, max: Int, seed: Long, old: Set<String>): List<Movie> {
+        val random = Random(seed)
         val like = LinkedHashSet<String>()
         for (title in seeds.take(4)) runCatching {
             val hit = get(key, "search/multi?include_adult=false&query=" + URLEncoder.encode(title, "UTF-8"))
@@ -147,16 +182,16 @@ object ForYou {
     }
 
     /** This week's trending Japanese animation, topped up with the most popular when there are too few. */
-    private fun fetchAnime(c: Context, key: String, max: Int): List<Movie> {
+    private fun fetchAnime(c: Context, key: String, max: Int, old: Set<String> = emptySet()): List<Movie> {
         fun JSONObject.isAnime() = optString("original_language") == "ja" &&
             optJSONArray("genre_ids")?.let { a -> (0 until a.length()).any { a.optInt(it) == 16 } } == true
         val trending = (1..5).flatMap { page ->
             runCatching { get(key, "trending/tv/week?page=$page").items() }.getOrDefault(emptyList())
         }.filter { it.isAnime() }.map { "tv/${it.getInt("id")}" }.distinct()
-        val popular = if (trending.size >= max) emptyList() else
+        val popular = if (old.isEmpty() && trending.size >= max) emptyList() else
             get(key, "discover/tv?include_adult=false&with_genres=16&with_original_language=ja&sort_by=popularity.desc")
                 .items().map { "tv/${it.getInt("id")}" }
-        return details(c, key, (trending + popular).distinct(), max, trending)
+        return details(c, key, (trending + popular).distinct().sortedBy { if (it in old) 1 else 0 }, max, trending)
     }
 
     private fun details(c: Context, key: String, ordered: List<String>, max: Int, trending: List<String>): List<Movie> {
