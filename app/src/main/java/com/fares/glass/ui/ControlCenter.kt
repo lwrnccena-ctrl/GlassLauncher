@@ -250,7 +250,7 @@ const val CcCloseMs = 260
 private const val StartScale = 0.2f
 private const val Overshoot = 0.01f
 /** How much each gap between rows widens at the peak. */
-private val GapStretch = 12.dp
+private val GapStretch = 6.dp
 
 /**
  * Progress of the open / close animation: 0 -> 1 when opening, 1 -> 0 when closing.
