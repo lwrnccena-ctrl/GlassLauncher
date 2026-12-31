@@ -81,15 +81,66 @@ class Dial(c: Context, private val press: (String) -> Unit) : View(c) {
         canvas.drawText("OK", x, y + r * 0.055f, paint)
     }
 
+    private var held: Runnable? = null
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.action != MotionEvent.ACTION_UP) return true
+        if (e.action == MotionEvent.ACTION_UP || e.action == MotionEvent.ACTION_CANCEL) removeCallbacks(held)
+        if (e.action != MotionEvent.ACTION_DOWN) return true
         val dx = e.x - width / 2f
         val dy = e.y - height / 2f
         val far = hypot(dx, dy)
         val r = min(width, height) / 2f
         if (far > r) return true
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        press(if (far < r * 0.38f) "ok" else if (abs(dx) > abs(dy)) { if (dx > 0) "right" else "left" } else { if (dy > 0) "down" else "up" })
+        parent.requestDisallowInterceptTouchEvent(true)
+        val key = if (far < r * 0.38f) "ok" else if (abs(dx) > abs(dy)) { if (dx > 0) "right" else "left" } else { if (dy > 0) "down" else "up" }
+        press(key)
+        if (key != "ok") {
+            held = object : Runnable { override fun run() { press(key); postDelayed(this, 150) } }
+            postDelayed(held, 400)
+        }
+        return true
+    }
+}
+
+/** A trackpad: one finger moves the pointer, a tap clicks, two fingers scroll. */
+class Pad(c: Context, private val move: (Float, Float, Float) -> Unit, private val click: () -> Unit) : View(c) {
+    private val d = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private var lastX = 0f
+    private var lastY = 0f
+    private var startX = 0f
+    private var startY = 0f
+    private var tap = false
+    private var resync = false
+
+    init { contentDescription = "Mouse pad"; isClickable = true }
+
+    override fun onDraw(canvas: Canvas) {
+        paint.color = 0xFFE9E5DD.toInt()
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 28 * d, 28 * d, paint)
+        paint.color = 0xFF6F6A61.toInt(); paint.textSize = 13 * d
+        canvas.drawText("Tap to click \u00b7 Two fingers scroll", width / 2f, height / 2f, paint)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent.requestDisallowInterceptTouchEvent(true)
+                startX = e.x; startY = e.y; lastX = e.x; lastY = e.y; tap = true; resync = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> { tap = false; resync = true }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = if (resync) 0f else e.x - lastX
+                val dy = if (resync) 0f else e.y - lastY
+                lastX = e.x; lastY = e.y; resync = false
+                if (hypot(e.x - startX, e.y - startY) > 12 * d) tap = false
+                if (e.pointerCount > 1) move(0f, 0f, dy / (30 * d)) else move(dx * 1.6f / d, dy * 1.6f / d, 0f)
+            }
+            MotionEvent.ACTION_UP -> if (tap && e.eventTime - e.downTime < 400) {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); click()
+            }
+        }
         return true
     }
 }

@@ -38,7 +38,7 @@ class MainActivity : Activity() {
     private val clock = android.os.Handler(android.os.Looper.getMainLooper())
     private val poll = object : Runnable {
         override fun run() {
-            if (saved.contains("token")) send("status", "") {
+            if (saved.contains("token") && !busy) send("status", "") {
                 tv.text = it.optString("name", "My TV")
                 title.text = it.optString("title").ifEmpty { "Nothing playing" }
                 volume.progress = it.optInt("volume")
@@ -126,6 +126,10 @@ class MainActivity : Activity() {
         names.addView(tv); names.addView(status)
         head.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
         val battery = (getSystemService(BATTERY_SERVICE) as android.os.BatteryManager).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        mode = label(if (saved.contains("bt")) "Bluetooth" else "Wi-Fi", 13f).apply {
+            background = card(18); setPadding(dp(12), dp(6), dp(12), dp(6)); press(this) { switchLink() }
+        }
+        head.addView(mode, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         head.addView(label("$battery%", 13f, soft).apply { background = card(18); setPadding(dp(12), dp(6), dp(12), dp(6)) })
         page.addView(head)
 
@@ -143,10 +147,30 @@ class MainActivity : Activity() {
         now.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         page.addView(now, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), dp(14), dp(4), dp(10)) })
 
-        page.addView(Dial(this) { send("key", it) }, LinearLayout.LayoutParams(dp(270), dp(270)).apply { gravity = Gravity.CENTER_HORIZONTAL; setMargins(0, dp(8), 0, dp(12)) })
+        val dial = Dial(this) { send("key", it) }
+        val pad = Pad(this, ::mouse) { send("mouse", "1 0 0 0") }
+        val swap = label("", 13f).apply { gravity = Gravity.CENTER; background = card(18); setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        fun show() {
+            val touch = saved.getBoolean("pad", false)
+            pad.visibility = if (touch) View.VISIBLE else View.GONE
+            dial.visibility = if (touch) View.GONE else View.VISIBLE
+            swap.text = if (touch) "Use buttons" else "Use mouse"
+        }
+        press(swap) { saved.edit().putBoolean("pad", !saved.getBoolean("pad", false)).apply(); show() }
+        page.addView(swap, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        page.addView(pad, LinearLayout.LayoutParams(-1, dp(270)).apply { setMargins(dp(6), dp(8), dp(6), dp(12)) })
+        show()
+        page.addView(dial, LinearLayout.LayoutParams(dp(270), dp(270)).apply { gravity = Gravity.CENTER_HORIZONTAL; setMargins(0, dp(8), 0, dp(12)) })
 
         page.addView(across(icon("back", "Back") { send("key", "back") }, icon("home", "Home") { send("key", "home") },
             icon("menu", "Menu") { send("key", "menu") }, icon("mute", "Mute") { send("volume", "mute") }, height = 56))
+
+        // Launcher features, one tap each.
+        fun feature(name: String, id: String) = label(name, 12f).apply {
+            gravity = Gravity.CENTER; background = card(16); press(this) { send("feature", id) }
+        }
+        page.addView(across(feature("Control", "cc"), feature("Weather", "weather"), feature("Live TV", "livetv"), feature("Chat", "chat"), height = 48))
+        page.addView(across(feature("Screenshot", "shot"), feature("Dim", "dim"), feature("Sleep", "sleep"), height = 48))
 
         // Volume on the left, channel on the right, pairing and playback between them.
         val lower = LinearLayout(this)
@@ -184,14 +208,21 @@ class MainActivity : Activity() {
         })
     }
 
+    private val wifi by lazy {
+        (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager).createWifiLock(
+            if (android.os.Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "remote")
+    }
+
     override fun onResume() {
         super.onResume()
+        wifi.acquire()
         status.text = if (saved.contains("token")) "\u25CF Ready" else "Scan the QR code on your TV"
         if (saved.contains("token")) find()
         poll.run()
     }
 
-    override fun onPause() { super.onPause(); clock.removeCallbacks(poll); stopFind() }
+    override fun onPause() { super.onPause(); drop(); if (wifi.isHeld) wifi.release(); clock.removeCallbacks(poll); stopFind() }
 
     override fun onDestroy() { queue.shutdownNow(); super.onDestroy() }
 
@@ -223,26 +254,90 @@ class MainActivity : Activity() {
         search = null
     }
 
-    private fun send(cmd: String, arg: String, done: (JSONObject) -> Unit = {}) {
+    private var busy = false
+    private var link: java.io.Closeable? = null
+    private var writer: java.io.OutputStream? = null
+    private var reader: java.io.BufferedReader? = null
+    private lateinit var mode: TextView
+    private val adapter get() = (getSystemService(BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
+
+    private fun drop() { runCatching { link?.close() }; link = null }
+
+    private fun exchange(input: java.io.BufferedReader, out: java.io.OutputStream, token: String, cmd: String, arg: String): JSONObject {
+        val nonce = input.readLine()!!
+        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
+            .doFinal("$nonce|$cmd|$arg".toByteArray()).joinToString("") { "%02x".format(it) }
+        out.write((JSONObject().put("c", cmd).put("a", arg).put("m", mac).toString() + "\n").toByteArray())
+        return JSONObject(input.readLine()!!)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun talk(bt: String?, host: String, token: String, cmd: String, arg: String): JSONObject {
+        val giveUp = Runnable { drop() }
+        clock.postDelayed(giveUp, 8000)
+        try {
+            if (link == null) {
+                if (bt == null) Socket().let { s ->
+                    link = s; s.connect(InetSocketAddress(host, 8765), 2500); s.tcpNoDelay = true; s.soTimeout = 8000
+                    reader = s.getInputStream().bufferedReader(); writer = s.getOutputStream()
+                } else adapter.getRemoteDevice(bt)
+                    .createRfcommSocketToServiceRecord(java.util.UUID.fromString("7a1c6f2e-3b9d-4e57-9c3a-2f6b8d1e4a90")).let { s ->
+                        link = s; s.connect(); reader = s.inputStream.bufferedReader(); writer = s.outputStream
+                    }
+            }
+            return exchange(reader!!, writer!!, token, cmd, arg)
+        } catch (e: Exception) { drop(); throw e } finally { clock.removeCallbacks(giveUp) }
+    }
+
+    private var mx = 0f
+    private var my = 0f
+    private var mw = 0f
+    private var moving = false
+
+    /** Moves collect while one is on its way, so the pointer never falls behind. */
+    private fun mouse(dx: Float, dy: Float, wheel: Float) {
+        mx += dx; my += dy; mw += wheel
+        val x = mx.toInt().coerceIn(-127, 127)
+        val y = my.toInt().coerceIn(-127, 127)
+        val w = mw.toInt().coerceIn(-127, 127)
+        if (moving || !saved.contains("token") || (x == 0 && y == 0 && w == 0)) return
+        mx -= x; my -= y; mw -= w; moving = true
+        send("mouse", "0 $x $y $w", after = { moving = false; mouse(0f, 0f, 0f) })
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun switchLink() {
+        if (saved.contains("bt")) { saved.edit().remove("bt").apply(); drop(); mode.text = "Wi-Fi"; return }
+        if (android.os.Build.VERSION.SDK_INT >= 31 && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0) {
+            requestPermissions(arrayOf("android.permission.BLUETOOTH_CONNECT"), 1); return
+        }
+        val devices = adapter?.bondedDevices?.toList().orEmpty()
+        if (devices.isEmpty()) { status.text = "Turn on Bluetooth and pair your TV first"; return }
+        AlertDialog.Builder(this).setTitle("Which one is your TV?")
+            .setItems(devices.map { it.name ?: it.address }.toTypedArray()) { _, i ->
+                saved.edit().putString("bt", devices[i].address).apply(); drop(); mode.text = "Bluetooth"
+            }.show()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        if (results.firstOrNull() == 0) switchLink()
+    }
+
+    private fun send(cmd: String, arg: String, after: () -> Unit = {}, done: (JSONObject) -> Unit = {}) {
         val host = saved.getString("host", null)
         val token = saved.getString("token", null)
         if (host == null || token == null) { status.text = "Scan the QR code on your TV first"; return }
+        busy = true
         queue.execute {
+            val bt = saved.getString("bt", null)
             val reply = runCatching {
-                Socket().use { s ->
-                    s.connect(InetSocketAddress(host, 8765), 2500)
-                    s.soTimeout = 8000
-                    val input = s.getInputStream().bufferedReader()
-                    val nonce = input.readLine()
-                    val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(token.toByteArray(), "HmacSHA256")) }
-                        .doFinal("$nonce|$cmd|$arg".toByteArray()).joinToString("") { "%02x".format(it) }
-                    s.getOutputStream().write((JSONObject().put("c", cmd).put("a", arg).put("m", mac).toString() + "\n").toByteArray())
-                    JSONObject(input.readLine())
-                }
+                runCatching { talk(bt, host, token, cmd, arg) }.getOrElse { talk(bt, host, token, cmd, arg) }
             }.getOrNull()
             runOnUiThread {
+                busy = false
+                after()
                 status.text = when {
-                    reply == null -> "Can't reach the TV. Check Wi-Fi."
+                    reply == null -> "Can't reach the TV. Check ${if (bt == null) "Wi-Fi" else "Bluetooth"}."
                     reply.getBoolean("ok") -> "\u25CF Connected"
                     else -> reply.getString("msg")
                 }

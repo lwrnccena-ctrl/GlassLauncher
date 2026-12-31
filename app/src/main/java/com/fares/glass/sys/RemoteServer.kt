@@ -50,25 +50,14 @@ object RemoteServer {
         socket = server
         thread(isDaemon = true) {
             while (!server.isClosed) runCatching {
-                server.accept().use { s ->
-                    s.soTimeout = 4000
-                    val out = s.getOutputStream().bufferedWriter()
-                    val nonce = random()
-                    out.write("$nonce\n"); out.flush()
-                    // A size cap, so nobody can fill the memory with one endless line.
-                    val line = StringBuilder()
-                    val input = s.getInputStream().reader()
-                    while (line.length < 80_000) { val ch = input.read(); if (ch < 0 || ch == '\n'.code) break; line.append(ch.toChar()) }
-                    val ask = JSONObject(line.toString())
-                    val cmd = ask.getString("c")
-                    val arg = ask.optString("a")
-                    val good = sign(token(c), "$nonce|$cmd|$arg")
-                    val reply = if (java.security.MessageDigest.isEqual(good.toByteArray(), ask.optString("m").toByteArray()))
-                        handle(c, cmd, arg) else result(false, "Not paired. Scan the QR code again.")
-                    out.write("$reply\n"); out.flush()
-                }
+                val s = server.accept()
+                thread(isDaemon = true) { runCatching { s.use {
+                    it.soTimeout = 15000; it.tcpNoDelay = true
+                    serve(c, it.getInputStream().reader(), it.getOutputStream().bufferedWriter())
+                } } }
             }
         }
+        startBluetooth(c, server)
         val info = NsdServiceInfo().apply { serviceName = "GlassLauncher"; serviceType = "_glassremote._tcp"; port = PORT }
         listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) {}
@@ -82,8 +71,46 @@ object RemoteServer {
     private fun stop(c: Context) {
         runCatching { socket?.close() }
         socket = null
+        runCatching { bt?.close() }
+        bt = null
         listener?.let { runCatching { (c.getSystemService(Context.NSD_SERVICE) as NsdManager).unregisterService(it) } }
         listener = null
+    }
+
+    private val btId = java.util.UUID.fromString("7a1c6f2e-3b9d-4e57-9c3a-2f6b8d1e4a90")
+    private var bt: android.bluetooth.BluetoothServerSocket? = null
+
+    /** The same commands over Bluetooth, on a connection that stays open. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun startBluetooth(c: Context, mine: ServerSocket) {
+        val adapter = (c.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter ?: return
+        thread(isDaemon = true) {
+            if (android.os.Build.VERSION.SDK_INT >= 31 && c.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
+                runBlocking { AdbController.run(c, "pm grant ${c.packageName} android.permission.BLUETOOTH_CONNECT") }
+            while (socket === mine) runCatching {
+                val server = bt ?: adapter.listenUsingRfcommWithServiceRecord("GlassRemote", btId).also { bt = it }
+                val s = server.accept()
+                thread(isDaemon = true) { runCatching { s.use { serve(c, it.inputStream.reader(), it.outputStream.bufferedWriter()) } } }
+            }.onFailure { runCatching { bt?.close() }; bt = null; Thread.sleep(5000) }
+        }
+    }
+
+    /** One connection: a new nonce for every command, until the phone hangs up. */
+    private fun serve(c: Context, input: java.io.Reader, out: java.io.Writer) {
+        while (on) {
+            val nonce = random()
+            out.write("$nonce\n"); out.flush()
+            // A size cap, so nobody can fill the memory with one endless line.
+            val line = StringBuilder()
+            while (line.length < 80_000) { val ch = input.read(); if (ch < 0) return; if (ch == '\n'.code) break; line.append(ch.toChar()) }
+            val ask = JSONObject(line.toString())
+            val cmd = ask.getString("c")
+            val arg = ask.optString("a")
+            val good = sign(token(c), "$nonce|$cmd|$arg")
+            val reply = if (java.security.MessageDigest.isEqual(good.toByteArray(), ask.optString("m").toByteArray()))
+                synchronized(keys) { handle(c, cmd, arg) } else result(false, "Not paired. Scan the QR code again.")
+            out.write("$reply\n"); out.flush()
+        }
     }
 
     private fun sign(key: String, text: String) = Mac.getInstance("HmacSHA256").run {
@@ -119,7 +146,9 @@ object RemoteServer {
                 result(true, "").put("title", playing).put("name", android.os.Build.MODEL)
                     .put("volume", audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxOf(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)))
             }
-            "key" -> keys[arg]?.let { adb(c, "input keyevent $it") } ?: result(false, "Unknown key")
+            "key" -> keys[arg]?.let { press(c, it) } ?: result(false, "Unknown key")
+            "feature" -> feature(c, arg)
+            "mouse" -> mouse(c, arg)
             "volume" -> {
                 val way = when (arg) { "up" -> AudioManager.ADJUST_RAISE; "down" -> AudioManager.ADJUST_LOWER; else -> AudioManager.ADJUST_TOGGLE_MUTE }
                 (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).adjustStreamVolume(AudioManager.STREAM_MUSIC, way, AudioManager.FLAG_SHOW_UI)
@@ -137,6 +166,59 @@ object RemoteServer {
             }
             "stop" -> if (installed() && arg != c.packageName) adb(c, "am force-stop $arg") else result(false, "Can't stop that app")
             else -> result(false, "Unknown command")
+        }
+    }
+
+    private var helper: java.io.OutputStream? = null
+
+    private var hasMouse = false
+
+    private fun tell(c: Context, line: String): Boolean {
+        repeat(2) {
+            runCatching {
+                val out = helper ?: run {
+                    check(runBlocking { AdbController.connect(c) }.ok)
+                    val s = GlassAdb.get(c).openStream("shell:CLASSPATH=${c.applicationInfo.sourceDir} app_process /system/bin com.fares.glass.sys.KeyHelper")
+                    val hello = s.openInputStream().bufferedReader().readLine()?.trim()
+                    check(hello == "ready" || hello == "nomouse")
+                    hasMouse = hello == "ready"
+                    s.openOutputStream().also { helper = it }
+                }
+                out.write("$line\n".toByteArray()); out.flush()
+                return true
+            }
+            helper = null
+        }
+        return false
+    }
+
+    private fun press(c: Context, code: Int) =
+        if (tell(c, "$code")) result(true, "") else adb(c, "input keyevent $code")
+
+    private fun mouse(c: Context, move: String) = when {
+        !move.matches(Regex("\\d -?\\d+ -?\\d+ -?\\d+")) -> result(false, "Bad mouse move")
+        !tell(c, "m $move") -> result(false, "Set up the ADB connection on the TV first.")
+        !hasMouse -> result(false, "This TV doesn't allow a virtual mouse")
+        else -> result(true, "")
+    }
+
+    private fun feature(c: Context, id: String): JSONObject {
+        fun open(i: Intent): JSONObject { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return result(true, "") }
+        fun onHome(code: Int): JSONObject {
+            open(Intent(c, com.fares.glass.MainActivity::class.java).addCategory(Intent.CATEGORY_HOME))
+            Thread.sleep(600)
+            return press(c, code)
+        }
+        fun done(r: AdbController.Result) = result(r.ok, if (r.ok) "" else r.output)
+        return when (id) {
+            "cc" -> onHome(android.view.KeyEvent.KEYCODE_PROG_YELLOW)
+            "weather" -> onHome(android.view.KeyEvent.KEYCODE_PROG_BLUE)
+            "livetv" -> open(Intent(c, com.fares.glass.IptvActivity::class.java))
+            "chat" -> open(Intent(c, com.fares.glass.FamilyChatActivity::class.java))
+            "shot" -> done(runBlocking { QuickActions.screenshot(c) })
+            "sleep" -> done(runBlocking { QuickActions.sleep(c) })
+            "dim" -> runBlocking(kotlinx.coroutines.Dispatchers.Main) { QuickActions.toggleDim(c) }.let { result(it == null, it.orEmpty()) }
+            else -> result(false, "Update Glass on the TV")
         }
     }
 
