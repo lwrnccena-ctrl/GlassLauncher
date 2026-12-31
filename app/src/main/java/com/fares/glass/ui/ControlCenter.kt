@@ -624,7 +624,7 @@ class ControlCenter(
 
     fun openUpdate() {
         if (page != CcPage.Personalization) openPersonalization(0)
-        group = 6
+        group = 7
         groupRow = 0
         updatePage = true
         notesMove = 0
@@ -924,14 +924,15 @@ class ControlCenter(
     private val UPDATE_PANE = 99
     private val APP_PANE = 98
 
-    private val groupNames = listOf("Personalization", "Display & sound", "Network & devices", "Home content", "Apps", "Permissions & setup", "System", "ADB setup", "Search results")
-    private val FRONT_GROUPS = 7
-    private var adbFrom = 6
+    private val groupNames = listOf("Personalization", "Display & sound", "Network & devices", "Home content", "Apps", "Permissions & setup", "Toggle features", "System", "ADB setup", "Search results")
+    private val FRONT_GROUPS = 8
+    private var adbFrom = 7
     private val groupHints = listOf("Look and layout", "Brightness, volume, glass", "Wi-Fi, Bluetooth, Miracast",
         "Movies, anime, Live TV", "Hidden apps, Get app", "Launcher, services, ADB",
+        "Turn features on or off",
         "Updates, units", "Connect once to allow Glass", "Settings that match your words")
     /** The drawing for each category above. */
-    private val groupGlyphs = listOf(10, 13, 12, 15, 14, 11, 16, 17, 10)
+    private val groupGlyphs = listOf(10, 13, 12, 15, 14, 11, 3, 16, 17, 10)
     /** Personalization in the order it is listed; the numbers are the pages' own ids. */
     private val personalOrder = listOf(0, 1, 5, 7, 2, 3, 8, 4, 6, 9)
 
@@ -992,11 +993,38 @@ class ControlCenter(
                 adb("Brightness access"),
                 SetRow("ADB connection", "") { openAdbSetup() },
             )
-            6 -> listOf(
+            6 -> {
+                fun sw(title: String, on: Boolean, locked: Boolean = false, flip: () -> Unit) =
+                    SetRow(title, if (locked) "Locked" else if (on) "On" else "Off") { if (locked) toast(LOCKED) else flip() }
+                val hero = HeroWallpaper.on
+                listOf(
+                    // These cost the most on a weak TV. Liquid glass off draws solid panels everywhere.
+                    sw("Liquid glass", !TileGlass.reduce) { TileGlass.toggleReduce(context) },
+                    sw("Wallpaper blur", TileGlass.wallpaperBlur) { TileGlass.toggleWallpaperBlur(context) },
+                    sw("Rain on glass", RainSettings.level > 0) { RainSettings.toggle() },
+                    sw("Enhanced animations", !CcStyle.standard) { CcStyle.toggle(context) },
+                    sw("Verse", Features.verse, hero) { Features.toggleVerse() },
+                    sw("Music", Features.music, hero) { Features.toggleMusic() },
+                    sw("Lyrics", Features.lyrics, hero) { Features.toggleLyrics() },
+                    SetRow("Weather", if (DepthSettings.on) "Under the clock" else if (Features.weather) "On" else "Off") {
+                        if (DepthSettings.on) toast("Simple mode shows the weather under the clock") else Features.toggleWeather()
+                    },
+                    sw("Clock", Features.clock, hero) { Features.toggleClock() },
+                    sw("TV alerts", Features.tvNotices, hero) { Features.toggleTvNotices() },
+                    sw("Greeting", Greeting.on, hero) { Greeting.toggle(context) },
+                    sw("Continue watching", MediaRows.continueOn) { MediaRows.toggle(context, false) },
+                    sw("Recommended", MediaRows.recommendOn) { MediaRows.toggle(context, true) },
+                    sw("Live TV (IPTV)", repo.iptvOn) { repo.setIptv(!repo.iptvOn) },
+                    sw("All TV channels", MediaRows.channelsOn) { MediaRows.toggleChannels(context) },
+                    sw("Messaging", repo.messagingOn) { repo.setMessaging(!repo.messagingOn) },
+                    sw("Expand cover art", PlayerIdle.enabled) { PlayerIdle.toggle(context) },
+                )
+            }
+            7 -> listOf(
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
-            7 -> adbRows()
+            8 -> adbRows()
             SEARCH_GROUP -> searchRows()
             else -> emptyList()
         }
@@ -1004,7 +1032,7 @@ class ControlCenter(
 
     // ---- Search ----
 
-    private val SEARCH_GROUP = 8
+    private val SEARCH_GROUP = 9
     private var query by mutableStateOf("")
 
     /** Every setting as (the words to search, the row that takes you there). */
@@ -1030,7 +1058,9 @@ class ControlCenter(
         page("Use default font", "Font", 8, 1)
         page("Choose background", "Simple mode", 6, 6)
         page("Choose cutout", "Simple mode", 6, 7)
-        for (g in 1 until FRONT_GROUPS) groupRows(g).forEachIndexed { i, r ->
+        add("Toggle features", "Settings") { group = 6; groupRow = 0 }
+        // Its switches are already listed under their own categories.
+        for (g in 1 until FRONT_GROUPS) if (g != 6) groupRows(g).forEachIndexed { i, r ->
             add(r.title, groupNames[g]) { group = g; groupRow = i }
         }
         return found
@@ -1109,7 +1139,7 @@ class ControlCenter(
 
     private fun openAdbSetup() {
         adbFrom = group
-        group = 7
+        group = 8
         groupRow = 0
         adbTick++
     }
@@ -2057,7 +2087,7 @@ class ControlCenter(
                     CcPage.Main -> close()
                     CcPage.Personalization -> when {
                         group == 0 && personalZone == 1 -> personalZone = 0
-                        group == 7 -> { group = adbFrom; groupRow = 0 }
+                        group == 8 -> { group = adbFrom; groupRow = 0 }
                         group >= 0 -> group = -1
                         else -> close()
                     }
@@ -2918,7 +2948,7 @@ class ControlCenter(
                                 } ?: ""
                                 group < 0 -> if (frontRow < 0) "Find a setting by name" else groupHints[frontRow]
                                 group == 0 -> about[personalCat]
-                                group == 7 -> adbStatus.ifEmpty { if (adbConnected) "Connected" else groupHints[7] }
+                                group == 8 -> adbStatus.ifEmpty { if (adbConnected) "Connected" else groupHints[8] }
                                 else -> groupHints[group]
                             }, // Always 64 dp in the layout, so the icon never moves; a longer text runs on below.
                             Modifier.widthIn(max = 280.dp).height(64.dp).wrapContentHeight(Alignment.Top, unbounded = true),
@@ -2956,7 +2986,7 @@ class ControlCenter(
                                 Modifier.fillMaxSize().verticalScroll(scroll).padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, WifiBlue, Orange, Purple)
+                                val tints = listOf(Purple, Green, WifiBlue, Orange, Purple, Green, Orange, WifiBlue, Orange, Purple)
                                 if (g < 0) {
                                     SearchBox(frontRow < 0, "")
                                     groupNames.take(FRONT_GROUPS).forEachIndexed { i, name ->
@@ -2968,7 +2998,7 @@ class ControlCenter(
                                         else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
-                                            switch = g != 7 && r.title != "Movies & anime (TMDB key)",
+                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)",
                                         ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {
