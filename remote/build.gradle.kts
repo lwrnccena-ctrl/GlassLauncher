@@ -7,8 +7,8 @@ android {
         applicationId = "com.lwrnc.glassremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.3"
     }
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
     compileOptions {
@@ -17,4 +17,4 @@ android {
     }
 }
 
-dependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }
+dependencies { implementation("com.google.android.gms:play-services-code-scanner:16.1.0") }

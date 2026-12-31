@@ -2,7 +2,6 @@ package com.lwrnc.glassremote
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.nsd.NsdManager
@@ -10,8 +9,11 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.View
 import android.widget.*
-import com.google.zxing.integration.android.IntentIntegrator
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -26,67 +28,172 @@ class MainActivity : Activity() {
     private var search: NsdManager.DiscoveryListener? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private val ink = 0xFF1C1C1E.toInt()
+    private val soft = 0xFF6E6E73.toInt()
+    private lateinit var title: TextView
+    private lateinit var about: TextView
+    private lateinit var volume: ProgressBar
+    private lateinit var percent: TextView
+    private lateinit var tv: TextView
+    private val clock = android.os.Handler(android.os.Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            if (saved.contains("token")) send("status", "") {
+                tv.text = it.optString("name", "My TV")
+                title.text = it.optString("title").ifEmpty { "Nothing playing" }
+                volume.progress = it.optInt("volume")
+                percent.text = "${it.optInt("volume")}%"
+            }
+            clock.postDelayed(this, 3000)
+        }
+    }
 
-    private fun glass(radius: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0x40FFFFFF, 0x1AFFFFFF)).apply { cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0x40FFFFFF) }
+    private fun card(radius: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(0xFFFFFFFF.toInt(), 0xFFF4F3EF.toInt())).apply { cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0xFFD6D4CE.toInt()) }
 
-    private fun button(label: String, round: Int = 22, tap: () -> Unit) = TextView(this).apply {
-        text = label
-        textSize = 18f
+    private fun label(value: String, size: Float, color: Int = ink) = TextView(this).apply { text = value; textSize = size; setTextColor(color) }
+
+    private fun press(v: View, tap: () -> Unit) {
+        v.isClickable = true
+        v.setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); tap() }
+    }
+
+    private fun icon(kind: String, about: String, radius: Int = 16, plain: Boolean = false, tap: () -> Unit) = Icon(this, kind).apply {
+        contentDescription = about
+        if (!plain) { background = card(radius); elevation = dp(2).toFloat() }
+        press(this, tap)
+    }
+
+    private fun across(vararg views: View, height: Int) = LinearLayout(this).apply {
+        for (v in views) addView(v, LinearLayout.LayoutParams(0, dp(height), 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
+    }
+
+    private fun rocker(name: String, up: () -> Unit, down: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        background = glass(round)
-        isClickable = true
-        setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); tap() }
+        background = card(36)
+        elevation = dp(2).toFloat()
+        fun half(text: String, about: String, tap: () -> Unit) = label(text, 28f).apply {
+            gravity = Gravity.CENTER; contentDescription = about; press(this, tap)
+        }
+        addView(half("+", "$name up", up), LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(label(name, 11f, soft).apply { gravity = Gravity.CENTER })
+        addView(half("\u2212", "$name down", down), LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
-    private fun row(vararg views: android.view.View?, height: Int = 72) = LinearLayout(this).apply {
-        for (v in views) addView(v ?: Space(context), LinearLayout.LayoutParams(0, dp(height), 1f).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) })
+    /** Google's own scanner screen: it needs no camera permission here. A failure shows as text, not a crash. */
+    private fun scan() {
+        runCatching {
+            val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+            GmsBarcodeScanning.getClient(this, options).startScan()
+                .addOnSuccessListener { pair(it.rawValue.orEmpty()) }
+                .addOnFailureListener { status.text = "Scanner failed: ${it.message}. Try again in a moment." }
+        }.onFailure { status.text = "Scanner failed: ${it.message}" }
     }
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(40), dp(16), dp(24)) }
-        status = TextView(this).apply { setTextColor(0xFFC9C9D6.toInt()); gravity = Gravity.CENTER; textSize = 14f }
-        box.addView(status)
-        fun key(label: String, name: String) = button(label) { send("key", name) }
-        box.addView(row(button("Scan QR") { IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("Scan the code on your TV").initiateScan() },
-            button("Apps") { send("apps", "") { showApps(it) } }, height = 52))
-        box.addView(row(null, key("\u25B2", "up"), null))
-        box.addView(row(key("\u25C0", "left"), button("OK", 36) { send("key", "ok") }, key("\u25B6", "right")))
-        box.addView(row(null, key("\u25BC", "down"), null))
-        box.addView(row(key("Back", "back"), key("Home", "home"), key("Play", "play"), height = 58))
-        box.addView(row(button("Vol \u2212") { send("volume", "down") }, button("Mute") { send("volume", "mute") },
-            button("Vol +") { send("volume", "up") }, height = 58))
-        val field = EditText(this).apply { hint = "Type on the TV"; setSingleLine(); setTextColor(Color.WHITE); setHintTextColor(0xFF9A9AAA.toInt()) }
-        box.addView(field)
-        box.addView(row(button("Send text") { if (field.text.isNotEmpty()) { send("text", field.text.toString()); field.text.clear() } }, height = 52))
-        setContentView(ScrollView(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2A1B52.toInt(), 0xFF0B1020.toInt(), 0xFF07070B.toInt()))
-            isFillViewport = true
-            addView(box)
-        })
-    }
-
-    override fun onResume() {
-        super.onResume()
-        status.text = if (saved.contains("token")) "Ready" else "Scan the QR code on your TV"
-        if (saved.contains("token")) find()
-    }
-
-    override fun onPause() { super.onPause(); stopFind() }
-
-    override fun onDestroy() { queue.shutdownNow(); super.onDestroy() }
-
-    @Deprecated("Used by the QR scanner")
-    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
-        val text = IntentIntegrator.parseActivityResult(request, result, data)?.contents ?: return
+    private fun pair(text: String) {
         val uri = android.net.Uri.parse(text)
         val token = uri.lastPathSegment
         if (uri.scheme != "glassremote" || uri.host == null || token == null) { status.text = "That isn't a Glass QR code"; return }
         saved.edit().putString("host", uri.host).putString("token", token).apply()
         status.text = "Paired"
+        find()
     }
+
+    private fun keyboard() {
+        val field = EditText(this).apply {
+            hint = "Type or paste here"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            maxLines = 8
+            filters = arrayOf(android.text.InputFilter.LengthFilter(10_000))
+        }
+        AlertDialog.Builder(this).setTitle("Keyboard").setView(field)
+            .setPositiveButton("Send") { _, _ -> if (field.text.isNotEmpty()) send("text", field.text.toString()) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(8)) }
+
+        // Header: the TV, its connection and the phone's battery.
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tv = label("My TV", 24f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }
+        status = label("", 14f, soft)
+        names.addView(tv); names.addView(status)
+        head.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        val battery = (getSystemService(BATTERY_SERVICE) as android.os.BatteryManager).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        head.addView(label("$battery%", 13f, soft).apply { background = card(18); setPadding(dp(12), dp(6), dp(12), dp(6)) })
+        page.addView(head)
+
+        // Now playing.
+        val now = LinearLayout(this).apply { background = card(18); elevation = dp(2).toFloat(); setPadding(dp(14), dp(14), dp(14), dp(14)); gravity = Gravity.CENTER_VERTICAL }
+        now.addView(Icon(this, "play").apply { background = card(12) }, LinearLayout.LayoutParams(dp(64), dp(64)))
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
+        title = label("Nothing playing", 18f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        about = label("On your TV", 14f, soft)
+        volume = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { progressTintList = android.content.res.ColorStateList.valueOf(soft) }
+        percent = label("", 13f, soft)
+        val level = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        level.addView(volume, LinearLayout.LayoutParams(0, dp(12), 1f)); level.addView(percent.apply { setPadding(dp(10), 0, 0, 0) })
+        words.addView(title); words.addView(about); words.addView(level)
+        now.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(now, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), dp(14), dp(4), dp(10)) })
+
+        page.addView(Dial(this) { send("key", it) }, LinearLayout.LayoutParams(dp(270), dp(270)).apply { gravity = Gravity.CENTER_HORIZONTAL; setMargins(0, dp(8), 0, dp(12)) })
+
+        page.addView(across(icon("back", "Back") { send("key", "back") }, icon("home", "Home") { send("key", "home") },
+            icon("menu", "Menu") { send("key", "menu") }, icon("mute", "Mute") { send("volume", "mute") }, height = 56))
+
+        // Volume on the left, channel on the right, pairing and playback between them.
+        val lower = LinearLayout(this)
+        lower.addView(rocker("VOL", { send("volume", "up") }, { send("volume", "down") }), LinearLayout.LayoutParams(dp(62), -1))
+        val middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
+        middle.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = card(16); elevation = dp(2).toFloat()
+            addView(label("Scan QR", 17f).apply { gravity = Gravity.CENTER })
+            addView(label("Pair with your TV", 12f, soft).apply { gravity = Gravity.CENTER })
+            press(this) { scan() }
+        }, LinearLayout.LayoutParams(-1, dp(74)))
+        middle.addView(across(icon("rewind", "Rewind", plain = true) { send("key", "rewind") },
+            icon("playpause", "Play or pause", 32) { send("key", "play") },
+            icon("forward", "Fast forward", plain = true) { send("key", "forward") }, height = 64))
+        lower.addView(middle, LinearLayout.LayoutParams(0, -2, 1f))
+        lower.addView(rocker("CH", { send("key", "chup") }, { send("key", "chdown") }), LinearLayout.LayoutParams(dp(62), -1))
+        page.addView(lower, LinearLayout.LayoutParams(-1, dp(166)).apply { setMargins(dp(6), dp(10), dp(6), dp(6)) })
+
+        // Bottom bar.
+        fun tab(kind: String, name: String, tap: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            addView(Icon(context, kind), LinearLayout.LayoutParams(dp(30), dp(30)))
+            addView(label(name, 11f, soft))
+            press(this, tap)
+        }
+        val bar = across(tab("remote", "Remote") {}, tab("apps", "Apps") { send("apps", "") { showApps(it) } },
+            tab("keyboard", "Keyboard") { keyboard() }, tab("devices", "Devices") { scan() }, height = 52)
+
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            setBackgroundColor(0xFFF7F6F3.toInt())
+            addView(ScrollView(context).apply { addView(page) }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(bar)
+        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        status.text = if (saved.contains("token")) "\u25CF Ready" else "Scan the QR code on your TV"
+        if (saved.contains("token")) find()
+        poll.run()
+    }
+
+    override fun onPause() { super.onPause(); clock.removeCallbacks(poll); stopFind() }
+
+    override fun onDestroy() { queue.shutdownNow(); super.onDestroy() }
 
     /** Finds the TV again if its address changed. A wrong TV can't accept commands without the pairing key. */
     private fun find() {
@@ -136,7 +243,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 status.text = when {
                     reply == null -> "Can't reach the TV. Check Wi-Fi."
-                    reply.getBoolean("ok") -> "Connected"
+                    reply.getBoolean("ok") -> "\u25CF Connected"
                     else -> reply.getString("msg")
                 }
                 if (reply != null && reply.getBoolean("ok") && !isFinishing) done(reply)

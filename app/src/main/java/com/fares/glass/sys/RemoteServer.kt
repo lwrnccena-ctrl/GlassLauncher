@@ -58,7 +58,7 @@ object RemoteServer {
                     // A size cap, so nobody can fill the memory with one endless line.
                     val line = StringBuilder()
                     val input = s.getInputStream().reader()
-                    while (line.length < 4096) { val ch = input.read(); if (ch < 0 || ch == '\n'.code) break; line.append(ch.toChar()) }
+                    while (line.length < 80_000) { val ch = input.read(); if (ch < 0 || ch == '\n'.code) break; line.append(ch.toChar()) }
                     val ask = JSONObject(line.toString())
                     val cmd = ask.getString("c")
                     val arg = ask.optString("a")
@@ -98,7 +98,8 @@ object RemoteServer {
         return result(r.ok, if (r.ok) "" else "Set up the ADB connection on the TV first.")
     }
 
-    private val keys = mapOf("up" to 19, "down" to 20, "left" to 21, "right" to 22, "ok" to 23, "back" to 4, "home" to 3, "play" to 85)
+    private val keys = mapOf("up" to 19, "down" to 20, "left" to 21, "right" to 22, "ok" to 23, "back" to 4, "home" to 3, "play" to 85,
+        "menu" to 82, "rewind" to 89, "forward" to 90, "chup" to 166, "chdown" to 167)
 
     private fun handle(c: Context, cmd: String, arg: String): JSONObject {
         val pm = c.packageManager
@@ -107,14 +108,26 @@ object RemoteServer {
             .distinctBy { it.activityInfo.packageName } }
         fun installed() = launchable().any { it.activityInfo.packageName == arg }
         return when (cmd) {
+            "status" -> {
+                val audio = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                // What is playing, when the launcher has media access.
+                val playing = runCatching {
+                    (c.getSystemService(Context.MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager)
+                        .getActiveSessions(android.content.ComponentName(c, MediaListener::class.java))
+                        .firstOrNull()?.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+                }.getOrNull().orEmpty()
+                result(true, "").put("title", playing).put("name", android.os.Build.MODEL)
+                    .put("volume", audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxOf(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)))
+            }
             "key" -> keys[arg]?.let { adb(c, "input keyevent $it") } ?: result(false, "Unknown key")
             "volume" -> {
                 val way = when (arg) { "up" -> AudioManager.ADJUST_RAISE; "down" -> AudioManager.ADJUST_LOWER; else -> AudioManager.ADJUST_TOGGLE_MUTE }
                 (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).adjustStreamVolume(AudioManager.STREAM_MUSIC, way, AudioManager.FLAG_SHOW_UI)
                 result(true, "")
             }
-            // Only letters, numbers, spaces and plain punctuation reach the shell, inside quotes.
-            "text" -> adb(c, "input text '" + arg.filter { it.isLetterOrDigit() && it.code < 128 || it in " .,?!-_@:" }.replace(" ", "%s") + "'")
+            // The whole text goes through the TV's clipboard and is pasted at once: nothing is typed letter by
+            // letter or touches the shell, so every character arrives as it was sent.
+            "text" -> if (copy(c, arg)) adb(c, "input keyevent 279") else result(false, "The TV couldn't take that text.")
             "apps" -> result(true, "").put("apps", JSONArray(launchable().map {
                 JSONObject().put("n", it.loadLabel(pm).toString()).put("p", it.activityInfo.packageName) }))
             "open" -> {
@@ -125,6 +138,19 @@ object RemoteServer {
             "stop" -> if (installed() && arg != c.packageName) adb(c, "am force-stop $arg") else result(false, "Can't stop that app")
             else -> result(false, "Unknown command")
         }
+    }
+
+    private fun copy(c: Context, text: String): Boolean {
+        var done = false
+        val wait = java.util.concurrent.CountDownLatch(1)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            done = runCatching {
+                (c.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("remote", text))
+            }.isSuccess
+            wait.countDown()
+        }
+        return wait.await(2, java.util.concurrent.TimeUnit.SECONDS) && done
     }
 
     fun showPairing(c: Context) {
