@@ -322,6 +322,9 @@ object MediaRows {
     }
 
     /** The media rows sit between the two favorite app rows and "More apps". */
+    /** Back to the home screen, keeping the place in the row. */
+    fun leave() { if (row >= 0) { keep(row); row = -1 } }
+
     fun onKey(c: Context, e: KeyEvent, state: HomeState, count: Int): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (row < 0) {
@@ -368,7 +371,11 @@ object MediaRows {
                 }
             }
             KeyEvent.KEYCODE_BACK -> if (!down) { keep(row); row = -1 }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let {
+            // Holding OK on a movie or anime card offers it as the wallpaper.
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (down) {
+                val held = cards.getOrNull(col)
+                if (e.repeatCount == 1 && held?.movie != null && heroRow(rows[row].first)) AppPicker.showWallpaper(c, held)
+            } else cards.getOrNull(col)?.let {
                 // A "For you" title asks which app to use; the other cards open where they came from.
                 val wall = it.wallpaper
                 if (wall != null) {

@@ -1,5 +1,7 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.content.Context
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -34,10 +36,32 @@ object HeroWallpaper {
         private set
     val on get() = row != null
 
+    /** One title's picture, kept still with no details. The clock and the other widgets stay. */
+    var still by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    private fun stillFile(c: Context) = java.io.File(c.filesDir, "hero_still.jpg")
+
+    /** Saves [picture] so it outlives the daily hero cache, then shows it. Call [showStill] on the main thread. */
+    fun saveStill(c: Context, picture: ImageBitmap): Boolean = runCatching {
+        stillFile(c).outputStream().use { picture.asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+    }.getOrDefault(false)
+
+    fun showStill(c: Context, picture: ImageBitmap) {
+        VideoSettings.set(c, false)
+        SlideSettings.set(c, false)
+        DepthSettings.set(c, false)
+        row = null
+        still = picture
+        prefs(c).edit().remove("row").putBoolean("still", true).apply()
+    }
+
     private fun prefs(c: Context) = c.getSharedPreferences("glass_hero_wallpaper", Context.MODE_PRIVATE)
 
     fun load(c: Context) {
         row = prefs(c).getString("row", null)
+        still = if (prefs(c).getBoolean("still", false))
+            android.graphics.BitmapFactory.decodeFile(stillFile(c).path)?.asImageBitmap() else null
     }
 
     fun set(c: Context, name: String) {
@@ -45,14 +69,16 @@ object HeroWallpaper {
         VideoSettings.set(c, false)
         SlideSettings.set(c, false)
         DepthSettings.set(c, false)
+        still = null
         row = name
-        prefs(c).edit().putString("row", name).apply()
+        prefs(c).edit().remove("still").putString("row", name).apply()
     }
 
     /** Called when any other wallpaper is chosen. The widgets come back as they were set before. */
     fun off(c: Context) {
         row = null
-        prefs(c).edit().remove("row").apply()
+        still = null
+        prefs(c).edit().remove("row").remove("still").apply()
     }
 }
 

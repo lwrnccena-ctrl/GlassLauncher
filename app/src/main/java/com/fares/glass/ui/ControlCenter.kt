@@ -1024,6 +1024,7 @@ class ControlCenter(
                 )
             }
             7 -> listOf(
+                SetRow("About", "Open") { showAbout() },
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
@@ -1518,6 +1519,43 @@ class ControlCenter(
     }
 
     // ---- Wallpaper ----
+
+    private fun showAbout() {
+        val c = context
+        val version = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull().orEmpty()
+        val pad = (24 * c.resources.displayMetrics.density).toInt()
+        val box = android.widget.LinearLayout(c).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        fun line(text: String) = android.widget.TextView(c).apply {
+            this.text = text
+            textSize = 15f
+            box.addView(this)
+        }
+        line("Version $version\n\nA home screen for your TV with a liquid glass look. Your apps, shows and settings, all in one place.\n\n" +
+            "Features\nMovie and anime picks, full-screen hero wallpapers, music and lyrics, weather and clock, " +
+            "Control Center, and Ask AI powered by Gemini.\n\nMade by")
+        val profile = "https://github.com/lwrnccena-ctrl"
+        line("lwrnccena-ctrl").apply {
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            setTextColor(0xFF8AB4F8.toInt())
+            isFocusable = true
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            setOnClickListener {
+                runCatching {
+                    c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(profile))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure { android.widget.Toast.makeText(c, profile, android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+        line("\u00A9 2026 lwrnccena-ctrl\n\nThis product uses the TMDB API but is not endorsed or certified by TMDB.")
+        android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("GlassLauncher")
+            .setView(android.widget.ScrollView(c).apply { addView(box) })
+            .setPositiveButton("Close", null)
+            .show()
+    }
 
     /**
      * Picks one wallpaper. MainActivity only knows "next", so step back one and press "next".
@@ -3001,7 +3039,7 @@ class ControlCenter(
                                         else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
-                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key",
+                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key" && r.title != "About",
                                         ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {

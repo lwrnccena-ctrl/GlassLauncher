@@ -134,8 +134,37 @@ object AppPicker {
             .show()
     }
 
+    /** Only the "Set as wallpaper" tile, after a long press. Same motion as the app picker. */
+    private var wallpaperOnly by mutableStateOf(false)
+    private var armed = false
+
+    fun showWallpaper(c: Context, picked: MediaRows.Card) {
+        show(c, picked)
+        wallpaperOnly = true
+        armed = false
+    }
+
+    private fun setWallpaper(c: Context) {
+        val art = card?.movie?.art
+        close()
+        if (art == null) return
+        val app = c.applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val picture = HeroPictures.load(app, art)
+            val saved = picture != null && HeroWallpaper.saveStill(app, picture)
+            main.post {
+                if (saved) {
+                    HeroWallpaper.showStill(app, picture!!)
+                    MediaRows.leave()
+                } else android.widget.Toast.makeText(app, "Couldn\u2019t load that picture", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
     fun show(c: Context, picked: MediaRows.Card) {
         val at = anchor?.invoke() ?: return
+        wallpaperOnly = false
         from = at
         card = picked
         index = 0
@@ -150,6 +179,16 @@ object AppPicker {
 
     fun onKey(c: Context, e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
+        if (wallpaperOnly) return when (e.keyCode) {
+            KeyEvent.KEYCODE_BACK -> { if (!down) close(); true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                // The long press that opened this is still held: only a fresh press chooses.
+                if (down) { if (e.repeatCount == 0) armed = true } else if (armed) setWallpaper(c)
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+            else -> false
+        }
         // On the details page only Back does something; volume and the like still pass through.
         if (details) return when (e.keyCode) {
             KeyEvent.KEYCODE_BACK -> { if (!down) details = false; true }
@@ -237,7 +276,7 @@ object AppPicker {
         val context = androidx.compose.ui.platform.LocalContext.current
         var origin by remember { mutableStateOf(Offset.Zero) }
         val list = services
-        val rows = list.size.coerceIn(1, SHOWN)
+        val rows = if (wallpaperOnly) 0 else list.size.coerceIn(1, SHOWN)
         // The Overview tile, then the app tiles, each on its own.
         val height = RowH * (rows + 1) + Gap * rows
         // The selected tile stays on the middle row while the list scrolls; only at the two ends does it move off it.
@@ -249,6 +288,12 @@ object AppPicker {
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) * 0.4f }.background(Color.Black))
 
+            if (wallpaperOnly) {
+                Tile(backdrop, origin, height, row = 0, order = 0, shift = { 0f }, selected = { 1f },
+                    onTap = { setWallpaper(context) }) {
+                    BasicText("Set as wallpaper", Modifier.weight(1f), style = style(NameSize))
+                }
+            } else {
             Tile(backdrop, origin, height, row = 0, order = 0, shift = { 0f },
                 selected = { 1f - at.value }, onTap = { details = true },
                 covered = { top.value.coerceIn(0f, 1f) }) {
@@ -286,6 +331,7 @@ object AppPicker {
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
+            }
             }
 
             // A copy of the card on top, so the panel comes out from behind it.

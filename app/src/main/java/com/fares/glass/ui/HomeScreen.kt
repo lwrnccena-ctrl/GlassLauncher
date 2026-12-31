@@ -1403,6 +1403,9 @@ fun HomeScreen(
             // Background: sharp at the top of the home screen, blurred and dimmed once you move into the grid.
             if (heroOn) {
                 HeroWallpaperScene { (1f - (drawerP() / 0.8f).coerceAtMost(1f)) * (1f - cardMix.value) }
+            } else if (HeroWallpaper.still != null) {
+                androidx.compose.foundation.Image(HeroWallpaper.still!!, null, Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             } else if (DepthSettings.on) {
                 // The depth wallpaper: your photo (or, without one, the wallpaper picked in the image picker),
                 // then the big clock (with the weather under it), then the foreground cutout on top of the clock.
