@@ -256,11 +256,23 @@ private const val StartScale = 0.2f
 private const val Overshoot = 0.01f
 /** How much each gap between rows widens at the peak. */
 private val GapStretch = 6.dp
+private val StandardStretch = 11.dp
 
 /**
  * Progress of the open / close animation: 0 -> 1 when opening, 1 -> 0 when closing.
  * It is read only while drawing, so the animation never recomposes the screen.
  */
+/** Which way Control Center opens and closes: Enhanced (out of the corner) or Standard (pulled down). */
+object CcStyle {
+    var standard by mutableStateOf(false); private set
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("glass_cc_style", Context.MODE_PRIVATE)
+    fun load(c: Context) { standard = prefs(c).getBoolean("standard", false) }
+    fun toggle(c: Context) {
+        standard = !standard
+        prefs(c).edit().putBoolean("standard", standard).apply()
+    }
+}
+
 class CcReveal(val progress: () -> Float, val opening: () -> Boolean)
 
 /**
@@ -335,6 +347,17 @@ private fun Modifier.openFromCorner(reveal: CcReveal, byPiece: () -> Boolean): M
             drawContent()
             return@drawWithContent
         }
+        if (CcStyle.standard) {
+            // Straight down from above the screen, and straight back up. The extra covers the stretched gaps.
+            val hidden = if (opening) Math.pow(1.0 - (t * CcOpenMs / OpenGrowMs).coerceAtMost(1f), 2.4).toFloat()
+                else (1f - t) * (1f - t)
+            val canvas = drawContext.canvas.nativeCanvas
+            val saved = canvas.save()
+            canvas.translate(0f, -(PanelHeight + 72.dp).toPx() * hidden)
+            drawContent()
+            canvas.restoreToCount(saved)
+            return@drawWithContent
+        }
         val ms = t * CcOpenMs
         val x = if (opening) (ms / OpenGrowMs).coerceAtMost(1f) else t
         val peak = if (opening) 1f + Overshoot else 1f
@@ -376,7 +399,15 @@ private fun Modifier.openFromCorner(reveal: CcReveal, byPiece: () -> Boolean): M
  */
 private fun gapAmount(reveal: CcReveal): Float {
     val t = reveal.progress().coerceIn(0f, 1f)
-    if (!reveal.opening() || t >= 1f) return 0f
+    if (t >= 1f) return 0f
+    if (!reveal.opening()) {
+        if (!CcStyle.standard) return 0f
+        // Closing: the gaps widen as the panel leaves, then ease a little.
+        val u = 1f - t
+        val k = if (u < 0.5f) u * 2f else (u - 0.5f) * 2f
+        val smooth = k * k * (3f - 2f * k)
+        return if (u < 0.5f) smooth else 1f - 0.65f * smooth
+    }
     val ms = t * CcOpenMs
     if (ms <= OpenGrowMs) return 1f - Math.pow(1.0 - ms / OpenGrowMs, 2.4).toFloat()
     val after = ms - OpenGrowMs
@@ -388,7 +419,7 @@ private fun gapAmount(reveal: CcReveal): Float {
 
 /** Moves a whole row down by the gaps above it. The rows themselves never stretch. */
 private fun Modifier.gapShift(reveal: CcReveal, row: Int): Modifier =
-    graphicsLayer { translationY = row * GapStretch.toPx() * gapAmount(reveal) }
+    graphicsLayer { translationY = row * (if (CcStyle.standard) StandardStretch else GapStretch).toPx() * gapAmount(reveal) }
 
 /** Where the whole panel is on screen, and the animation its pieces follow. */
 private class AbsorbHost(val reveal: CcReveal) {
@@ -410,7 +441,7 @@ private fun Modifier.absorbed(): Modifier = composed {
         .graphicsLayer {
             val t = host.reveal.progress().coerceIn(0f, 1f)
             val r = piece[0]
-            if (host.reveal.opening() || r.isEmpty) return@graphicsLayer
+            if (CcStyle.standard || host.reveal.opening() || r.isEmpty) return@graphicsLayer
             val inset = 8.dp.toPx()
             val dx = host.bounds.right - inset - r.center.x
             val dy = host.bounds.top + inset - r.center.y
@@ -875,7 +906,7 @@ class ControlCenter(
 
     // ---- Settings categories ----
 
-    init { TileGlass.load(context) }
+    init { TileGlass.load(context); CcStyle.load(context) }
 
     private class SetRow(
         val title: String,
@@ -919,6 +950,7 @@ class ControlCenter(
                 SetRow("Tile glass style", TileGlass.styleName, { TileGlass.toggleStyle(context, it) }) { TileGlass.toggleStyle(context) },
                 SetRow("Tile glass strength", "${TileGlass.strength}%", { TileGlass.adjust(context, it) }) {},
                 SetRow("Tile glass tint", TileGlass.tintName, { TileGlass.nextTint(context, it) }) { TileGlass.nextTint(context) },
+                SetRow("Control Center animation", if (CcStyle.standard) "Standard" else "Enhanced", { CcStyle.toggle(context) }) { CcStyle.toggle(context) },
                 SetRow("Wallpaper blur", if (TileGlass.wallpaperBlur) "On" else "Off", { TileGlass.toggleWallpaperBlur(context) }) { TileGlass.toggleWallpaperBlur(context) },
                 SetRow("Reduce transparency", if (TileGlass.reduce) "On" else "Off", { TileGlass.toggleReduce(context) }) { TileGlass.toggleReduce(context) },
             )
@@ -2085,7 +2117,7 @@ class ControlCenter(
         previewBackdrop = backdrop
         val absorb = remember(reveal) { AbsorbHost(reveal) }
         // The main page is taken apart on the way out; other pages leave as one block.
-        val byPiece = { page == CcPage.Main && CcRail.tab == 0 }
+        val byPiece = { !CcStyle.standard && page == CcPage.Main && CcRail.tab == 0 }
         CompositionLocalProvider(LocalClear provides true, LocalAbsorb provides absorb) {
             Box(
                 modifier

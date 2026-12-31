@@ -1,6 +1,7 @@
-# Glass 2.55.0
+# Glass 2.56.0
 
 ## New in this version
+- Control Center animation setting: Enhanced or Standard.
 - Get app now opens inside Settings.
 - A Refresh card at the end of Top Movies and Trending Anime.
 
