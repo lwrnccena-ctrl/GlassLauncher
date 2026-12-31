@@ -1,11 +1,16 @@
-# Glass 2.56.0
+# Glass 2.57.0
 
 ## New in this version
+- Set as wallpaper: press Left twice in Top Movies or Trending Anime for a changing full screen hero.
+- Simple mode settings have a live preview and match the rest of Settings.
+- Simple mode clock: sun arc switch, size, glass and style.
+- The Settings icon keeps the same place on every page.
+
+## Earlier
 - Control Center animation setting: Enhanced or Standard.
 - Get app now opens inside Settings.
 - A Refresh card at the end of Top Movies and Trending Anime.
 
-## Earlier
 - A Wallpaper blur switch for Control Center and the long-press menu.
 
 ## New in 2.51.0

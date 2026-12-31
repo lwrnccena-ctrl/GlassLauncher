@@ -1394,7 +1394,7 @@ fun HomeScreen(
                 }
                 DepthClock(
                     Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = depthClockAlpha },
-                    style = repo.clockStyle,
+                    style = DepthSettings.style.takeIf { it >= 0 } ?: repo.clockStyle,
                     sun = roomSun,
                     weather = realWeather?.let { w ->
                         // Simple mode: the weather is plain text, no pill behind it.

@@ -1,5 +1,7 @@
 package com.fares.glass.ui
 
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -1025,8 +1027,8 @@ class ControlCenter(
         widgetItems().forEachIndexed { i, w -> page(w.title, "Widgets", 3, i) }
         page("Import font file", "Font", 8, 0)
         page("Use default font", "Font", 8, 1)
-        page("Choose background", "Simple mode", 6, 1)
-        page("Choose cutout", "Simple mode", 6, 2)
+        page("Choose background", "Simple mode", 6, 5)
+        page("Choose cutout", "Simple mode", 6, 6)
         for (g in 1 until FRONT_GROUPS) groupRows(g).forEachIndexed { i, r ->
             add(r.title, groupNames[g]) { group = g; groupRow = i }
         }
@@ -1286,7 +1288,7 @@ class ControlCenter(
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 6
         5 -> DockSettings.rows().size + 1
-        6 -> 3
+        6 -> 7
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2
         8 -> 2
@@ -1319,6 +1321,8 @@ class ControlCenter(
             return
         }
         if (personalCat == 2) { moveClockPane(dx, dy); return }
+        // Simple mode: Left and Right change the clock size, glass and style.
+        if (personalCat == 6 && dx != 0 && paneIndex in 2..4) { stepSimple(paneIndex, dx); return }
         // Dock sliders take Left and Right; at the left end, Left goes back to the categories.
         if (personalCat == 5 && dx != 0) {
             val level = dockLevel(paneIndex)
@@ -1391,7 +1395,9 @@ class ControlCenter(
             5 -> if (paneIndex == DockSettings.rows().size) PlayerIdle.toggle(context) else DockSettings.cycle(paneIndex)
             6 -> when (paneIndex) {
                 0 -> toggleSimpleMode()
-                1 -> openPicker(ImagePicker.Kind.Background)
+                1 -> DepthSettings.toggleSunArc(context)
+                2, 3, 4 -> stepSimple(paneIndex, 1)
+                5 -> openPicker(ImagePicker.Kind.Background)
                 else -> openPicker(ImagePicker.Kind.Cutout)
             }
             7 -> when {
@@ -2907,7 +2913,8 @@ class ControlCenter(
                                 group == 0 -> about[personalCat]
                                 group == 7 -> adbStatus.ifEmpty { if (adbConnected) "Connected" else groupHints[7] }
                                 else -> groupHints[group]
-                            }, Modifier.widthIn(max = 280.dp).height(if (appPage) 110.dp else 64.dp),
+                            }, // Always 64 dp in the layout, so the icon never moves; a longer text runs on below.
+                            Modifier.widthIn(max = 280.dp).height(64.dp).wrapContentHeight(Alignment.Top, unbounded = true),
                             style = txt(White.copy(alpha = 0.65f), 14.sp, FontWeight.Medium)
                                 .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
                         )
@@ -3543,31 +3550,91 @@ class ControlCenter(
 
     // -- Simple mode --
 
+    private fun stepSimple(row: Int, by: Int) {
+        when (row) {
+            2 -> DepthSettings.stepSize(context, by)
+            3 -> DepthSettings.stepGlass(context, by)
+            else -> DepthSettings.stepStyle(context, by, ClockStyle.COUNT)
+        }
+    }
+
     @Composable
     private fun SimpleModePane() {
         val clear = LocalClear.current
-        Column {
-            Tap({ personalZone = 1; paneIndex = 0 }) { WidgetTile(
-                WidgetItem(Icons.Rounded.Wallpaper, "Simple mode", DepthSettings.on),
-                personalZone == 1 && paneIndex == 0, Modifier.fillMaxWidth(),
-            ) }
-            Spacer(Modifier.height(8.dp))
-            Tap({ personalZone = 1; paneIndex = 1 }) { ModuleTile(
-                Tile(Icons.Rounded.Wallpaper, "Choose background", "Pick a photo from this TV", false, WifiBlue),
-                personalZone == 1 && paneIndex == 1, Modifier.fillMaxWidth(),
-            ) }
-            Spacer(Modifier.height(8.dp))
-            Tap({ personalZone = 1; paneIndex = 2 }) { ModuleTile(
-                Tile(Icons.Rounded.CropFree, "Choose cutout", "png with transparency", false, Purple),
-                personalZone == 1 && paneIndex == 2, Modifier.fillMaxWidth(),
-            ) }
-            Spacer(Modifier.height(8.dp))
-            BasicText(
-                "The clock sits behind the cutout. Pick a new cutout whenever you change the background.",
-                Modifier.padding(horizontal = 6.dp),
-                style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
-                maxLines = 3,
-            )
+        val density = LocalDensity.current
+        val scrollState = rememberScrollState()
+        LaunchedEffect(paneIndex, personalZone) {
+            if (personalZone == 1) {
+                val pitch = with(density) { 52.dp.roundToPx() }
+                scrollState.animateScrollTo(((paneIndex - 2) * pitch).coerceAtLeast(0))
+            }
+        }
+        val style = DepthSettings.style
+        val classic = (if (style >= 0) style else repo.clockStyle) == ClockStyle.CLASSIC
+        val rows = listOf(
+            "Simple mode" to if (DepthSettings.on) "On" else "Off",
+            "Sun arc" to if (DepthSettings.sunArc) "On" else "Off",
+            "Clock size" to DepthSettings.SIZE_NAMES[DepthSettings.size],
+            "Clock glass" to if (classic) DepthSettings.GLASS_NAMES[DepthSettings.glass] else "Classic only",
+            "Clock style" to if (style < 0) "Same as Clock" else clockName(style),
+            "Choose background" to "Photo",
+            "Choose cutout" to "PNG",
+        )
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SimplePreview()
+            Column(
+                Modifier.weight(1f).verticalScroll(scrollState).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rows.forEachIndexed { i, r ->
+                    Tap({ personalZone = 1; paneIndex = i }) {
+                        CategoryRow(WifiBlue, r.first, r.second, personalZone == 1 && paneIndex == i, false, switch = i < 2)
+                    }
+                }
+                BasicText(
+                    "Left and Right change the clock. It sits behind the cutout, so pick a new cutout with a new background.",
+                    Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    style = txt(White.copy(alpha = 0.6f), 12.sp, FontWeight.Medium).shade(clear),
+                )
+            }
+        }
+    }
+
+    /** A small live Simple mode screen: your photo, the clock, the cutout and your apps. */
+    @Composable
+    private fun SimplePreview() {
+        // The pictures are read the same way the home screen reads them.
+        val pictures by produceState<Pair<ImageBitmap?, ImageBitmap?>>(null to null, DepthSettings.reload, tick) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    val folder = com.fares.glass.gfx.DepthPictures.load(context)
+                    val back = ImagePicker.loadSaved(context, ImagePicker.Kind.Background) ?: folder.background
+                    val front = ImagePicker.loadSaved(context, ImagePicker.Kind.Cutout) ?: folder.foreground
+                    back?.asImageBitmap() to front?.asImageBitmap()
+                }.getOrDefault(null to null)
+            }
+        }
+        val sun = remember { com.fares.glass.data.WeatherRepository.fallbackTimes() }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.height(180.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp))) {
+                // Drawn at TV size (960 x 540 dp) and shrunk, so it has the same proportions.
+                val k = maxWidth / 960.dp
+                Box(
+                    Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(960.dp, 540.dp)
+                        .graphicsLayer { scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0f) },
+                ) {
+                    val back = pictures.first
+                    if (back != null) DepthBackground(back, Modifier.fillMaxSize())
+                    else WallpaperPreview(currentWallpaper(), Modifier.fillMaxSize())
+                    DepthClock(Modifier.fillMaxSize(), style = DepthSettings.style.takeIf { it >= 0 } ?: repo.clockStyle, sun = sun)
+                    pictures.second?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        repo.apps.take(6).forEach { app ->
+                            repo.visuals[app.pkg]?.let { Image(it.tile, null, Modifier.size(120.dp, 72.dp), contentScale = ContentScale.Fit) }
+                        }
+                    }
+                }
+            }
         }
     }
 

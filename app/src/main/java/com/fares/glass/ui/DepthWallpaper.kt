@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fares.glass.gfx.DepthSettings
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,6 +78,15 @@ private val ClockSizeNoArc: TextUnit = 110.sp
  */
 @Composable
 private fun FrostedClockText(text: String, size: TextUnit) {
+    // Frosted, Clear, Solid, Tinted: the edge and the fill of the digits.
+    val glass = DepthSettings.glass
+    val edge = listOf(0.55f, 0.90f, 1f, 0.65f)[glass]
+    val fill = when (glass) {
+        1 -> listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+        2 -> listOf(Color.White, Color.White)
+        3 -> ClockMesh.colors.map { it.copy(alpha = 0.85f) }
+        else -> listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.38f))
+    }
     val base = TextStyle(
         fontSize = size,
         fontWeight = FontWeight.Bold,
@@ -90,7 +100,7 @@ private fun FrostedClockText(text: String, size: TextUnit) {
         BasicText(
             text,
             style = base.copy(
-                color = Color.White.copy(alpha = 0.55f),
+                color = Color.White.copy(alpha = edge),
                 drawStyle = Stroke(width = 2f),
                 shadow = Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 4f), 14f),
             ),
@@ -99,9 +109,7 @@ private fun FrostedClockText(text: String, size: TextUnit) {
         BasicText(
             text,
             style = base.copy(
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.38f)),
-                ),
+                brush = Brush.verticalGradient(fill),
             ),
         )
     }
@@ -140,6 +148,8 @@ fun DepthClock(
     sun: Pair<Long, Long>? = null,
     weather: (@Composable () -> Unit)? = null,
 ) {
+    val arc = sun?.takeIf { DepthSettings.sunArc }
+    val grow = listOf(0.75f, 1f, 1.25f)[DepthSettings.size]
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(style) {
         // The Classic clock shows no seconds, so it only needs to redraw once a minute.
@@ -167,16 +177,16 @@ fun DepthClock(
             }
             val clock: @Composable () -> Unit = {
                 if (classic) {
-                    FrostedClockText(time, if (sun != null) ClockSizeWithArc else ClockSizeNoArc)
+                    FrostedClockText(time, (if (arc != null) ClockSizeWithArc else ClockSizeNoArc) * grow)
                 } else {
-                    ScaleUp(1.5f) {
+                    ScaleUp(1.5f * grow) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             ClockBody(style, now, time, date, scale = 1f, align = Alignment.CenterHorizontally)
                         }
                     }
                 }
             }
-            if (sun != null) SunArcClock(sun.first, sun.second, now, clock) else clock()
+            if (arc != null) SunArcClock(arc.first, arc.second, now, clock) else clock()
             if (weather != null) {
                 Box(Modifier.padding(top = 10.dp)) { weather() }
             }
