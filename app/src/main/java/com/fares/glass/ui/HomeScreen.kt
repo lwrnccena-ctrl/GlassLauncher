@@ -226,7 +226,7 @@ fun HomeScreen(
     var nameFocus by remember { mutableStateOf(false) }
     var editingName by remember { mutableStateOf(false) }
     val askContext = LocalContext.current
-    remember { AskAi.load(askContext); true }
+    remember { AskAi.load(askContext); com.fares.glass.sys.RemoteServer.load(askContext); true }
     // TV input picker (HDMI 1, HDMI 2...) under the top buttons.
     var inputOpen by remember { mutableStateOf(false) }
     var inputIndex by remember { mutableIntStateOf(0) }

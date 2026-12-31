@@ -1001,6 +1001,7 @@ class ControlCenter(
                 val hero = HeroWallpaper.on
                 listOf(
                     // These cost the most on a weak TV. Liquid glass off draws solid panels everywhere.
+                    sw("Phone remote", com.fares.glass.sys.RemoteServer.on) { com.fares.glass.sys.RemoteServer.toggle(context) },
                     sw("Ask AI", AskAi.on) { AskAi.toggle(context) },
                     sw("Liquid glass", !TileGlass.reduce) { TileGlass.toggleReduce(context) },
                     sw("Wallpaper blur", TileGlass.wallpaperBlur) { TileGlass.toggleWallpaperBlur(context) },
@@ -1024,6 +1025,7 @@ class ControlCenter(
                 )
             }
             7 -> listOf(
+                SetRow("Pair phone remote", "Open") { com.fares.glass.sys.RemoteServer.showPairing(context) },
                 SetRow("About", "Open") { showAbout() },
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
@@ -3039,7 +3041,7 @@ class ControlCenter(
                                         else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
-                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key" && r.title != "About",
+                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key" && r.title != "About" && r.title != "Pair phone remote",
                                         ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {
