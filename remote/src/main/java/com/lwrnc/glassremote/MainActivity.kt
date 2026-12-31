@@ -9,6 +9,11 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.RippleDrawable
+import android.view.MotionEvent
+import android.view.animation.OvershootInterpolator
 import android.view.View
 import android.widget.*
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -28,8 +33,8 @@ class MainActivity : Activity() {
     private var search: NsdManager.DiscoveryListener? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private val ink = 0xFF1C1C1E.toInt()
-    private val soft = 0xFF6E6E73.toInt()
+    private val ink = 0xFFF1F0EC.toInt()
+    private val soft = 0xFFA9ABB3.toInt()
     private lateinit var title: TextView
     private lateinit var about: TextView
     private lateinit var volume: ProgressBar
@@ -48,37 +53,55 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun card(radius: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0xFFFFFFFF.toInt(), 0xFFF4F3EF.toInt())).apply { cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0xFFD6D4CE.toInt()) }
+    private val accent = 0xFFE9BC74.toInt()
+
+    private fun shape(radius: Int, top: Int = 0xFF25272D.toInt(), bottom: Int = 0xFF1D1F24.toInt()) =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply { cornerRadius = dp(radius).toFloat() }
+
+    private fun ripple(radius: Int, fill: Drawable = shape(radius)) = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), fill, shape(radius))
 
     private fun label(value: String, size: Float, color: Int = ink) = TextView(this).apply { text = value; textSize = size; setTextColor(color) }
 
+    /** Shrinks under the finger and springs back. */
     private fun press(v: View, tap: () -> Unit) {
         v.isClickable = true
         v.setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); tap() }
+        v.setOnTouchListener { view, e ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) view.animate().scaleX(.9f).scaleY(.9f).setInterpolator(null).setDuration(60).start()
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)
+                view.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(3f)).setDuration(280).start()
+            false
+        }
     }
 
-    private fun icon(kind: String, about: String, radius: Int = 16, plain: Boolean = false, tap: () -> Unit) = Icon(this, kind).apply {
-        contentDescription = about
-        if (!plain) { background = card(radius); elevation = dp(2).toFloat() }
+    private fun pic(id: Int) = ImageView(this).apply { setImageResource(id); scaleType = ImageView.ScaleType.CENTER }
+
+    private fun key(id: Int, about: String, radius: Int = 18, fill: Drawable = shape(radius), tap: () -> Unit) =
+        pic(id).apply { contentDescription = about; background = ripple(radius, fill); press(this, tap) }
+
+    private fun tile(id: Int, name: String, tap: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = ripple(18)
+        addView(pic(id)); addView(label(name, 11f).apply { gravity = Gravity.CENTER })
         press(this, tap)
     }
 
-    private fun across(vararg views: View, height: Int) = LinearLayout(this).apply {
-        for (v in views) addView(v, LinearLayout.LayoutParams(0, dp(height), 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
+    private fun across(vararg views: View) = LinearLayout(this).apply {
+        views.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) marginStart = dp(8) }) }
     }
 
-    private fun rocker(name: String, up: () -> Unit, down: () -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        background = card(36)
-        elevation = dp(2).toFloat()
-        fun half(text: String, about: String, tap: () -> Unit) = label(text, 28f).apply {
-            gravity = Gravity.CENTER; contentDescription = about; press(this, tap)
-        }
-        addView(half("+", "$name up", up), LinearLayout.LayoutParams(-1, 0, 1f))
-        addView(label(name, 11f, soft).apply { gravity = Gravity.CENTER })
-        addView(half("\u2212", "$name down", down), LinearLayout.LayoutParams(-1, 0, 1f))
+    private fun rocker(name: String, lessIcon: Int, moreIcon: Int, less: () -> Unit, more: () -> Unit) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL; background = shape(26)
+        addView(key(lessIcon, "$name down", 26, tap = less), LinearLayout.LayoutParams(dp(56), -1))
+        addView(label(name, 12f, soft).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(key(moreIcon, "$name up", 26, tap = more), LinearLayout.LayoutParams(dp(56), -1))
+    }
+
+    private fun LinearLayout.row(v: View, h: Int) = addView(v, LinearLayout.LayoutParams(-1, dp(h)).apply { topMargin = dp(10) })
+
+    private fun showMode() {
+        val bt = saved.contains("bt")
+        mode.text = if (bt) "Bluetooth" else "Wi-Fi"
+        mode.setCompoundDrawablesRelativeWithIntrinsicBounds(if (bt) R.drawable.ic_bt else R.drawable.ic_wifi, 0, 0, 0)
     }
 
     /** Google's own scanner screen: it needs no camera permission here. A failure shows as text, not a crash. */
@@ -115,97 +138,63 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(8)) }
+        val bg = 0xFF111216.toInt()
+        window.statusBarColor = bg; window.navigationBarColor = bg
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(2), dp(16), dp(12)) }
 
-        // Header: the TV, its connection and the phone's battery.
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tv = label("My TV", 24f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }
-        status = label("", 14f, soft)
-        names.addView(tv); names.addView(status)
-        head.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
-        val battery = (getSystemService(BATTERY_SERVICE) as android.os.BatteryManager).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        mode = label(if (saved.contains("bt")) "Bluetooth" else "Wi-Fi", 13f).apply {
-            background = card(18); setPadding(dp(12), dp(6), dp(12), dp(6)); press(this) { switchLink() }
+        tv = label("My TV", 22f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1 }
+        status = label("", 12f, soft).apply { maxLines = 1 }
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(tv); addView(status) }
+        mode = label("", 13f).apply {
+            gravity = Gravity.CENTER_VERTICAL; compoundDrawablePadding = dp(6); setPadding(dp(14), 0, dp(14), 0)
+            background = ripple(22); press(this) { switchLink() }
         }
-        head.addView(mode, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-        head.addView(label("$battery%", 13f, soft).apply { background = card(18); setPadding(dp(12), dp(6), dp(12), dp(6)) })
-        page.addView(head)
+        showMode()
+        page.row(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(mode, LinearLayout.LayoutParams(-2, dp(44)).apply { marginEnd = dp(8) })
+            addView(key(R.drawable.ic_qr, "Scan QR to pair", 22) { scan() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, 52)
 
-        // Now playing.
-        val now = LinearLayout(this).apply { background = card(18); elevation = dp(2).toFloat(); setPadding(dp(14), dp(14), dp(14), dp(14)); gravity = Gravity.CENTER_VERTICAL }
-        now.addView(Icon(this, "play").apply { background = card(12) }, LinearLayout.LayoutParams(dp(64), dp(64)))
-        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
-        title = label("Nothing playing", 18f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        about = label("On your TV", 14f, soft)
-        volume = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { progressTintList = android.content.res.ColorStateList.valueOf(soft) }
-        percent = label("", 13f, soft)
-        val level = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        level.addView(volume, LinearLayout.LayoutParams(0, dp(12), 1f)); level.addView(percent.apply { setPadding(dp(10), 0, 0, 0) })
-        words.addView(title); words.addView(about); words.addView(level)
-        now.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-        page.addView(now, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), dp(14), dp(4), dp(10)) })
+        title = label("Nothing playing", 14f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        volume = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { progressTintList = ColorStateList.valueOf(accent) }
+        percent = label("", 12f, soft).apply { setPadding(dp(8), 0, 0, 0) }
+        val level = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; addView(volume, LinearLayout.LayoutParams(0, dp(10), 1f)); addView(percent) }
+        page.row(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = shape(18); setPadding(dp(8), 0, dp(12), 0)
+            addView(pic(R.drawable.ic_music).apply { background = shape(12, 0xFF2A2C33.toInt(), 0xFF2A2C33.toInt()) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0); addView(title); addView(level) }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, 60)
 
         val dial = Dial(this) { send("key", it) }
         val pad = Pad(this, ::mouse) { send("mouse", "1 0 0 0") }
-        val swap = label("", 13f).apply { gravity = Gravity.CENTER; background = card(18); setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val tabs = listOf("D-pad", "Mouse").map { label(it, 13f).apply { gravity = Gravity.CENTER } }
         fun show() {
-            val touch = saved.getBoolean("pad", false)
-            pad.visibility = if (touch) View.VISIBLE else View.GONE
-            dial.visibility = if (touch) View.GONE else View.VISIBLE
-            swap.text = if (touch) "Use buttons" else "Use mouse"
+            val m = saved.getBoolean("pad", false)
+            dial.visibility = if (m) View.GONE else View.VISIBLE
+            pad.visibility = if (m) View.VISIBLE else View.GONE
+            tabs.forEachIndexed { i, t -> t.background = if ((i == 1) == m) shape(22, 0xFF34363F.toInt(), 0xFF34363F.toInt()) else null }
         }
-        press(swap) { saved.edit().putBoolean("pad", !saved.getBoolean("pad", false)).apply(); show() }
-        page.addView(swap, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        page.addView(pad, LinearLayout.LayoutParams(-1, dp(270)).apply { setMargins(dp(6), dp(8), dp(6), dp(12)) })
+        tabs.forEachIndexed { i, t -> press(t) { saved.edit().putBoolean("pad", i == 1).apply(); show() } }
         show()
-        page.addView(dial, LinearLayout.LayoutParams(dp(270), dp(270)).apply { gravity = Gravity.CENTER_HORIZONTAL; setMargins(0, dp(8), 0, dp(12)) })
+        page.row(across(*tabs.toTypedArray()).apply { background = shape(22) }, 44)
+        page.addView(FrameLayout(this).apply { addView(dial); addView(pad) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
 
-        page.addView(across(icon("back", "Back") { send("key", "back") }, icon("home", "Home") { send("key", "home") },
-            icon("menu", "Menu") { send("key", "menu") }, icon("mute", "Mute") { send("volume", "mute") }, height = 56))
+        page.row(across(key(R.drawable.ic_back, "Back") { send("key", "back") }, key(R.drawable.ic_home, "Home") { send("key", "home") },
+            key(R.drawable.ic_menu, "Menu") { send("key", "menu") }, key(R.drawable.ic_keyboard, "Keyboard") { keyboard() }), 56)
+        page.row(across(rocker("VOL", R.drawable.ic_minus, R.drawable.ic_plus, { send("volume", "down") }, { send("volume", "up") }),
+            rocker("CH", R.drawable.ic_down, R.drawable.ic_up, { send("key", "chdown") }, { send("key", "chup") })), 52)
+        page.row(across(key(R.drawable.ic_rewind, "Rewind") { send("key", "rewind") },
+            key(R.drawable.ic_play, "Play or pause", fill = shape(18, 0xFF6B5330.toInt(), 0xFF574324.toInt())) { send("key", "play") },
+            key(R.drawable.ic_forward, "Fast forward") { send("key", "forward") }, key(R.drawable.ic_mute, "Mute") { send("volume", "mute") }), 52)
+        fun feature(id: Int, name: String, cmd: String) = tile(id, name) { send("feature", cmd) }
+        page.row(across(feature(R.drawable.ic_control, "Control", "cc"), feature(R.drawable.ic_weather, "Weather", "weather"),
+            feature(R.drawable.ic_livetv, "Live TV", "livetv"), feature(R.drawable.ic_chat, "Chat", "chat")), 62)
+        page.row(across(feature(R.drawable.ic_shot, "Screenshot", "shot"), feature(R.drawable.ic_dim, "Dim", "dim"),
+            feature(R.drawable.ic_sleep, "Sleep", "sleep"), tile(R.drawable.ic_apps, "Apps") { send("apps", "") { showApps(it) } }), 62)
 
-        // Launcher features, one tap each.
-        fun feature(name: String, id: String) = label(name, 12f).apply {
-            gravity = Gravity.CENTER; background = card(16); press(this) { send("feature", id) }
-        }
-        page.addView(across(feature("Control", "cc"), feature("Weather", "weather"), feature("Live TV", "livetv"), feature("Chat", "chat"), height = 48))
-        page.addView(across(feature("Screenshot", "shot"), feature("Dim", "dim"), feature("Sleep", "sleep"), height = 48))
-
-        // Volume on the left, channel on the right, pairing and playback between them.
-        val lower = LinearLayout(this)
-        lower.addView(rocker("VOL", { send("volume", "up") }, { send("volume", "down") }), LinearLayout.LayoutParams(dp(62), -1))
-        val middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
-        middle.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = card(16); elevation = dp(2).toFloat()
-            addView(label("Scan QR", 17f).apply { gravity = Gravity.CENTER })
-            addView(label("Pair with your TV", 12f, soft).apply { gravity = Gravity.CENTER })
-            press(this) { scan() }
-        }, LinearLayout.LayoutParams(-1, dp(74)))
-        middle.addView(across(icon("rewind", "Rewind", plain = true) { send("key", "rewind") },
-            icon("playpause", "Play or pause", 32) { send("key", "play") },
-            icon("forward", "Fast forward", plain = true) { send("key", "forward") }, height = 64))
-        lower.addView(middle, LinearLayout.LayoutParams(0, -2, 1f))
-        lower.addView(rocker("CH", { send("key", "chup") }, { send("key", "chdown") }), LinearLayout.LayoutParams(dp(62), -1))
-        page.addView(lower, LinearLayout.LayoutParams(-1, dp(166)).apply { setMargins(dp(6), dp(10), dp(6), dp(6)) })
-
-        // Bottom bar.
-        fun tab(kind: String, name: String, tap: () -> Unit) = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(Icon(context, kind), LinearLayout.LayoutParams(dp(30), dp(30)))
-            addView(label(name, 11f, soft))
-            press(this, tap)
-        }
-        val bar = across(tab("remote", "Remote") {}, tab("apps", "Apps") { send("apps", "") { showApps(it) } },
-            tab("keyboard", "Keyboard") { keyboard() }, tab("devices", "Devices") { scan() }, height = 52)
-
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
-            setBackgroundColor(0xFFF7F6F3.toInt())
-            addView(ScrollView(context).apply { addView(page) }, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(bar)
-        })
+        setContentView(FrameLayout(this).apply { fitsSystemWindows = true; setBackgroundColor(bg); addView(page) })
     }
 
     private val wifi by lazy {
@@ -307,7 +296,7 @@ class MainActivity : Activity() {
 
     @android.annotation.SuppressLint("MissingPermission")
     private fun switchLink() {
-        if (saved.contains("bt")) { saved.edit().remove("bt").apply(); drop(); mode.text = "Wi-Fi"; return }
+        if (saved.contains("bt")) { saved.edit().remove("bt").apply(); drop(); showMode(); return }
         if (android.os.Build.VERSION.SDK_INT >= 31 && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0) {
             requestPermissions(arrayOf("android.permission.BLUETOOTH_CONNECT"), 1); return
         }
@@ -315,7 +304,7 @@ class MainActivity : Activity() {
         if (devices.isEmpty()) { status.text = "Turn on Bluetooth and pair your TV first"; return }
         AlertDialog.Builder(this).setTitle("Which one is your TV?")
             .setItems(devices.map { it.name ?: it.address }.toTypedArray()) { _, i ->
-                saved.edit().putString("bt", devices[i].address).apply(); drop(); mode.text = "Bluetooth"
+                saved.edit().putString("bt", devices[i].address).apply(); drop(); showMode()
             }.show()
     }
 

@@ -1,3 +1,6 @@
+## 2.71.0
+- Redesigned Glass Remote
+
 ## 2.70.0
 - Mouse pointer from Glass Remote
 
