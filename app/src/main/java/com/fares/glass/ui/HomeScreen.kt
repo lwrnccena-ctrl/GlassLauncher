@@ -200,7 +200,8 @@ fun HomeScreen(
     remember { SlideSettings.load(photosContext); true }
     val photosOn = SlideSettings.on && !DepthSettings.on && !videoOn
     // The living-room layout (verse column, lyrics on the TV) is not used with the video or the depth wallpaper.
-    val tvWallpaper = tvWallpaper && !DepthSettings.on && !videoOn && !photosOn
+    val heroOn = HeroWallpaper.on
+    val tvWallpaper = tvWallpaper && !DepthSettings.on && !videoOn && !photosOn && !heroOn
     // Simple mode shows the weather under its big clock, so the weather pill at the top is switched off there.
     val weatherOn = Features.weather && !DepthSettings.on
     // With Favorites row on, the apps pinned from the long-press menu come first, so they fill the dock.
@@ -699,7 +700,7 @@ fun HomeScreen(
                 weatherFocus -> when {
                     dy > 0 -> weatherFocus = false
                     dx > 0 -> { weatherFocus = false; state.topIndex = LayoutSettings.firstIcon() }
-                    dx < 0 -> { weatherFocus = false; nameFocus = true }
+                    dx < 0 -> if (!heroOn) { weatherFocus = false; nameFocus = true }
                 }
                 // The greeting is selected: Down goes back to the top buttons, Right to the weather.
                 nameFocus -> when {
@@ -707,7 +708,7 @@ fun HomeScreen(
                     dx > 0 && weather != null && weatherOn -> { nameFocus = false; weatherFocus = true }
                 }
                 // Up from the top buttons: the greeting (and its name). The depth wallpaper has no greeting.
-                dy < 0 -> if (!DepthSettings.on) nameFocus = true
+                dy < 0 -> if (!DepthSettings.on && !heroOn) nameFocus = true
                 // Down from the top buttons: the now playing card if it is showing, otherwise the apps.
                 dy > 0 -> if (cardShown) mediaFocus = 1 else state.mode = Mode.Browse
                 // Left from the Wi-Fi button: the weather pill.
@@ -1367,7 +1368,9 @@ fun HomeScreen(
                 },
         ) {
             // Background: sharp at the top of the home screen, blurred and dimmed once you move into the grid.
-            if (DepthSettings.on) {
+            if (heroOn) {
+                HeroWallpaperScene { (1f - (drawerP() / 0.8f).coerceAtMost(1f)) * (1f - cardMix.value) }
+            } else if (DepthSettings.on) {
                 // The depth wallpaper: your photo (or, without one, the wallpaper picked in the image picker),
                 // then the big clock (with the weather under it), then the foreground cutout on top of the clock.
                 if (depthBack != null) {
@@ -1437,7 +1440,7 @@ fun HomeScreen(
                     )
                 }
             }
-            Crossfade(ambience, animationSpec = tween(600), label = "topShelf") { img ->
+            Crossfade(ambience.takeUnless { heroOn }, animationSpec = tween(600), label = "topShelf") { img ->
                 if (img != null) {
                     Image(img, null, Modifier.fillMaxSize().graphicsLayer { alpha = (1f - PlayerIdle.progress).coerceIn(0f, 1f) }, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
                 }
@@ -1463,7 +1466,7 @@ fun HomeScreen(
                 // Header (greeting, clock, date) with the weather text right next to it,
                 // the verse of the moment under the date, and (sky wallpaper) the now playing card under the verse.
                 // The depth wallpaper is the simple mode: it has its own big clock instead.
-                if (!DepthSettings.on) {
+                if (!DepthSettings.on && !heroOn) {
                     ClockMesh.Follow(backdrop)
                     Column(
                         Modifier.graphicsLayer { alpha = (1f - PlayerIdle.progress).coerceIn(0f, 1f) }
@@ -1601,7 +1604,7 @@ fun HomeScreen(
                         .graphicsLayer { alpha = dockAlpha * (1f - cardMix.value) },
                     shape = RoundedCornerShape(36.dp),
                     tint = Color.White.copy(alpha = when (DockSettings.glass) { 0 -> 0.02f; 2 -> 0.18f; else -> 0.06f }),
-                    source = ambience,
+                    source = ambience.takeUnless { heroOn },
                 )
             }
 
@@ -1679,7 +1682,7 @@ fun HomeScreen(
 
             // Sky and desk wallpapers: rain on glass. Streaks hit the top of the dock (or of the app tiles once you
             // scroll into the grid), splash, and leave drops that sit, merge, run down and drip off.
-            if (raining && !videoOn && RainSettings.level > 0 && !FocusMode.on) {
+            if (raining && !videoOn && !heroOn && RainSettings.level > 0 && !FocusMode.on) {
                 RainGlass(Modifier.fillMaxSize()) { d ->
                     with(d) {
                         val out = ArrayList<RainSurface>()

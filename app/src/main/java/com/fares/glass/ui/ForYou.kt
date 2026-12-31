@@ -66,11 +66,17 @@ object ForYou {
                 prefs(c).edit().putString("key", input.text.toString().trim()).remove("day_badge").apply()
                 triedAt = 0L
                 hasKey = input.text.isNotBlank()
-                if (!hasKey) { movies = emptyList(); anime = emptyList() }
+                if (!hasKey) { movies = emptyList(); anime = emptyList(); HeroWallpaper.off(c) }
                 (c as? Activity)?.let { MediaRows.load(it) }
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /** Reads the saved lists, for the movie wallpaper before the rows have loaded them. */
+    fun restore(c: Context) {
+        if (movies.isEmpty()) movies = read(c.applicationContext)
+        if (anime.isEmpty()) anime = read(c.applicationContext, ANIME)
     }
 
     /** The Refresh card: fetch now and put titles that are not on screen first. */

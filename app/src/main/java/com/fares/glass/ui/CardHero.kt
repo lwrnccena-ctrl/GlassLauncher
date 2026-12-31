@@ -42,7 +42,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** The focused card's picture, full screen. Pictures are kept in memory and on disk for the day. */
-private object HeroPictures {
+internal object HeroPictures {
     val memory = object : android.util.LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 2
     }
@@ -142,13 +142,29 @@ fun CardHero(mix: State<Float>) {
         }
         val fade = Modifier.graphicsLayer { alpha = words.value * mix.value; translationY = (1f - words.value) * 14.dp.toPx() }
         val movie = shown.movie
-        // Kept with its path, so one title's logo is never shown for the next.
-        val logo by produceState<Pair<String, ImageBitmap?>?>(null, movie?.logo) {
-            val from = movie?.logo.orEmpty()
-            value = if (from.isEmpty()) null else from to withContext(Dispatchers.IO) { loadLogo(from) }
-        }
         if (movie != null) {
-            Column(Modifier.padding(start = Metrics.RowStart, top = 36.dp).width(470.dp).then(fade)) {
+            MovieDetails(movie, AppPicker.expanded, fade)
+        } else {
+            // Other rows: the name sits at the top left, in the same place as a For you title.
+            Box(Modifier.padding(start = Metrics.RowStart, top = 36.dp).width(600.dp).height(104.dp)) {
+                Column(Modifier.align(androidx.compose.ui.Alignment.BottomStart).then(fade)) {
+                    BasicText(shown.label, style = text(36, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    BasicText(shown.source, style = text(16))
+                }
+            }
+        }
+    }
+}
+
+/** Logo, badges and synopsis of one title: on the selected card, and on the movie wallpaper. */
+@Composable
+internal fun MovieDetails(movie: ForYou.Movie, open: Boolean, modifier: Modifier) {
+    // Kept with its path, so one title's logo is never shown for the next.
+    val logo by produceState<Pair<String, ImageBitmap?>?>(null, movie?.logo) {
+        val from = movie?.logo.orEmpty()
+        value = if (from.isEmpty()) null else from to withContext(Dispatchers.IO) { loadLogo(from) }
+    }
+            Column(Modifier.padding(start = Metrics.RowStart, top = 36.dp).width(470.dp).then(modifier)) {
                 val ready = logo?.takeIf { it.first == movie.logo }
                 val image = ready?.second
                 // Every block has a fixed height, so the details stay put from title to title.
@@ -181,7 +197,6 @@ fun CardHero(mix: State<Float>) {
                 BasicText(listOf(movie.date, movie.length, movie.genres).filter { it.isNotEmpty() }.joinToString("  \u00b7  "),
                     Modifier.padding(top = 6.dp).height(22.dp), style = text(15), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Overview opens up right here: the rest of the synopsis, then the director and the cast.
-                val open = AppPicker.expanded
                 val more by animateFloatAsState(if (open) 1f else 0f, tween(550, easing = OverviewCurve), label = "overview")
                 BasicText(movie.overview, Modifier.padding(top = 8.dp).animateContentSize(tween(550, easing = OverviewCurve)).heightIn(min = 66.dp),
                     style = text(14), maxLines = if (open) 10 else 3, overflow = TextOverflow.Ellipsis)
@@ -196,14 +211,4 @@ fun CardHero(mix: State<Float>) {
                     if (names.isNotEmpty()) BasicText(line("Cast", names), Modifier.padding(top = 6.dp), style = text(14).copy(lineHeight = 21.sp))
                 }
             }
-        } else {
-            // Other rows: the name sits at the top left, in the same place as a For you title.
-            Box(Modifier.padding(start = Metrics.RowStart, top = 36.dp).width(600.dp).height(104.dp)) {
-                Column(Modifier.align(androidx.compose.ui.Alignment.BottomStart).then(fade)) {
-                    BasicText(shown.title, style = text(36, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    BasicText(shown.source, style = text(16))
-                }
-            }
-        }
-    }
 }

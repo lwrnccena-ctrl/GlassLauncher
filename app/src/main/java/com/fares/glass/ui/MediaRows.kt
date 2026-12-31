@@ -37,6 +37,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Wallpaper
 import java.util.concurrent.Executors
 
 /** Continue watching and Recommended: what other apps share with Android TV, plus Glass Live TV. */
@@ -46,7 +48,9 @@ object MediaRows {
     /** Rows with the full-screen hero, where the selection stays in the first column. */
     private fun heroRow(name: String) = name == TOP_MOVIES || name == TRENDING_ANIME
 
-    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null, val movie: ForYou.Movie? = null, val refresh: Boolean = false)
+    class Card(val title: String, val source: String, val art: String?, val intent: String?, val progress: Float, val channel: String? = null, val movie: ForYou.Movie? = null, val refresh: Boolean = false, val wallpaper: String? = null) {
+        val label get() = if (wallpaper != null && HeroWallpaper.row == wallpaper) "Stop wallpaper" else title
+    }
 
     val apps = listOf("nuvio" to "Nuvio", "cloudstream" to "CloudStream", "youtube" to "YouTube", "tizentube" to "TizenTube", "iptv" to "Live TV")
     private const val PERMISSION = "android.permission.READ_TV_LISTINGS"
@@ -70,6 +74,8 @@ object MediaRows {
     val selectedBottom: Float? get() = bottoms[row]
     val firstBottom: Float? get() = bottoms[0]
     private var col by mutableStateOf(0)
+    /** One Left has been pressed on the first title; the next one shows "Set as wallpaper". */
+    private var knocked = false
     /** The card last selected in each row, by row name. */
     private val places = HashMap<String, Int>()
 
@@ -77,7 +83,8 @@ object MediaRows {
 
     private fun focus(r: Int) {
         val (name, cards) = rows.getOrNull(r) ?: return
-        col = (if (heroRow(name)) 0 else places[name] ?: 0).coerceIn(0, maxOf(0, cards.lastIndex))
+        knocked = false
+        col = (if (heroRow(name)) 1 else places[name] ?: 0).coerceIn(0, maxOf(0, cards.lastIndex))
         row = r
     }
 
@@ -227,7 +234,7 @@ object MediaRows {
                     val picks = listOf(TOP_MOVIES to ForYou.movies, TRENDING_ANIME to ForYou.anime)
                         .map { (name, list) -> name to list.take(max).map { Card(it.title, "TMDB", it.art, null, 0f, movie = it) } }
                         .filter { wantForYou && it.second.isNotEmpty() }
-                        .map { (name, cards) -> name to cards + Card("Refresh", "New titles", null, null, 0f, refresh = true) }
+                        .map { (name, cards) -> name to listOf(Card("Set as wallpaper", name, cards.first().art, null, 0f, wallpaper = name)) + cards + Card("Refresh", "New titles", null, null, 0f, refresh = true) }
                     val all = picks + result
                     // A row may arrive while cards are selected: stay on the same one.
                     val selected = rows.getOrNull(row)?.first
@@ -332,8 +339,22 @@ object MediaRows {
         }
         val cards = rows.getOrNull(row)?.second ?: run { row = -1; return false }
         when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) col = (col - 1).coerceAtLeast(0)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) col = (col + 1).coerceAtMost(cards.lastIndex)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) {
+                if (col == 1 && heroRow(rows[row].first)) {
+                    // Holding Left stops here: it takes two separate presses.
+                    if (e.repeatCount == 0) {
+                        if (knocked) col = 0
+                        knocked = !knocked
+                    }
+                } else {
+                    col = (col - 1).coerceAtLeast(0)
+                    knocked = false
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) {
+                col = (col + 1).coerceAtMost(cards.lastIndex)
+                knocked = false
+            }
             KeyEvent.KEYCODE_DPAD_UP -> if (down) {
                 keep(row)
                 if (row == 0) row = -1 else focus(row - 1)
@@ -349,7 +370,11 @@ object MediaRows {
             KeyEvent.KEYCODE_BACK -> if (!down) { keep(row); row = -1 }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!down) cards.getOrNull(col)?.let {
                 // A "For you" title asks which app to use; the other cards open where they came from.
-                if (it.refresh) refresh(c) else if (it.movie != null) AppPicker.show(c, it) else { keep(row); row = -1; open(c, it) }
+                val wall = it.wallpaper
+                if (wall != null) {
+                    if (HeroWallpaper.row == wall) HeroWallpaper.off(c) else HeroWallpaper.set(c, wall)
+                    row = -1 // back to the home screen, to see it
+                } else if (it.refresh) refresh(c) else if (it.movie != null) AppPicker.show(c, it) else { keep(row); row = -1; open(c, it) }
             }
         }
         return true
@@ -360,7 +385,7 @@ object MediaRows {
         ForYou.refresh(app) { ok ->
             // Back to the first of the new titles, if the person is still on the Refresh card.
             if (ok) {
-                if (focusedCard?.refresh == true) col = 0
+                if (focusedCard?.refresh == true) col = 1
                 load(app)
             } else android.widget.Toast.makeText(app, "Couldn\u2019t refresh. Check the connection.", android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -384,12 +409,17 @@ object MediaRows {
                     .onPlaced { bottoms[r] = it.positionInParent().y + it.size.height }
                     .graphicsLayer { alpha = shown.value }) {
                 BasicText(name, Modifier.padding(start = edge), style = label(22).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
-                val scroll = rememberLazyListState()
                 val pinned = heroRow(name)
-                var first by remember { mutableIntStateOf(0) }
+                // For you rows start on the first title, with "Set as wallpaper" hidden to its left.
+                val start = if (pinned) 1 else 0
+                val scroll = rememberLazyListState(initialFirstVisibleItemIndex = start)
+                var first by remember { mutableIntStateOf(start) }
                 // Scrolls one card early, so the next one is already in view.
                 LaunchedEffect(row, col, cards.size) {
-                    if (row != r) return@LaunchedEffect
+                    if (row != r) {
+                        if (pinned && first == 0) { first = 1; scroll.animateScrollToItem(1) }
+                        return@LaunchedEffect
+                    }
                     if (pinned) {
                         // "For you": the selection stays in the first column and the cards slide under it.
                         first = col
@@ -470,9 +500,14 @@ object MediaRows {
                 }
                 if (card.refresh) BasicText(if (ForYou.refreshing) "\u2026" else "\u21BB",
                     Modifier.align(androidx.compose.ui.Alignment.Center), style = label(34))
+                if (card.wallpaper != null) androidx.compose.foundation.Image(
+                    androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Rounded.Wallpaper), null,
+                    Modifier.align(androidx.compose.ui.Alignment.Center).size(34.dp),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White),
+                )
                 if (card.progress > 0f) Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth(card.progress).height(4.dp).background(Color.White))
             }
-            BasicText(card.title, Modifier.graphicsLayer { translationY = 4.dp.toPx() * lift }, style = label(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(card.label, Modifier.graphicsLayer { translationY = 4.dp.toPx() * lift }, style = label(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicText(card.source, Modifier.graphicsLayer { translationY = 4.dp.toPx() * lift }, style = label(11))
         }
     }

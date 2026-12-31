@@ -589,6 +589,7 @@ class MainActivity : ComponentActivity() {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", command.pkg, null)),
             )
             Command.NextWallpaper -> {
+                com.fares.glass.ui.HeroWallpaper.off(this)
                 repo.setWallpaper((repo.wallpaperIndex + 1) % (Wallpapers.count(this) + 1))
                 loadWallpaper()
             }

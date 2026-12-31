@@ -528,6 +528,8 @@ private sealed interface Line {
 private class Tile(val icon: ImageVector, val title: String, val status: String, val active: Boolean, val accent: Color)
 
 /** One tile of the Widgets choices in Personalization. */
+private const val LOCKED = "Locked while the movie wallpaper is on. Choose another wallpaper first."
+
 private class WidgetItem(val icon: ImageVector, val title: String, val on: Boolean, val note: String? = null)
 
 private val Section.icon: ImageVector
@@ -833,6 +835,7 @@ class ControlCenter(
             return
         }
         VideoPicker.show(context) { uri ->
+            HeroWallpaper.off(context)
             VideoSettings.setCustom(context, uri?.toString())
             VideoSettings.set(context, uri != null)
             if (uri != null) toast("Video saved")
@@ -962,7 +965,7 @@ class ControlCenter(
             3 -> listOf(
                 SetRow("Movies & anime (TMDB key)", if (ForYou.hasKey) "On" else "Off") { ForYou.editKey(context) },
                 SetRow("App picker apps", "Choose") { AppPicker.chooseApps(context) },
-                SetRow("Greeting", if (Greeting.on) "On" else "Off") { Greeting.toggle(context) },
+                SetRow("Greeting", if (HeroWallpaper.on) "Locked" else if (Greeting.on) "On" else "Off") { if (HeroWallpaper.on) toast(LOCKED) else Greeting.toggle(context) },
                 SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
                 SetRow("Recommended", if (MediaRows.recommendOn) "On" else "Off") { MediaRows.toggle(context, true) },
                 SetRow("Cards per row", "${MediaRows.count}") { MediaRows.nextCount(context) },
@@ -1377,7 +1380,7 @@ class ControlCenter(
             0 -> setWallpaper(paneIndex)
             1 -> if (paneIndex < 5) DockSettings.chooseIconStyle(paneIndex) else applyIconPack(if (paneIndex == 5) null else packKeys.getOrNull(paneIndex - 6))
             2 -> if (paneIndex < ClockStyle.COUNT) repo.changeClockStyle(paneIndex) else ClockSettings.cycle(paneIndex - ClockStyle.COUNT)
-            3 -> when (paneIndex) {
+            3 -> if (HeroWallpaper.on && paneIndex != 3) toast(LOCKED) else when (paneIndex) {
                 0 -> Features.toggleVerse()
                 1 -> Features.toggleMusic()
                 2 -> Features.toggleLyrics()
@@ -1408,6 +1411,7 @@ class ControlCenter(
     /** Turns the depth wallpaper (your photo, big clock behind the cutout) on or off. It replaces the video while on. */
     private fun toggleSimpleMode() {
         val turnOn = !DepthSettings.on
+        if (turnOn) HeroWallpaper.off(context)
         if (turnOn) {
             VideoSettings.set(context, false)
         }
@@ -1419,6 +1423,7 @@ class ControlCenter(
      * the first time it is asked for, and the picker opens as soon as it is granted.
      */
     private fun picked(kind: ImagePicker.Kind) {
+        HeroWallpaper.off(context)
         if (kind != ImagePicker.Kind.Slides) {
             reloadDepth()
             return
@@ -1479,6 +1484,7 @@ class ControlCenter(
             openPicker(ImagePicker.Kind.Slides)
             return
         }
+        HeroWallpaper.off(context)
         SlideSettings.set(context, false)
         if (i == n + 1) { // Video
             // Already the wallpaper: OK again lets you choose which video.
@@ -1509,6 +1515,7 @@ class ControlCenter(
     }
 
     private fun wallpaperStatus(): String {
+        HeroWallpaper.row?.let { return it }
         if (VideoSettings.on) return "My video \u00B7 OK to change"
         return wallpaperNames.getOrNull(currentWallpaper())?.substringBefore(" (") ?: "Auto"
     }
@@ -1763,13 +1770,13 @@ class ControlCenter(
     // ---- Widgets choices (Personalization) ----
 
     private fun widgetItems() = listOf(
-        WidgetItem(Icons.Rounded.MenuBook, "Verse", Features.verse),
-        WidgetItem(Icons.Rounded.MusicNote, "Music", Features.music),
-        WidgetItem(Icons.Rounded.Subtitles, "Lyrics", Features.lyrics),
+        WidgetItem(Icons.Rounded.MenuBook, "Verse", Features.verse, if (HeroWallpaper.on) "Locked" else null),
+        WidgetItem(Icons.Rounded.MusicNote, "Music", Features.music, if (HeroWallpaper.on) "Locked" else null),
+        WidgetItem(Icons.Rounded.Subtitles, "Lyrics", Features.lyrics, if (HeroWallpaper.on) "Locked" else null),
         // In Simple mode the weather is drawn under the big clock, so this switch is locked off.
         WidgetItem(Icons.Rounded.WbSunny, "Weather", Features.weather && !DepthSettings.on, if (DepthSettings.on) "Under the clock" else null),
-        WidgetItem(Icons.Rounded.AccessTime, "Clock", Features.clock),
-        WidgetItem(Icons.Rounded.Notifications, "TV alerts", Features.tvNotices),
+        WidgetItem(Icons.Rounded.AccessTime, "Clock", Features.clock, if (HeroWallpaper.on) "Locked" else null),
+        WidgetItem(Icons.Rounded.Notifications, "TV alerts", Features.tvNotices, if (HeroWallpaper.on) "Locked" else null),
     )
 
     private fun baseClockName(style: Int): String = str(

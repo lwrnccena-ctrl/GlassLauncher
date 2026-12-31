@@ -117,7 +117,7 @@ fun Glass(
                     if (!showPanel) return@onDrawBehind
                     val o = fixed.value ?: origin
                     // Read while drawing, so the look switches by itself when the wallpaper changes.
-                    val video = source == null && (VideoSettings.active || (followStyle && TileGlass.clear))
+                    val video = source == null && (VideoSettings.active || HeroWallpaper.on || (followStyle && TileGlass.clear))
                     if (TileGlass.reduce) {
                         drawPath(path, Color(0xF22C2C2E))
                         drawPath(path, Color.White.copy(alpha = 0.18f), style = Stroke(rimWidth))
