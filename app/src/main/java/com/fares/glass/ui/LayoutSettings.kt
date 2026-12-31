@@ -90,13 +90,17 @@ object LayoutSettings {
     fun toggleIcon(i: Int) = setIconHidden(i, !isIconHidden(i))
 
     /** The first icon that is showing. */
-    fun firstIcon(): Int = (0..3).first { !isIconHidden(it) }
+    fun firstIcon(): Int = order().first { !isIconHidden(it) }
+
+    /** Left to right as drawn. Ask AI (4) sits just before Settings (3). */
+    private fun order() = if (AskAi.on) listOf(0, 1, 2, 4, 3) else listOf(0, 1, 2, 3)
 
     /** The next icon that is showing from [from] in direction [dir] (+1 / -1), or [from] when there is none. */
     fun nextIcon(from: Int, dir: Int): Int {
-        var j = from + dir
-        while (j in 0..3) {
-            if (!isIconHidden(j)) return j
+        val icons = order()
+        var j = icons.indexOf(from) + dir
+        while (j in icons.indices) {
+            if (!isIconHidden(icons[j])) return icons[j]
             j += dir
         }
         return from

@@ -225,6 +225,8 @@ fun HomeScreen(
     // Up from the top buttons selects the greeting; OK then lets you type the name that follows it.
     var nameFocus by remember { mutableStateOf(false) }
     var editingName by remember { mutableStateOf(false) }
+    val askContext = LocalContext.current
+    remember { AskAi.load(askContext); true }
     // TV input picker (HDMI 1, HDMI 2...) under the top buttons.
     var inputOpen by remember { mutableStateOf(false) }
     var inputIndex by remember { mutableIntStateOf(0) }
@@ -294,6 +296,7 @@ fun HomeScreen(
         }
     }
     // The name keyboard was closed: the remote drives the home screen again.
+    LaunchedEffect(AskAi.open) { if (!AskAi.open) focusRequester.requestFocus() }
     LaunchedEffect(editingName) { if (!editingName) focusRequester.requestFocus() }
     LaunchedEffect(Folders.renaming) { if (Folders.renaming == null) focusRequester.requestFocus() }
     // The city picker is closed, or showing its list: the remote drives it (or the home screen) again.
@@ -739,6 +742,7 @@ fun HomeScreen(
                     }
                 }
                 nameFocus -> editingName = true
+                state.topIndex == 4 -> AskAi.open = true
                 state.topIndex == 2 -> {
                     // TV input: a short list of the TV's inputs.
                     inputs = InputSources.list(context)
@@ -787,6 +791,12 @@ fun HomeScreen(
 
     /** Removes a top button (it comes back in Control Center > Personalization > Layout). The Settings button stays. */
     fun hideTopIcon(i: Int) {
+        if (i == 4) {
+            AskAi.toggle(context)
+            state.topIndex = 3
+            android.widget.Toast.makeText(context, "Ask AI removed. Bring it back in Settings > Toggle features.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         if (i == 3) {
             enterLayoutEdit(1)
             return
@@ -977,6 +987,12 @@ fun HomeScreen(
     fun onKey(event: KeyEvent): Boolean {
         val e = event.nativeKeyEvent
         activity++
+        // Ask AI: the text field and the keyboard take the keys; Back closes it.
+        if (AskAi.open) {
+            if (e.keyCode != AndroidKey.KEYCODE_BACK) return false
+            if (e.action == AndroidKey.ACTION_UP) AskAi.open = false
+            return true
+        }
         if (dockHidden && !widgetsOpen) {
             // The first key only brings the dock back.
             dockHidden = false
@@ -1181,7 +1197,7 @@ fun HomeScreen(
     /** True while something sits over the home screen and the remote drives it (not the app tiles). */
     fun overlayOpen(): Boolean =
         pinMode != null || AppPicker.open || ImagePicker.visible || VideoPicker.visible || Recents.open || editingName || Folders.busy || Folders.renaming != null ||
-            locOpen || inputOpen || (forecastOpen && forecastDays.isNotEmpty()) || widgetsOpen
+            locOpen || inputOpen || AskAi.open || (forecastOpen && forecastDays.isNotEmpty()) || widgetsOpen
 
     fun launchAt(i: Int) {
         val entry = apps.getOrNull(i) ?: return
@@ -1959,6 +1975,7 @@ fun HomeScreen(
             }
         }
         // The name after the greeting.
+        if (AskAi.open) AskAi.Overlay(repo) { entry -> launchApp(entry, Rect()) }
         if (editingName) {
             NameDialog(backdrop, repo.userName) { name ->
                 repo.setName(name)

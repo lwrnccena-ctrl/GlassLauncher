@@ -573,6 +573,7 @@ class ControlCenter(
         ClockSettings.load(context)
         LayoutSettings.load(context)
         RainSettings.load(context)
+        AskAi.load(context)
         // Is the video the wallpaper?
         VideoSettings.load(context)
         // Does "Auto" show the desk room or the living room?
@@ -968,6 +969,7 @@ class ControlCenter(
             )
             3 -> listOf(
                 SetRow("Movies & anime (TMDB key)", if (ForYou.hasKey) "On" else "Off") { ForYou.editKey(context) },
+                SetRow("Gemini API key", if (AskAi.hasKey) "On" else "Off") { AskAi.editKey(context) },
                 SetRow("App picker apps", "Choose") { AppPicker.chooseApps(context) },
                 SetRow("Greeting", if (HeroWallpaper.on) "Locked" else if (Greeting.on) "On" else "Off") { if (HeroWallpaper.on) toast(LOCKED) else Greeting.toggle(context) },
                 SetRow("Continue watching", if (MediaRows.continueOn) "On" else "Off") { MediaRows.toggle(context, false) },
@@ -999,6 +1001,7 @@ class ControlCenter(
                 val hero = HeroWallpaper.on
                 listOf(
                     // These cost the most on a weak TV. Liquid glass off draws solid panels everywhere.
+                    sw("Ask AI", AskAi.on) { AskAi.toggle(context) },
                     sw("Liquid glass", !TileGlass.reduce) { TileGlass.toggleReduce(context) },
                     sw("Wallpaper blur", TileGlass.wallpaperBlur) { TileGlass.toggleWallpaperBlur(context) },
                     sw("Rain on glass", RainSettings.level > 0) { RainSettings.toggle() },
@@ -2998,7 +3001,7 @@ class ControlCenter(
                                         else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
-                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)",
+                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key",
                                         ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {

@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,6 +64,7 @@ fun IconBar(
         if (!LayoutSettings.isIconHidden(0)) BarIcon(backdrop, Icons.Rounded.Wifi, selected == 0, visible, 0, plain, onTap, onLongPress)
         if (!LayoutSettings.isIconHidden(1)) BarIcon(backdrop, Icons.Rounded.Bluetooth, selected == 1, visible, 1, plain, onTap, onLongPress)
         if (!LayoutSettings.isIconHidden(2)) BarIcon(backdrop, Icons.Rounded.SettingsInputHdmi, selected == 2, visible, 2, plain, onTap, onLongPress)
+        if (AskAi.on) BarIcon(backdrop, Icons.Rounded.AutoAwesome, selected == 4, visible, 4, plain, onTap, onLongPress)
         BarIcon(backdrop, Icons.Rounded.Settings, selected == 3, visible, 3, plain, onTap, onLongPress)
     }
 }
@@ -109,7 +112,19 @@ private fun BarIcon(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (!plain) {
+        if (index == 4) {
+            // Ask AI: a solid gem, lit from above, with a fine rim. A white ring marks the selection.
+            Box(
+                Modifier.matchParentSize().clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFF4F46E5), Color(0xFF1D4ED8))))
+                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.32f), 0.55f to Color.Transparent))
+                    .border(
+                        (1f + f).dp,
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.6f + 0.4f * f), Color.White.copy(alpha = 0.12f + 0.88f * f))),
+                        CircleShape,
+                    ),
+            )
+        } else if (!plain) {
             // The same Liquid or Frosted glass as the Control Center; solid white when selected.
             CompositionLocalProvider(LocalTileBackdrop provides backdrop) {
                 Box(
@@ -128,7 +143,7 @@ private fun BarIcon(
         }
         Image(
             rememberVectorPainter(icon), null, Modifier.size(20.dp),
-            colorFilter = ColorFilter.tint(if (plain) Color.White else lerp(Color.White, BarInk, f)),
+            colorFilter = ColorFilter.tint(if (plain || index == 4) Color.White else lerp(Color.White, BarInk, f)),
         )
     }
 }
