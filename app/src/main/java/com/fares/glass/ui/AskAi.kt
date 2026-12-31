@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fares.glass.data.AppEntry
 import com.fares.glass.data.AppRepository
+import com.fares.glass.sys.AdbController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,6 +97,8 @@ object AskAi {
         val tools = JSONArray()
             .put(tool("open_app", "Open an installed app", mapOf("name" to "The app name, exactly as installed")))
             .put(tool("set_feature", "Turn a launcher feature on or off", mapOf("feature" to "One of: $featureNames", "state" to "on or off")))
+            .put(tool("force_stop_app", "Force stop an installed app. The launcher asks the person to confirm",
+                mapOf("name" to "The app name, exactly as installed")))
             .put(tool("set_volume", "Change the TV volume", mapOf("change" to "up, down or mute")))
         val rules = "You are the assistant of a TV launcher. Answer in at most 45 words, plain text. " +
             "Use a function when the person asks you to do something. Installed apps: ${apps.joinToString(", ")}"
@@ -151,6 +154,20 @@ object AskAi {
         return "Turned $feature ${if (want) "on" else "off"}."
     }
 
+    /** Asks first. The command is written here; only the package of an installed app goes into it. */
+    private fun confirmStop(c: Activity, app: AppEntry, done: (Boolean) -> Unit) {
+        var yes = false
+        android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Force stop ${app.label}?")
+            .setMessage("It closes right away and unsaved progress is lost.")
+            .setPositiveButton("Force stop") { _, _ -> yes = true }
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { done(yes) }
+            .show()
+    }
+
+    private val packageName = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
+
     private fun DepthSettingsOn() = com.fares.glass.gfx.DepthSettings.on
 
     private fun setVolume(c: Context, change: String): String {
@@ -204,6 +221,31 @@ object AskAi {
                             onOpenApp(app)
                             "Opening ${app.label}."
                         } else "$name is not installed."
+                    }
+                    "force_stop_app" -> {
+                        val name = reply.args.optString("name")
+                        val app = apps.firstOrNull { it.label.equals(name, true) }
+                        val activity = context as? Activity
+                        when {
+                            app == null -> "$name is not installed."
+                            app.pkg == context.packageName -> "I can't stop the launcher itself."
+                            !packageName.matches(app.pkg) || activity == null -> "I can't stop ${app.label}."
+                            else -> {
+                                confirmStop(activity, app) { yes ->
+                                    if (!yes) answer = "Cancelled."
+                                    else scope.launch {
+                                        answer = "Stopping ${app.label}\u2026"
+                                        val result = AdbController.run(context, "am force-stop ${app.pkg}")
+                                        answer = when {
+                                            !result.ok -> "ADB isn't connected. Set it up in Settings > Permissions & setup."
+                                            result.output == "Done" -> "Stopped ${app.label}."
+                                            else -> "Couldn't stop ${app.label}: ${result.output.take(80)}"
+                                        }
+                                    }
+                                }
+                                "Waiting for you to confirm."
+                            }
+                        }
                     }
                     "set_feature" -> setFeature(context, repo, reply.args.optString("feature").lowercase(), reply.args.optString("state") == "on")
                     "set_volume" -> setVolume(context, reply.args.optString("change"))
