@@ -153,19 +153,14 @@ object RemoteServer {
         return wait.await(2, java.util.concurrent.TimeUnit.SECONDS) && done
     }
 
-    fun showPairing(c: Context) {
+    /** The QR code for Settings, or null while the TV has no network. Turns the remote on if needed. */
+    fun pairingCode(c: Context): Bitmap? {
         if (!on) toggle(c)
-        val host = AdbController.localIp()
-        if (host == null) { android.widget.Toast.makeText(c, "Connect the TV to Wi-Fi first", android.widget.Toast.LENGTH_LONG).show(); return }
+        val host = AdbController.localIp() ?: return null
         val size = 420
         val m = QRCodeWriter().encode("glassremote://$host/${token(c)}", BarcodeFormat.QR_CODE, size, size)
         val picture = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         for (x in 0 until size) for (y in 0 until size) picture.setPixel(x, y, if (m.get(x, y)) -0x1000000 else -1)
-        android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Scan with Glass Remote")
-            .setView(android.widget.ImageView(c).apply { setImageBitmap(picture); setPadding(24, 24, 24, 24); adjustViewBounds = true })
-            .setPositiveButton("Done", null)
-            .setNeutralButton("Unpair all") { _, _ -> forget(c) }
-            .show()
+        return picture
     }
 }
