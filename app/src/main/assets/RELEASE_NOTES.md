@@ -4,6 +4,8 @@
 - Set as wallpaper: press Left twice in Top Movies or Trending Anime for a changing full screen hero.
 - Simple mode settings have a live preview and match the rest of Settings.
 - Simple mode clock: sun arc switch, size, glass and style.
+- Simple mode: move the clock anywhere with the arrows (Clock position).
+- The clock glass uses the same styles as the dock and Control Center.
 - The Settings icon keeps the same place on every page.
 
 ## Earlier

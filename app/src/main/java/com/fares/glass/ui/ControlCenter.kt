@@ -1,5 +1,6 @@
 package com.fares.glass.ui
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -1027,8 +1028,8 @@ class ControlCenter(
         widgetItems().forEachIndexed { i, w -> page(w.title, "Widgets", 3, i) }
         page("Import font file", "Font", 8, 0)
         page("Use default font", "Font", 8, 1)
-        page("Choose background", "Simple mode", 6, 5)
-        page("Choose cutout", "Simple mode", 6, 6)
+        page("Choose background", "Simple mode", 6, 6)
+        page("Choose cutout", "Simple mode", 6, 7)
         for (g in 1 until FRONT_GROUPS) groupRows(g).forEachIndexed { i, r ->
             add(r.title, groupNames[g]) { group = g; groupRow = i }
         }
@@ -1288,7 +1289,7 @@ class ControlCenter(
         2 -> ClockStyle.COUNT + ClockSettings.ROWS
         3 -> 6
         5 -> DockSettings.rows().size + 1
-        6 -> 7
+        6 -> 8
         7 -> LayoutSettings.COUNT + 1 + 3
         4 -> 2
         8 -> 2
@@ -1397,7 +1398,13 @@ class ControlCenter(
                 0 -> toggleSimpleMode()
                 1 -> DepthSettings.toggleSunArc(context)
                 2, 3, 4 -> stepSimple(paneIndex, 1)
-                5 -> openPicker(ImagePicker.Kind.Background)
+                5 -> {
+                    // Moved on the real screen, so Simple mode has to be showing.
+                    if (!DepthSettings.on) toggleSimpleMode()
+                    DepthSettings.beginMove()
+                    close()
+                }
+                6 -> openPicker(ImagePicker.Kind.Background)
                 else -> openPicker(ImagePicker.Kind.Cutout)
             }
             7 -> when {
@@ -3577,6 +3584,7 @@ class ControlCenter(
             "Clock size" to DepthSettings.SIZE_NAMES[DepthSettings.size],
             "Clock glass" to if (classic) DepthSettings.GLASS_NAMES[DepthSettings.glass] else "Classic only",
             "Clock style" to if (style < 0) "Same as Clock" else clockName(style),
+            "Clock position" to "Move",
             "Choose background" to "Photo",
             "Choose cutout" to "PNG",
         )
@@ -3614,6 +3622,18 @@ class ControlCenter(
                 }.getOrDefault(null to null)
             }
         }
+        // Blurred the same way as on the home screen, for the glass clock.
+        val blurred by produceState<Pair<ImageBitmap?, ImageBitmap?>>(null to null, pictures.first) {
+            val photo = pictures.first
+            value = if (photo == null) null to null else withContext(Dispatchers.Default) {
+                runCatching {
+                    fun blur(radius: Float) = com.fares.glass.gfx.Blur.frosted(
+                        photo.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false), 480, radius, 1.1f, 1.0f,
+                    ).asImageBitmap()
+                    blur(2.5f) to blur(7f)
+                }.getOrDefault(null to null)
+            }
+        }
         val sun = remember { com.fares.glass.data.WeatherRepository.fallbackTimes() }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.height(180.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp))) {
@@ -3626,7 +3646,8 @@ class ControlCenter(
                     val back = pictures.first
                     if (back != null) DepthBackground(back, Modifier.fillMaxSize())
                     else WallpaperPreview(currentWallpaper(), Modifier.fillMaxSize())
-                    DepthClock(Modifier.fillMaxSize(), style = DepthSettings.style.takeIf { it >= 0 } ?: repo.clockStyle, sun = sun)
+                    DepthClock(Modifier.fillMaxSize(), style = DepthSettings.style.takeIf { it >= 0 } ?: repo.clockStyle, sun = sun,
+                        soft = blurred.first ?: previewBackdrop?.soft, frosted = blurred.second ?: previewBackdrop?.frosted)
                     pictures.second?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         repo.apps.take(6).forEach { app ->

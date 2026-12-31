@@ -1007,6 +1007,23 @@ fun HomeScreen(
             }
             return false
         }
+        if (DepthSettings.moving) {
+            val down = e.action == AndroidKey.ACTION_DOWN
+            // Holding an arrow moves faster.
+            val step = if (e.repeatCount > 3) 16f else 6f
+            when (e.keyCode) {
+                AndroidKey.KEYCODE_DPAD_LEFT -> if (down) DepthSettings.move(-step, 0f)
+                AndroidKey.KEYCODE_DPAD_RIGHT -> if (down) DepthSettings.move(step, 0f)
+                AndroidKey.KEYCODE_DPAD_UP -> if (down) DepthSettings.move(0f, -step)
+                AndroidKey.KEYCODE_DPAD_DOWN -> if (down) DepthSettings.move(0f, step)
+                AndroidKey.KEYCODE_MENU -> if (down) DepthSettings.resetPosition()
+                // Acted on when released, so the release can't open an app afterwards.
+                AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
+                AndroidKey.KEYCODE_BUTTON_A -> if (!down) DepthSettings.endMove(folderContext, true)
+                AndroidKey.KEYCODE_BACK -> if (!down) DepthSettings.endMove(folderContext, false)
+            }
+            return true
+        }
         if (LayoutSettings.editing >= 0) {
             val down = e.action == AndroidKey.ACTION_DOWN
             val step = if (e.repeatCount > 3) 16f else 8f
@@ -1396,6 +1413,8 @@ fun HomeScreen(
                     Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = depthClockAlpha },
                     style = DepthSettings.style.takeIf { it >= 0 } ?: repo.clockStyle,
                     sun = roomSun,
+                    soft = backdrop.soft,
+                    frosted = depthFrosted ?: backdrop.frosted,
                     weather = realWeather?.let { w ->
                         // Simple mode: the weather is plain text, no pill behind it.
                         @Composable { WeatherPill(backdrop, w, false, Modifier, visible = true, plain = true) }
@@ -1790,6 +1809,23 @@ fun HomeScreen(
         }
 
         // Moving the parts of the home screen: arrow keys / OK, or a finger (touch a part and drag it).
+        if (DepthSettings.moving) {
+            // A finger can drag the clock too.
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectDragGestures { change, drag ->
+                        change.consume()
+                        DepthSettings.move(drag.x / density.density, drag.y / density.density)
+                    }
+                },
+            )
+            HintPill(
+                backdrop,
+                "Arrows move the clock \u00B7 OK saves \u00B7 Back cancels \u00B7 Menu resets",
+                Modifier.align(Alignment.TopCenter).padding(top = 32.dp)
+                    .pointerInput(Unit) { detectTapGestures { DepthSettings.endMove(folderContext, true) } },
+            )
+        }
         if (LayoutSettings.editing >= 0) {
             LaunchedEffect(Unit) {
                 while (true) withFrameNanos { LayoutSettings.wiggle = it / 1_000_000_000f * 16f }
