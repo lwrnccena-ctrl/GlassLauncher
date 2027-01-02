@@ -881,6 +881,7 @@ class ControlCenter(
         searchTyping = false
         updatePage = false
         appPage = false
+        subPage = 0
         GetApp.typing = false
         leaveLog()
         fromSettings = false
@@ -924,6 +925,11 @@ class ControlCenter(
 
     private val UPDATE_PANE = 99
     private val APP_PANE = 98
+    private val PAIR_PANE = 97
+    private val ABOUT_PANE = 96
+    /** The open Pair phone remote or About page, or 0. */
+    private var subPage by mutableStateOf(0)
+    private var pairRound by mutableStateOf(0)
 
     private val groupNames = listOf("Personalization", "Display & sound", "Network & devices", "Home content", "Apps", "Permissions & setup", "Toggle features", "System", "ADB setup", "Search results")
     private val FRONT_GROUPS = 8
@@ -1001,6 +1007,7 @@ class ControlCenter(
                 val hero = HeroWallpaper.on
                 listOf(
                     // These cost the most on a weak TV. Liquid glass off draws solid panels everywhere.
+                    sw("Phone remote", com.fares.glass.sys.RemoteServer.on) { com.fares.glass.sys.RemoteServer.toggle(context) },
                     sw("Ask AI", AskAi.on) { AskAi.toggle(context) },
                     sw("Liquid glass", !TileGlass.reduce) { TileGlass.toggleReduce(context) },
                     sw("Wallpaper blur", TileGlass.wallpaperBlur) { TileGlass.toggleWallpaperBlur(context) },
@@ -1024,7 +1031,8 @@ class ControlCenter(
                 )
             }
             7 -> listOf(
-                SetRow("About", "Open") { showAbout() },
+                SetRow("Pair phone remote", "Open") { subPage = PAIR_PANE },
+                SetRow("About", "Open") { subPage = ABOUT_PANE },
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
             )
@@ -1294,6 +1302,7 @@ class ControlCenter(
 
     private fun openPersonalization(category: Int) {
         updatePage = false
+        subPage = 0
         appPage = false
         packs = CustomIcons.listPacks(context)
         packKeys = packs.keys.toList()
@@ -1520,41 +1529,53 @@ class ControlCenter(
 
     // ---- Wallpaper ----
 
-    private fun showAbout() {
-        val c = context
-        val version = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull().orEmpty()
-        val pad = (24 * c.resources.displayMetrics.density).toInt()
-        val box = android.widget.LinearLayout(c).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-        }
-        fun line(text: String) = android.widget.TextView(c).apply {
-            this.text = text
-            textSize = 15f
-            box.addView(this)
-        }
-        line("Version $version\n\nA home screen for your TV with a liquid glass look. Your apps, shows and settings, all in one place.\n\n" +
-            "Features\nMovie and anime picks, full-screen hero wallpapers, music and lyrics, weather and clock, " +
-            "Control Center, and Ask AI powered by Gemini.\n\nMade by")
-        val profile = "https://github.com/lwrnccena-ctrl"
-        line("lwrnccena-ctrl").apply {
-            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
-            setTextColor(0xFF8AB4F8.toInt())
-            isFocusable = true
-            setBackgroundResource(android.R.drawable.list_selector_background)
-            setOnClickListener {
-                runCatching {
-                    c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(profile))
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.onFailure { android.widget.Toast.makeText(c, profile, android.widget.Toast.LENGTH_LONG).show() }
+    private val profile = "https://github.com/lwrnccena-ctrl"
+
+    private fun openProfile() {
+        runCatching {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(profile))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { toast(profile) }
+    }
+
+    @Composable
+    private fun PairPane() {
+        var round by remember { mutableStateOf(0) }
+        val code = remember(round, pairRound) { com.fares.glass.sys.RemoteServer.pairingCode(context) }
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            if (code == null) BasicText("Connect the TV to Wi-Fi first", style = txt(White, 18.sp, FontWeight.Medium))
+            else {
+                androidx.compose.foundation.Image(code.asImageBitmap(), "Pairing QR code",
+                    Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)))
+                Spacer(Modifier.height(16.dp))
+                BasicText("Scan with Glass Remote", style = txt(White, 18.sp, FontWeight.SemiBold))
+                Spacer(Modifier.height(6.dp))
+                BasicText("Hold OK to unpair all phones", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.Medium))
             }
         }
-        line("\u00A9 2026 lwrnccena-ctrl\n\nThis product uses the TMDB API but is not endorsed or certified by TMDB.")
-        android.app.AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("GlassLauncher")
-            .setView(android.widget.ScrollView(c).apply { addView(box) })
-            .setPositiveButton("Close", null)
-            .show()
+    }
+
+    @Composable
+    private fun AboutPane() {
+        val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
+        val soft = txt(White.copy(alpha = 0.7f), 14.sp, FontWeight.Medium)
+        Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.Center) {
+            BasicText("GlassLauncher", style = txt(White, 24.sp, FontWeight.SemiBold))
+            BasicText("Version $version", style = soft)
+            Spacer(Modifier.height(14.dp))
+            BasicText("A home screen for your TV with a liquid glass look. Your apps, shows and settings, all in one place.", style = soft)
+            Spacer(Modifier.height(14.dp))
+            BasicText("Movie and anime picks, full-screen hero wallpapers, music and lyrics, weather and clock, Control Center, " +
+                "and Ask AI powered by Gemini.", style = soft)
+            Spacer(Modifier.height(14.dp))
+            BasicText("Made by", style = soft)
+            Tap({ openProfile() }) {
+                BasicText("lwrnccena-ctrl  \u203A", style = txt(Color(0xFF8AB4F8), 16.sp, FontWeight.SemiBold))
+            }
+            BasicText("\u00A9 2026 lwrnccena-ctrl", style = soft)
+            Spacer(Modifier.height(14.dp))
+            BasicText("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = soft)
+        }
     }
 
     /**
@@ -2095,6 +2116,20 @@ class ControlCenter(
                 AndroidKey.KEYCODE_BACK -> if (e.repeatCount == 0 && !GetApp.back()) appPage = false
                 AndroidKey.KEYCODE_MENU -> close()
                 else -> if ((dx != 0 || dy != 0) && !GetApp.move(dx, dy)) appPage = false
+            }
+            return true
+        }
+        if (page == CcPage.Personalization && subPage != 0) {
+            when (e.keyCode) {
+                AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
+                    if (subPage == ABOUT_PANE) { if (e.repeatCount == 0) openProfile() }
+                    else if (e.repeatCount == 1) {
+                        com.fares.glass.sys.RemoteServer.forget(context)
+                        pairRound++
+                        toast("All phones unpaired")
+                    }
+                AndroidKey.KEYCODE_BACK, AndroidKey.KEYCODE_DPAD_LEFT -> if (e.repeatCount == 0) subPage = 0
+                AndroidKey.KEYCODE_MENU -> close()
             }
             return true
         }
@@ -2946,6 +2981,8 @@ class ControlCenter(
             ) {
                 BasicText(
                     when {
+                        subPage == PAIR_PANE -> "Phone remote"
+                        subPage == ABOUT_PANE -> "About"
                         updatePage -> "Software Update"
                         appPage -> "Get app"
                         group < 0 -> "Settings"
@@ -2963,7 +3000,7 @@ class ControlCenter(
                     ) {
                         PremiumIcon(
                             when {
-                                updatePage || appPage -> 30
+                                updatePage || appPage || subPage != 0 -> 30
                                 group < 0 -> groupGlyphs[frontRow.coerceAtLeast(0)]
                                 group == 0 -> personalCat
                                 else -> groupGlyphs[group]
@@ -2983,6 +3020,8 @@ class ControlCenter(
                             "Use your own .ttf or .otf file for the text.", "Messages from your family on the TV")
                         BasicText(
                             when {
+                                subPage == PAIR_PANE -> "Control the TV from your phone."
+                                subPage == ABOUT_PANE -> ""
                                 appPage -> GetApp.detail
                                 updatePage -> com.fares.glass.UpdateChecker.release?.let {
                                     "Version ${it.version}" + if (it.apkSize > 0) "\n%.1f MB".format(it.apkSize / 1048576.0) else ""
@@ -2999,18 +3038,22 @@ class ControlCenter(
                     }
                     // The list morphs into the next page; the icon on the left morphs with it.
                     androidx.compose.animation.AnimatedContent(
-                        if (updatePage) UPDATE_PANE else if (appPage) APP_PANE else group,
+                        if (subPage != 0) subPage else if (updatePage) UPDATE_PANE else if (appPage) APP_PANE else group,
                         Modifier.weight(1.2f).fillMaxHeight(),
                         transitionSpec = {
-                            val from = if (targetState < 0 || initialState >= APP_PANE) 1.08f else 0.86f
-                            val to = if (targetState < 0 || initialState >= APP_PANE) 0.86f else 1.08f
+                            val from = if (targetState < 0 || initialState >= ABOUT_PANE) 1.08f else 0.86f
+                            val to = if (targetState < 0 || initialState >= ABOUT_PANE) 0.86f else 1.08f
                             (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(360), initialScale = from)) togetherWith
                                 (fadeOut(tween(160)) + scaleOut(tween(300), targetScale = to))
                         },
                         label = "settingsPage",
                     ) { g ->
                     Box(Modifier.fillMaxSize()) {
-                        if (g == APP_PANE) {
+                        if (g == PAIR_PANE) {
+                            PairPane()
+                        } else if (g == ABOUT_PANE) {
+                            AboutPane()
+                        } else if (g == APP_PANE) {
                             GetAppPane()
                         } else if (g == UPDATE_PANE) {
                             UpdatePane()
@@ -3039,7 +3082,7 @@ class ControlCenter(
                                         else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
-                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key" && r.title != "About",
+                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key" && r.title != "About" && r.title != "Pair phone remote",
                                         ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {

@@ -18,3 +18,5 @@
 
 # R8 optimizations made a class that Android rejects (VerifyError): shrink only
 -dontoptimize
+
+-keep class com.fares.glass.sys.KeyHelper { *; }

@@ -12,8 +12,8 @@ android {
         // Fire TV Stick 4K (1st gen): Fire OS 6 = Android 7.1 (API 25).
         minSdk = 25
         targetSdk = 36
-        versionCode = 241
-        versionName = "2.62.0"
+        versionCode = 250
+        versionName = "2.71.0"
     }
 
     signingConfigs {
@@ -64,6 +64,7 @@ configurations.all {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     val composeBom = platform("androidx.compose:compose-bom:2026.02.01")
     implementation(composeBom)
     implementation("androidx.compose.foundation:foundation")

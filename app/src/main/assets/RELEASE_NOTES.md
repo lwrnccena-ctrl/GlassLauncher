@@ -1,3 +1,19 @@
+## 2.71.0
+- Redesigned Glass Remote
+
+## 2.70.0
+- Mouse pointer from Glass Remote
+
+## 2.69.0
+- Touchpad in Glass Remote
+
+## 2.68.0
+- Bluetooth mode for Glass Remote
+
+## 2.67.0
+- Faster phone remote
+- One-tap launcher buttons in Glass Remote
+
 # Glass 2.57.0
 
 ## New in this version
