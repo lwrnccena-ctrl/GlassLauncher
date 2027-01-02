@@ -59,3 +59,8 @@ jobs:
           cp remote/build/outputs/apk/release/*.apk "$RUNNER_TEMP/GlassRemote.apk"
           gh release view remote > /dev/null 2>&1 || gh release create remote --title "Glass Remote" --notes "Phone remote app" --latest=false
           gh release upload remote "$RUNNER_TEMP/GlassRemote.apk" --clobber
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' remote/build.gradle.kts)
+          if ! gh release view "remote-v$VERSION" > /dev/null 2>&1; then
+            gh release create "remote-v$VERSION" "$RUNNER_TEMP/GlassRemote.apk" --target "$GITHUB_SHA" \
+              --title "Glass Remote $VERSION" --notes "Glass Remote $VERSION" --latest=false
+          fi
