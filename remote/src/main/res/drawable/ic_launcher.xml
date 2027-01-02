@@ -1,18 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="96dp" android:height="96dp"
     android:viewportWidth="96" android:viewportHeight="96">
     <path android:pathData="M22,0h52a22,22 0,0 1,22 22v52a22,22 0,0 1,-22 22h-52a22,22 0,0 1,-22 -22v-52a22,22 0,0 1,22 -22z">
         <aapt:attr name="android:fillColor">
-            <gradient android:startX="0" android:startY="0" android:endX="96" android:endY="96"
+            <gradient android:type="linear" android:startX="0" android:startY="0"
+                android:endX="96" android:endY="96"
                 android:startColor="#FF3D2BE0" android:centerColor="#FFB0309A" android:endColor="#FF0E9FB8" />
         </aapt:attr>
     </path>
+    <!-- Glass remote body -->
     <path android:fillColor="#40FFFFFF" android:strokeColor="#CCFFFFFF" android:strokeWidth="1.5"
         android:pathData="M42,16h12a10,10 0,0 1,10 10v44a10,10 0,0 1,-10 10h-12a10,10 0,0 1,-10 -10v-44a10,10 0,0 1,10 -10z" />
+    <!-- D-pad ring and centre -->
     <path android:strokeColor="#E6FFFFFF" android:strokeWidth="2.5"
         android:pathData="M48,25a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M48,31a4,4 0,1 1,0 8a4,4 0,1 1,0 -8z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M48,31a4,4 0,1 1,0 8a4,4 0,1 1,0 -8z" />
+    <!-- Buttons -->
     <path android:fillColor="#E6FFFFFF"
         android:pathData="M41,52a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM55,52a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM41,63a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM55,63a3,3 0,1 1,0 6a3,3 0,1 1,0 -6z" />
 </vector>

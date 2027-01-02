@@ -1,3 +1,6 @@
+## 2.72.0
+- Download Glass Remote by QR in Settings > System
+
 ## 2.71.0
 - Redesigned Glass Remote
 

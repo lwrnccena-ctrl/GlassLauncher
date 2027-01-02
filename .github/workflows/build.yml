@@ -49,3 +49,13 @@ jobs:
             gh release create "v$VERSION" app/build/outputs/apk/release/*.apk \
               --title "Glass $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+
+      # Fixed address for the QR code in Settings. Never "latest", so the TV updater ignores it.
+      - name: Publish remote app
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp remote/build/outputs/apk/release/*.apk "$RUNNER_TEMP/GlassRemote.apk"
+          gh release view remote > /dev/null 2>&1 || gh release create remote --title "Glass Remote" --notes "Phone remote app" --latest=false
+          gh release upload remote "$RUNNER_TEMP/GlassRemote.apk" --clobber

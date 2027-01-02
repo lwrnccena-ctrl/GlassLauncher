@@ -239,8 +239,16 @@ object RemoteServer {
     fun pairingCode(c: Context): Bitmap? {
         if (!on) toggle(c)
         val host = AdbController.localIp() ?: return null
+        return qr("glassremote://$host/${token(c)}")
+    }
+
+    /** The QR code a phone camera scans to download Glass Remote. */
+    fun downloadCode(): Bitmap =
+        qr("https://github.com/lwrnccena-ctrl/GlassLauncher/releases/download/remote/GlassRemote.apk")
+
+    private fun qr(text: String): Bitmap {
         val size = 420
-        val m = QRCodeWriter().encode("glassremote://$host/${token(c)}", BarcodeFormat.QR_CODE, size, size)
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
         val picture = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         for (x in 0 until size) for (y in 0 until size) picture.setPixel(x, y, if (m.get(x, y)) -0x1000000 else -1)
         return picture

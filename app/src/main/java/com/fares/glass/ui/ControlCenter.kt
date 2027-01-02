@@ -927,6 +927,7 @@ class ControlCenter(
     private val APP_PANE = 98
     private val PAIR_PANE = 97
     private val ABOUT_PANE = 96
+    private val REMOTE_PANE = 95
     /** The open Pair phone remote or About page, or 0. */
     private var subPage by mutableStateOf(0)
     private var pairRound by mutableStateOf(0)
@@ -1032,6 +1033,7 @@ class ControlCenter(
             }
             7 -> listOf(
                 SetRow("Pair phone remote", "Open") { subPage = PAIR_PANE },
+                SetRow("Download remote app", "Open") { subPage = REMOTE_PANE },
                 SetRow("About", "Open") { subPage = ABOUT_PANE },
                 SetRow("Check for update", updateStatus.ifEmpty { "Press OK to check" }) { openUpdate() },
                 SetRow("Temperature unit", if (TempUnit.fahrenheit) "Fahrenheit (\u00B0F)" else "Celsius (\u00B0C)") { TempUnit.toggle(context) },
@@ -1552,6 +1554,19 @@ class ControlCenter(
                 Spacer(Modifier.height(6.dp))
                 BasicText("Hold OK to unpair all phones", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.Medium))
             }
+        }
+    }
+
+    @Composable
+    private fun RemoteAppPane() {
+        val code = remember { com.fares.glass.sys.RemoteServer.downloadCode() }
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            androidx.compose.foundation.Image(code.asImageBitmap(), "Download QR code",
+                Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)))
+            Spacer(Modifier.height(16.dp))
+            BasicText("Scan with your phone camera", style = txt(White, 18.sp, FontWeight.SemiBold))
+            Spacer(Modifier.height(6.dp))
+            BasicText("Android phones only", style = txt(White.copy(alpha = 0.6f), 13.sp, FontWeight.Medium))
         }
     }
 
@@ -2123,7 +2138,7 @@ class ControlCenter(
             when (e.keyCode) {
                 AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER ->
                     if (subPage == ABOUT_PANE) { if (e.repeatCount == 0) openProfile() }
-                    else if (e.repeatCount == 1) {
+                    else if (subPage == PAIR_PANE && e.repeatCount == 1) {
                         com.fares.glass.sys.RemoteServer.forget(context)
                         pairRound++
                         toast("All phones unpaired")
@@ -2983,6 +2998,7 @@ class ControlCenter(
                     when {
                         subPage == PAIR_PANE -> "Phone remote"
                         subPage == ABOUT_PANE -> "About"
+                        subPage == REMOTE_PANE -> "Remote app"
                         updatePage -> "Software Update"
                         appPage -> "Get app"
                         group < 0 -> "Settings"
@@ -3022,6 +3038,7 @@ class ControlCenter(
                             when {
                                 subPage == PAIR_PANE -> "Control the TV from your phone."
                                 subPage == ABOUT_PANE -> ""
+                                subPage == REMOTE_PANE -> "Get Glass Remote on your Android phone."
                                 appPage -> GetApp.detail
                                 updatePage -> com.fares.glass.UpdateChecker.release?.let {
                                     "Version ${it.version}" + if (it.apkSize > 0) "\n%.1f MB".format(it.apkSize / 1048576.0) else ""
@@ -3041,8 +3058,8 @@ class ControlCenter(
                         if (subPage != 0) subPage else if (updatePage) UPDATE_PANE else if (appPage) APP_PANE else group,
                         Modifier.weight(1.2f).fillMaxHeight(),
                         transitionSpec = {
-                            val from = if (targetState < 0 || initialState >= ABOUT_PANE) 1.08f else 0.86f
-                            val to = if (targetState < 0 || initialState >= ABOUT_PANE) 0.86f else 1.08f
+                            val from = if (targetState < 0 || initialState >= REMOTE_PANE) 1.08f else 0.86f
+                            val to = if (targetState < 0 || initialState >= REMOTE_PANE) 0.86f else 1.08f
                             (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(360), initialScale = from)) togetherWith
                                 (fadeOut(tween(160)) + scaleOut(tween(300), targetScale = to))
                         },
@@ -3051,6 +3068,8 @@ class ControlCenter(
                     Box(Modifier.fillMaxSize()) {
                         if (g == PAIR_PANE) {
                             PairPane()
+                        } else if (g == REMOTE_PANE) {
+                            RemoteAppPane()
                         } else if (g == ABOUT_PANE) {
                             AboutPane()
                         } else if (g == APP_PANE) {
@@ -3082,7 +3101,7 @@ class ControlCenter(
                                         else Tap({ groupRow = i }) { CategoryRow(
                                             tints[g], r.title, r.status, groupRow == i, false,
                                             // These two say On but do not flip anything: they open a page or a dialog.
-                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key" && r.title != "About" && r.title != "Pair phone remote",
+                                            switch = g != 8 && r.title != "Movies & anime (TMDB key)" && r.title != "Gemini API key" && r.title != "About" && r.title != "Pair phone remote" && r.title != "Download remote app",
                                         ) }
                                     }
                                     if (g == SEARCH_GROUP && groupRows(g).size == 1) {
