@@ -214,7 +214,7 @@ object RemoteServer {
             "cc" -> onHome(android.view.KeyEvent.KEYCODE_PROG_YELLOW)
             "weather" -> onHome(android.view.KeyEvent.KEYCODE_PROG_BLUE)
             "livetv" -> open(Intent(c, com.fares.glass.IptvActivity::class.java))
-            "chat" -> open(Intent(c, com.fares.glass.FamilyChatActivity::class.java))
+            "chat" -> open(Intent(c, com.fares.glass.FamilyConvoActivity::class.java))
             "shot" -> done(runBlocking { QuickActions.screenshot(c) })
             "sleep" -> done(runBlocking { QuickActions.sleep(c) })
             "dim" -> runBlocking(kotlinx.coroutines.Dispatchers.Main) { QuickActions.toggleDim(c) }.let { result(it == null, it.orEmpty()) }

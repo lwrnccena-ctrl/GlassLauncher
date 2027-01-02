@@ -1,3 +1,6 @@
+## 2.73.0
+- Chat on Glass Remote opens your messages
+
 ## 2.72.0
 - Download Glass Remote by QR in Settings > System
 
